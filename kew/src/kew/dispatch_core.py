@@ -156,6 +156,7 @@ from kew.pr_text import (
     unsendable,
 )
 from kew.pricing import (
+    UnknownModelCostError,
     build_pricing_overrides,
     compute_prefix_key,
     effective_pricing,
@@ -6956,6 +6957,13 @@ def _preflight_pricing(ctx: _DispatchContext, resolved: ResolvedRoute) -> None:
     """
     config = ctx.config
     _preflight_model = ctx.model_override or resolved.model or ""
+    if resolved.runner.name == "fx" and not (
+        isinstance(_preflight_model, str) and _preflight_model.strip()
+    ):
+        raise UnknownModelCostError(
+            "Governed fx dispatches require an explicit priced or free-prefix "
+            "(local/, ollama/, custom/) model in [agent] model or [routing]."
+        )
     if isinstance(_preflight_model, str) and _preflight_model:
         require_public_model(_preflight_model)
         require_pricing_key(

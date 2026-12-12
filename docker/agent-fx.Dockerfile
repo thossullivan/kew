@@ -19,7 +19,9 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && \
     ca-certificates \
     curl \
     git \
+    iptables \
     jq \
+    nftables \
     procps \
     && rm -rf /var/lib/apt/lists/*
 

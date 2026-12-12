@@ -1135,21 +1135,66 @@ def _switchyard_endpoint_env_var(runner: str) -> str | None:
     return switchyard_endpoint_env_var(runner)
 
 
+def _switchyard_endpoint_arg(
+    runner: str, inference_transport: ResolvedInferenceTransport
+) -> list[str]:
+    """Return the Switchyard endpoint ``-e`` pair for *runner*, if any."""
+    endpoint_name = _switchyard_endpoint_env_var(runner)
+    if endpoint_name is None:
+        return []
+    if inference_transport.endpoint is None:
+        raise ValueError("Switchyard container endpoint is unavailable")
+    endpoint = inference_transport.endpoint
+    if runner == "fx":
+        from kew.runners.fx import normalize_fx_switchyard_endpoint
+
+        endpoint = normalize_fx_switchyard_endpoint(endpoint)
+    return ["-e", f"{endpoint_name}={endpoint}"]
+
+
+def _fx_direct_openrouter_endpoint_arg(
+    runner: str,
+    inference_transport: ResolvedInferenceTransport | None,
+    command: Sequence[str] | None,
+) -> list[str]:
+    """Supply OpenRouter's base URL for direct ``fx`` openrouter/* containers."""
+    if (
+        runner != "fx"
+        or inference_transport is None
+        or inference_transport.mode != "direct"
+        or not inference_transport.model.startswith("openrouter/")
+        or (command is not None and "--kew-base-url" in command)
+    ):
+        return []
+    from kew.runners.fx import OPENROUTER_BASE_URL
+
+    return ["-e", f"KEW_FX_BASE_URL={OPENROUTER_BASE_URL}"]
+
+
 def _container_environment_args(
     runner: str,
     inference_transport: ResolvedInferenceTransport | None,
+    *,
+    command: Sequence[str] | None = None,
 ) -> list[str]:
     """Return the exact environment surface exposed inside one container."""
-    args = [arg for name in runner_credential_env_vars(runner) for arg in ("-e", name)]
-    if inference_transport is None or inference_transport.mode == "direct":
+    is_switchyard = (
+        inference_transport is not None and inference_transport.mode == "switchyard"
+    )
+    args = (
+        []
+        if is_switchyard and runner == "fx"
+        else [
+            arg for name in runner_credential_env_vars(runner) for arg in ("-e", name)
+        ]
+    )
+    if not is_switchyard:
+        args.extend(
+            _fx_direct_openrouter_endpoint_arg(runner, inference_transport, command)
+        )
         return args
-
-    endpoint_name = _switchyard_endpoint_env_var(runner)
-    if endpoint_name is None:
-        return args
-    if inference_transport.endpoint is None:
-        raise ValueError("Switchyard container endpoint is unavailable")
-    args.extend(["-e", f"{endpoint_name}={inference_transport.endpoint}"])
+    assert inference_transport is not None
+    args.extend(_switchyard_endpoint_arg(runner, inference_transport))
     return args
 
 
@@ -1172,7 +1217,20 @@ _PROVISIONABLE_CREDENTIAL_NAMES = frozenset({"OPENROUTER_API_KEY", "KEW_FX_API_K
 _SCANNABLE_PREFLIGHT_RUNNERS = frozenset({"fx", "custom"})
 
 
-def _injected_credentials(names: tuple[str, ...]) -> tuple[str, ...]:
+def _is_provisionable_credential(
+    name: str, *, direct: bool = True, model: str = ""
+) -> bool:
+    """Whether *name* can be satisfied by ``OPENROUTER_PROVISIONING_KEY``."""
+    if not direct or name not in _PROVISIONABLE_CREDENTIAL_NAMES:
+        return False
+    if name == "KEW_FX_API_KEY":
+        return model.startswith("openrouter/")
+    return True
+
+
+def _injected_credentials(
+    names: tuple[str, ...], *, direct: bool = True, model: str = ""
+) -> tuple[str, ...]:
     """The declared names this launch will hand the container, names only.
 
     Reading the environment alone would record an empty credential exposure
@@ -1186,7 +1244,8 @@ def _injected_credentials(names: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(
         name
         for name in names
-        if name in present or (issuable and name in _PROVISIONABLE_CREDENTIAL_NAMES)
+        if name in present
+        or (issuable and _is_provisionable_credential(name, direct=direct, model=model))
     )
 
 
@@ -1770,6 +1829,7 @@ def resolve_effective_sandbox(
     direct: bool = True,
     gateway_launch: bool = True,
     host_only: bool = False,
+    model: str = "",
 ) -> SandboxDecision:
     """Resolve containment using only the runner's own host credentials.
 
@@ -1783,6 +1843,7 @@ def resolve_effective_sandbox(
         direct=direct,
         gateway_launch=gateway_launch,
         host_only=host_only,
+        model=model,
     )
 
 
@@ -1810,6 +1871,7 @@ def resolve_transport_sandbox(
         store=store,
         direct=direct_route(inference_transport),
         gateway_launch=gateway_launch,
+        model=inference_transport.model if inference_transport is not None else "",
     )
 
 
@@ -1826,6 +1888,7 @@ def resolve_effective_sidecar_sandbox(
         config,
         runner=runner,
         synthetic_credential_env_name=synthetic_credential_env_name,
+        direct=False,
         sidecar=True,
         store=store,
         host_only=host_only,
@@ -1847,17 +1910,23 @@ def _runner_credential_available(
     required: tuple[str, ...],
     synthetic_credential_env_name: str | None,
     brokered: object = None,
+    *,
+    direct: bool = True,
+    model: str = "",
 ) -> bool:
     """Report whether anything can authenticate the worker for this launch."""
     from kew.credential_issuer import has_provisioning_key
 
     _ = brokered
+    if not direct:
+        return True
+    provisionable = any(
+        _is_provisionable_credential(name, direct=direct, model=model)
+        for name in required
+    )
     return (
         _any_env_set(required)
-        or (
-            bool(_PROVISIONABLE_CREDENTIAL_NAMES.intersection(required))
-            and has_provisioning_key()
-        )
+        or (provisionable and has_provisioning_key())
         or (
             synthetic_credential_env_name is not None
             and synthetic_credential_env_name in required
@@ -1975,6 +2044,32 @@ def declared_offered_runtime(
     return config.runtime
 
 
+def _check_direct_container_credentials(
+    config: SandboxConfig,
+    runner: str,
+    synthetic_credential_env_name: str | None,
+    *,
+    direct: bool,
+    model: str,
+    image: str,
+) -> SandboxDecision | None:
+    """Validate direct-route credentials; return a refusal decision if missing."""
+    required = runner_credential_env_vars(runner)
+    if not _runner_credential_available(
+        required, synthetic_credential_env_name, direct=direct, model=model
+    ):
+        return _credential_missing_outcome(config, runner, required, image=image)
+    if direct:
+        _require_scannable_runner_credentials(
+            runner,
+            required,
+            synthetic_credential_env_name,
+            runtime=config.runtime,
+            image=image,
+        )
+    return None
+
+
 def _resolve_effective_sandbox(
     config: SandboxConfig,
     *,
@@ -1985,6 +2080,7 @@ def _resolve_effective_sandbox(
     sidecar: bool = False,
     gateway_launch: bool = True,
     host_only: bool = False,
+    model: str = "",
 ) -> SandboxDecision:
     """Resolve the effective sandbox posture for ``runner``'s dispatch."""
     native_posture = runner_native_containment(
@@ -2036,16 +2132,16 @@ def _resolve_effective_sandbox(
     resolved = detect_runtime_cached(config)
     if resolved is not None:
         image = _require_containable_runner(config, runner, runtime=config.runtime)
-        required = runner_credential_env_vars(runner)
-        if not _runner_credential_available(required, synthetic_credential_env_name):
-            return _credential_missing_outcome(config, runner, required, image=image)
-        _require_scannable_runner_credentials(
+        missing = _check_direct_container_credentials(
+            config,
             runner,
-            required,
             synthetic_credential_env_name,
-            runtime=config.runtime,
+            direct=direct,
+            model=model,
             image=image,
         )
+        if missing is not None:
+            return missing
         _require_parseable_inherited_proxies(
             _proxy_variable_actions(config.proxy_environment)["inherited"],
             runtime=config.runtime,
@@ -2293,9 +2389,11 @@ def _container_launch_environment_args(
     runner: str,
     inference_transport: ResolvedInferenceTransport | None,
     credential_environment: Mapping[str, str] | None,
+    *,
+    command: Sequence[str] | None = None,
 ) -> list[str]:
     if credential_environment is None:
-        return _container_environment_args(runner, inference_transport)
+        return _container_environment_args(runner, inference_transport, command=command)
     return [
         argument
         for name, value in credential_environment.items()
@@ -2386,6 +2484,7 @@ def build_run_argv(
         runner,
         inference_transport,
         credential_environment,
+        command=command,
     )
     extra_mount_args = _read_only_mount_args(read_only_mounts)
     limit_args = resource_limit_args(runtime, effective)

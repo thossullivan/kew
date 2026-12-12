@@ -484,3 +484,163 @@ def test_every_buildable_runner_resolves_a_packaged_image_by_default() -> None:
     assert resolve_runner_image(default_cfg, "fx").startswith("kew-agent-fx:docker-")
     with pytest.raises(SandboxImageUnmapped):
         resolve_runner_image(default_cfg, "opencode")
+
+
+def test_orchestrator_folds_fx_run_totals_and_writes_derived_evidence(
+    tmp_path: Path,
+) -> None:
+    import io
+    import json
+
+    from kew.orchestrator import _handle_stream_event, _record_derivation_totals
+    from kew.runners.fx import FxRunner
+    from kew.tracking import DispatchResult
+    from kew.transcript_metrics import StreamDerivation
+
+    runner = FxRunner()
+    events = runner.parse_line(
+        json.dumps(
+            {
+                "type": "result",
+                "exit_code": 0,
+                "model": "anthropic/claude-haiku-4.5",
+                "usage": {
+                    "input_tokens": 1200,
+                    "output_tokens": 340,
+                    "cache_read_tokens": 500,
+                    "cache_write_tokens": 100,
+                },
+            }
+        )
+    )
+    assert len(events) == 1
+    result = DispatchResult(exit_code=0, issue_num=1, log_file=tmp_path / "run.log")
+    ef = io.StringIO()
+    _handle_stream_event(
+        events[0],
+        result,
+        ef,
+        "anthropic/claude-haiku-4.5",
+        None,
+        runner_name="fx",
+    )
+    assert (result.input_tokens, result.output_tokens) == (1200, 340)
+    assert (result.cache_read_tokens, result.cache_creation_tokens) == (500, 100)
+    emitted = [json.loads(line) for line in ef.getvalue().splitlines() if line.strip()]
+    assert any(
+        e["type"] == "tokens" and e["input"] == 1200 and e["output"] == 340
+        for e in emitted
+    )
+
+    derivation = StreamDerivation()
+    _record_derivation_totals(derivation, result)
+    totals = derivation.evidence().totals
+    assert totals.input_tokens == 1200
+    assert totals.output_tokens == 340
+    assert totals.cache_read_tokens == 500
+    assert totals.cache_creation_tokens == 100
+    assert totals.from_result_event is True
+
+
+def test_gated_popen_delivers_host_prompt_via_stdin_fd() -> None:
+    from kew import subprocess_utils
+    from kew.orchestrator import _host_prompt_stdin_fd
+
+    subprocess_utils._register_optional_tool("cat")
+    payload = "Fix issue #42 without leaking prompt to argv\n"
+    with _host_prompt_stdin_fd(payload, active=True) as stdin_fd:
+        proc = subprocess_utils.popen(
+            ["cat"],
+            stdin=stdin_fd,
+            start_new_session=True,
+            gate=True,
+        )
+        subprocess_utils.release_spawn(proc, registered=True)
+        stdout, _ = proc.communicate(timeout=10)
+    assert proc.returncode == 0
+    assert stdout == payload
+
+
+def test_fx_openrouter_route_defaults_endpoint_strips_prefix_and_gates_provisioning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kew.config import DispatchConfig
+    from kew.inference_transport import resolve_inference_transport
+    from kew.runners.fx import OPENROUTER_BASE_URL, FxRunner
+    from kew.sandbox import _runner_credential_available, build_run_argv
+
+    runner = FxRunner()
+    cfg = DispatchConfig()
+    args = runner.container_args(
+        config=cfg, model="openrouter/anthropic/claude-haiku-4.5"
+    )
+    assert args[args.index("--model") + 1] == "anthropic/claude-haiku-4.5"
+    transport = resolve_inference_transport(
+        cfg, runner, "openrouter/anthropic/claude-haiku-4.5"
+    )
+    argv = build_run_argv(
+        runtime="docker",
+        image="kew-agent-fx:docker-0123456789ab",
+        checkout_dir=tmp_path,
+        slug="issue-1",
+        network="kew-allowlist",
+        runner="fx",
+        inference_transport=transport,
+        command=args,
+    )
+    assert f"KEW_FX_BASE_URL={OPENROUTER_BASE_URL}" in argv
+
+    monkeypatch.delenv("KEW_FX_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "p" * 24)
+    assert _runner_credential_available(
+        ("KEW_FX_API_KEY",),
+        None,
+        direct=True,
+        model="openrouter/anthropic/claude-haiku-4.5",
+    )
+    assert not _runner_credential_available(
+        ("KEW_FX_API_KEY",), None, direct=True, model="gpt-5"
+    )
+    assert _runner_credential_available(
+        ("KEW_FX_API_KEY",), None, direct=False, model="local/qwen3"
+    )
+
+
+def test_fx_sidecar_refuses_plain_http_non_loopback_endpoint(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    from kew.config import DispatchConfig
+    from kew.dispatch_sandbox import prepare_sidecar_worker
+    from kew.inference_transport import ResolvedInferenceTransport
+
+    transport = ResolvedInferenceTransport(
+        mode="switchyard",
+        requested_model="local/qwen3",
+        model="switchyard/passthrough",
+        config_sha256="a" * 64,
+        endpoint="http://172.18.0.2:4000",
+        route="switchyard/passthrough",
+        sidecar=True,
+        worker_credential_env_name="KEW_FX_API_KEY",
+    )
+    supervisor = SimpleNamespace(
+        worker_environment=lambda _name: {},
+        network_name="kew-sidecar",
+        worker_name="kew-worker",
+        owner="owner",
+    )
+    with pytest.raises(ValueError, match="plain-HTTP non-loopback"):
+        prepare_sidecar_worker(
+            DispatchConfig(),
+            store=None,
+            run_id="r-1",
+            image_id="sha256:" + "0" * 64,
+            runner="fx",
+            checkout_dir=tmp_path,
+            slug="issue-1",
+            model="local/qwen3",
+            inference_transport=transport,
+            supervisor=supervisor,
+        )

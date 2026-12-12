@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from kew.credential_surface import redact_credentials
 from kew.inference_transport import RunnerTransportCapability
@@ -227,10 +228,33 @@ def _parse_json_event(raw: str, payload: dict[str, Any]) -> StreamEvent:
     return StreamEvent(raw_line=raw, event_type="activity", message=msg)
 
 
-def _effective_endpoint(config: DispatchConfig) -> str:
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+
+def normalize_fx_switchyard_endpoint(endpoint: str) -> str:
+    """Append ``/v1`` to a pathless Switchyard origin for ``fx``."""
+    stripped = endpoint.rstrip("/")
+    if not stripped:
+        return ""
+    parts = urlsplit(stripped)
+    if parts.path in ("", "/"):
+        return f"{stripped}/v1"
+    return stripped
+
+
+def _resolve_fx_route(config: DispatchConfig, model: str) -> tuple[str, str]:
+    """Return ``(endpoint, effective_model)`` for direct or Switchyard ``fx`` runs."""
     if config.inference_transport.mode == "switchyard":
-        return config.inference_transport.switchyard.endpoint
-    return config.agent.fx.base_url
+        return (
+            normalize_fx_switchyard_endpoint(
+                config.inference_transport.switchyard.endpoint
+            ),
+            model,
+        )
+    if model.startswith("openrouter/"):
+        base = config.agent.fx.base_url or OPENROUTER_BASE_URL
+        return base, model.removeprefix("openrouter/")
+    return config.agent.fx.base_url, model
 
 
 def _append_fx_flags(
@@ -304,7 +328,7 @@ class FxRunner:
         fx_cfg = config.agent.fx
         fx_home = make_work_dir("fx-home")
         env["FX_HOME"] = str(fx_home)
-        endpoint = _effective_endpoint(config)
+        endpoint, effective_model = _resolve_fx_route(config, model)
         provider = fx_cfg.provider
         if endpoint:
             settings = build_fx_proxy_settings(
@@ -326,7 +350,7 @@ class FxRunner:
         return _append_fx_flags(
             cmd,
             provider=provider,
-            model=model,
+            model=effective_model,
             reasoning_effort=fx_cfg.reasoning_effort,
         )
 
@@ -339,21 +363,19 @@ class FxRunner:
         self._saw_result = False
         self._result_ok = False
         fx_cfg = config.agent.fx
+        endpoint, effective_model = _resolve_fx_route(config, model)
+        is_switchyard = config.inference_transport.mode == "switchyard"
         args: list[str] = []
-        if fx_cfg.base_url and config.inference_transport.mode != "switchyard":
+        if fx_cfg.base_url and not is_switchyard:
             args.extend(["--kew-base-url", fx_cfg.base_url])
-        if fx_cfg.base_url or config.inference_transport.mode == "switchyard":
+        if fx_cfg.base_url or is_switchyard:
             args.extend(["--kew-api-format", fx_cfg.api_format])
         args.extend(["--full-access", "--stream-events", "--no-save"])
-        provider = (
-            ""
-            if (fx_cfg.base_url or config.inference_transport.mode == "switchyard")
-            else fx_cfg.provider
-        )
+        provider = "" if (endpoint or is_switchyard) else fx_cfg.provider
         return _append_fx_flags(
             args,
             provider=provider,
-            model=model,
+            model=effective_model,
             reasoning_effort=fx_cfg.reasoning_effort,
         )
 

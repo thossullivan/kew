@@ -135,7 +135,7 @@ export type CostFigure = { figure: string; value: string; available: boolean; so
 
 export type CostView = {
   amount: string;
-  basis: 'host_priced' | 'free_local' | 'unavailable';
+  basis: 'host_priced' | 'free_local' | 'unpriced' | 'unavailable';
   /** The section head's meta, which the basis decides. */
   meta: string;
   /** How the amount was arrived at, in the basis's own words. */
@@ -464,12 +464,14 @@ const SOURCE_PLANNED = 'planned';
 const PRICING: Record<CostView['basis'], string> = {
   host_priced: "priced by kew from the host-metered usage at the provider's rates",
   free_local: 'a local model: kew meters its tokens and prices them at nothing',
+  unpriced: 'usage was recorded without a matching pricing rate; cost is unpriced',
   unavailable: 'no run row was read, so kew has no usage to price'
 };
 
 const COST_META: Record<CostView['basis'], string> = {
   host_priced: 'host-priced',
   free_local: 'local · unpriced',
+  unpriced: 'unpriced',
   unavailable: 'unavailable'
 };
 
@@ -544,7 +546,13 @@ function costOf(sources: FlightSources, rowAttempt: string): CostView {
   const { run, flight } = sources;
   const usage = (flight?.events ?? []).filter((e) => e.kind === 'evidence.runner_usage');
   const basis: CostView['basis'] =
-    run === null ? 'unavailable' : run.channel === 'local' ? 'free_local' : 'host_priced';
+    run === null
+      ? 'unavailable'
+      : run.channel === 'local'
+        ? 'free_local'
+        : run.accounting_status === 'unreconciled' && (run.cost_usd ?? 0) === 0
+          ? 'unpriced'
+          : 'host_priced';
   const host = hostTokens(run);
   const runnerReported = usage.map((e) => ({
     metric: str(e.facts.metric),
@@ -561,7 +569,9 @@ function costOf(sources: FlightSources, rowAttempt: string): CostView {
         ? 'unavailable'
         : basis === 'free_local'
           ? 'free · local'
-          : fmtUSD(run?.cost_usd ?? 0),
+          : basis === 'unpriced'
+            ? 'unpriced'
+            : fmtUSD(run?.cost_usd ?? 0),
     figures: costFigures(run, host, runnerReported, rowAttempt),
     hostTokens: host,
     runnerReported,

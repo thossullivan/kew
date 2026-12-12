@@ -183,7 +183,7 @@
               class="order-3 max-w-[40%] truncate text-13 text-text-2 lg:order-none lg:max-w-none"
               title={r.model || undefined}>{modelName(r.model ?? '')}</span
             >
-            {#if r.channel === 'local'}
+            {#if r.channel === 'local' || (r.accounting_status === 'unreconciled' && (r.cost_usd ?? 0) === 0)}
               <span class="order-4 text-right font-mono text-13 text-text-3 lg:order-none"
                 >unpriced</span
               >

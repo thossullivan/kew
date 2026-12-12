@@ -127,8 +127,8 @@ def test_switchyard_transport_admits_fx_and_propagates_to_container_argv(
         inference_transport=resolved,
         command=runner.container_args(config=cfg, model=resolved.model),
     )
-    assert "KEW_FX_API_KEY" in argv
-    assert "KEW_FX_BASE_URL=http://127.0.0.1:4000" in argv
+    assert "KEW_FX_API_KEY" not in argv
+    assert "KEW_FX_BASE_URL=http://127.0.0.1:4000/v1" in argv
 
     from kew.sandbox import build_worker_agent_exec_argv, switchyard_endpoint_env_var
 
