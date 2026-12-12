@@ -287,7 +287,7 @@ jobs:
         timeout-minutes: 20
         run: bash .github/scripts/provision_hosted_docker_inputs.sh
 
-      - name: Test (pytest shard ${{ matrix.shard }}/4)
+      - name: Test (pytest)
         timeout-minutes: 30
         working-directory: kew
         run: |

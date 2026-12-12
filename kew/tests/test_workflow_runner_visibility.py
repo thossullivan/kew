@@ -463,7 +463,7 @@ PROVISION_STEP = "Preflight — provision Docker inputs on ephemeral Linux runne
 PROVISION_RUN = "bash .github/scripts/provision_hosted_docker_inputs.sh"
 PROVISION_SCRIPT = WORKFLOWS_DIR.parent / "scripts" / PROVISION_RUN.split("/")[-1]
 PROVISIONED_CONSUMERS = (
-    ("ci.yml", "test-shard", "Test (pytest shard ${{ matrix.shard }}/4)"),
+    ("ci.yml", "test-shard", "Test (pytest)"),
     ("release.yml", "serial-tests", "Verify serial test prerequisites"),
 )
 
