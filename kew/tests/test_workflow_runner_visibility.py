@@ -47,7 +47,7 @@ EXPECTED_PRIVATE_SELF_HOSTED = {
     "approval.yml": {"decide"},
     "audit-anchor.yml": {"anchor"},
     "canary.yml": {"canary"},
-    "ci.yml": {"test", "agent-image-scan"},
+    "ci.yml": {"test-shard", "agent-image-scan"},
     "release.yml": {"serial-tests"},
 }
 
@@ -463,7 +463,7 @@ PROVISION_STEP = "Preflight — provision Docker inputs on ephemeral Linux runne
 PROVISION_RUN = "bash .github/scripts/provision_hosted_docker_inputs.sh"
 PROVISION_SCRIPT = WORKFLOWS_DIR.parent / "scripts" / PROVISION_RUN.split("/")[-1]
 PROVISIONED_CONSUMERS = (
-    ("ci.yml", "test", "Test (pytest)"),
+    ("ci.yml", "test-shard", "Test (pytest shard ${{ matrix.shard }}/4)"),
     ("release.yml", "serial-tests", "Verify serial test prerequisites"),
 )
 
@@ -506,7 +506,7 @@ def test_hosted_runner_builds_the_allowlist_network_and_pinned_agent_image() -> 
 
 def test_hosted_provisioning_assertions_fail_red_for_forbidden_mutations() -> None:
     def on_every_runner(workflows: dict[str, dict]) -> None:
-        for step in workflows["ci.yml"]["jobs"]["test"]["steps"]:
+        for step in workflows["ci.yml"]["jobs"]["test-shard"]["steps"]:
             if step.get("name") == PROVISION_STEP:
                 del step["if"]
 
