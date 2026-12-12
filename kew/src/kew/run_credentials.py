@@ -143,8 +143,13 @@ def launch_environment(
     if excluded:
         from kew.credential_handoff import CLAUDE_CREDENTIAL_NAMES
         from kew.runners.codex import CODEX_CREDENTIAL_ENV_NAMES
+        from kew.runners.fx import FX_API_KEY_ENV
 
-        inference_names = (CODEX_CREDENTIAL_ENV_NAMES | CLAUDE_CREDENTIAL_NAMES) - {
+        inference_names = (
+            CODEX_CREDENTIAL_ENV_NAMES
+            | CLAUDE_CREDENTIAL_NAMES
+            | {FX_API_KEY_ENV, "KEW_CUSTOM_API_KEY"}
+        ) - {
             "GH_TOKEN",
             "GITHUB_TOKEN",
         }
@@ -157,6 +162,8 @@ def launch_environment(
         result.pop(INFERENCE_ENV, None)
     if key is not None:
         result[INFERENCE_ENV] = key.secret
+        if "KEW_FX_API_KEY" in keep:
+            result["KEW_FX_API_KEY"] = key.secret
     return result
 
 

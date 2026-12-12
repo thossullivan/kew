@@ -130,6 +130,17 @@ def test_switchyard_transport_admits_fx_and_propagates_to_container_argv(
     assert "KEW_FX_API_KEY" in argv
     assert "KEW_FX_BASE_URL=http://127.0.0.1:4000" in argv
 
+    from kew.sandbox import build_worker_agent_exec_argv, switchyard_endpoint_env_var
+
+    assert switchyard_endpoint_env_var("fx") == "KEW_FX_BASE_URL"
+    exec_argv = build_worker_agent_exec_argv(
+        runtime="docker",
+        worker_id="0" * 64,
+        command=runner.container_args(config=cfg, model=resolved.model),
+        runner="fx",
+    )
+    assert "/usr/local/bin/kew-fx-entrypoint" in exec_argv
+
 
 def test_packaged_fx_inputs_match_repo_root_and_manifest() -> None:
     """Packaged wheel copies of agent-fx Dockerfile and entrypoint stay in sync."""

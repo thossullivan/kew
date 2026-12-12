@@ -120,6 +120,7 @@ from kew.sandbox import (
     resource_caps,
     runtime_daemon_identity,
     settle_never_started_start,
+    switchyard_endpoint_env_var,
     validate_worker_netns_filter_readback,
     worker_netns_filter_ruleset,
     worker_netns_filter_table,
@@ -2151,8 +2152,9 @@ def prepare_sidecar_worker(
         config=worker_config, model=model
     )
     environment = supervisor.worker_environment(credential_name)
-    if runner == "claude-code":
-        environment["ANTHROPIC_BASE_URL"] = inference_transport.endpoint
+    endpoint_env = switchyard_endpoint_env_var(runner)
+    if endpoint_env is not None:
+        environment[endpoint_env] = inference_transport.endpoint
     bootstrap = build_run_argv(
         runtime=config.sandbox.runtime,
         image=image_id,
@@ -2212,6 +2214,7 @@ def prepare_sidecar_worker(
                     runtime=config.sandbox.runtime,
                     worker_id=worker_id,
                     command=agent_args,
+                    runner=runner,
                 )
             ),
             name=supervisor.worker_name,

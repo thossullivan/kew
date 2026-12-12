@@ -345,7 +345,10 @@ jobs:
       - name: Combine coverage and enforce floor
         working-directory: kew
         run: |
-          uv run coverage combine cov-artifacts/coverage.shard-*
+          for s in 1 2 3 4; do
+            test -s "cov-artifacts/coverage.shard-${s}" || { echo "::error::missing shard ${s} coverage"; exit 1; }
+          done
+          uv run coverage combine cov-artifacts/coverage.shard-1 cov-artifacts/coverage.shard-2 cov-artifacts/coverage.shard-3 cov-artifacts/coverage.shard-4
           uv run coverage report --fail-under=85
 
   frontend:

@@ -320,6 +320,26 @@ class CodexConfig(BaseModel):
     service_tier: Literal["", "fast"] = ""
 
 
+_FX_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _validate_fx_base_url(value: str) -> str:
+    stripped = value.strip()
+    if not stripped:
+        return ""
+    parsed = urlsplit(stripped)
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("agent.fx.base_url must not contain embedded credentials")
+    if parsed.scheme == "https" and parsed.hostname:
+        return stripped
+    if parsed.scheme == "http" and parsed.hostname in _FX_LOOPBACK_HOSTS:
+        return stripped
+    raise ValueError(
+        "agent.fx.base_url must use https://, or http:// only for localhost, "
+        "127.0.0.1, or [::1]"
+    )
+
+
 class FxAgentConfig(BaseModel):
     """Vercel Labs fx CLI runner settings."""
 
@@ -332,6 +352,11 @@ class FxAgentConfig(BaseModel):
         "openai-chat-completions", "openai-responses", "anthropic-messages"
     ] = "openai-chat-completions"
     reasoning_effort: Literal["", "low", "medium", "high", "xhigh"] = ""
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, value: str) -> str:
+        return _validate_fx_base_url(value)
 
 
 class CustomAgentConfig(BaseModel):

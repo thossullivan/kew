@@ -26,6 +26,8 @@ def _test_step_run(workflow_path: Path, job_name: str) -> str:
 
 @pytest.mark.policy
 def test_ci_runs_parallel_phase_then_serial_phase_with_coverage_floor() -> None:
+    import tomllib
+
     data = yaml.safe_load(CI_YML.read_text(encoding="utf-8"))
     shard_run = _test_step_run(CI_YML, "test-shard")
     merge_run = _test_step_run(CI_YML, "test")
@@ -37,8 +39,14 @@ def test_ci_runs_parallel_phase_then_serial_phase_with_coverage_floor() -> None:
     assert serial in shard_run
     assert shard_run.index(parallel) < shard_run.index(serial)
     assert data["jobs"]["test"]["needs"] == ["test-shard"]
+    test_if = str(data["jobs"]["test"].get("if", ""))
+    assert "always()" not in test_if and "failure()" not in test_if
+    for shard_num in data["jobs"]["test-shard"]["strategy"]["matrix"]["shard"]:
+        assert f"coverage.shard-{shard_num}" in merge_run
     assert "uv run coverage combine" in merge_run
     assert "uv run coverage report --fail-under=85" in merge_run
+    pyproject = tomllib.loads((KEW_DIR / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["tool"]["coverage"]["run"].get("relative_files") is True
 
 
 @pytest.mark.policy

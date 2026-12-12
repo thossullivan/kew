@@ -45,20 +45,40 @@ class FxProjectConfigError(ValueError):
     """Project checkout contains untrusted fx or MCP configuration."""
 
 
-def validate_fx_project_tree(checkout_dir: Path) -> None:
-    """Refuse untrusted project-level ``.mcp.json``, ``.fx.json``, or ``.fx``."""
+def _is_forbidden_fx_name(raw_name: str) -> bool:
+    from kew.publication_filter import _normalize
+
+    return _normalize(raw_name) in _FORBIDDEN_PROJECT_ENTRIES
+
+
+def _check_fx_directory(directory: Path, root: Path) -> None:
     try:
-        with os.scandir(checkout_dir) as entries:
-            names = [entry.name for entry in entries]
+        entries = sorted(os.scandir(directory), key=lambda item: item.name)
     except OSError as exc:
         raise FxProjectConfigError(
-            f"fx preflight cannot inspect checkout {checkout_dir}: {exc}"
+            f"fx preflight cannot inspect checkout {directory}: {exc}"
         ) from exc
-    for name in sorted(names):
-        if name in _FORBIDDEN_PROJECT_ENTRIES:
+    for entry in entries:
+        if entry.name == ".git":
+            continue
+        rel = Path(entry.path).relative_to(root).as_posix()
+        if entry.is_symlink():
+            if _is_forbidden_fx_name(entry.name):
+                raise FxProjectConfigError(
+                    f"fx preflight refused untrusted symlink {rel!r} in checkout"
+                )
+            continue
+        if _is_forbidden_fx_name(entry.name):
             raise FxProjectConfigError(
-                f"fx preflight refused untrusted project config {name!r} in checkout"
+                f"fx preflight refused untrusted project config {rel!r} in checkout"
             )
+        if entry.is_dir(follow_symlinks=False):
+            _check_fx_directory(Path(entry.path), root)
+
+
+def validate_fx_project_tree(checkout_dir: Path) -> None:
+    """Recursively refuse untrusted ``.mcp.json``, ``.fx.json``, or ``.fx`` configs."""
+    _check_fx_directory(checkout_dir, checkout_dir)
 
 
 def build_fx_proxy_settings(
@@ -232,6 +252,10 @@ def _append_fx_flags(
 class FxRunner:
     """Adapter for Vercel Labs ``fx`` running headless with ephemeral ``FX_HOME``."""
 
+    def __init__(self) -> None:
+        self._saw_result = False
+        self._result_ok = False
+
     transport_capability = RunnerTransportCapability(
         incoming_api_formats=(
             "chat-completions",
@@ -275,6 +299,8 @@ class FxRunner:
         env: dict[str, str],
         model: str = "",
     ) -> list[str]:
+        self._saw_result = False
+        self._result_ok = False
         fx_cfg = config.agent.fx
         fx_home = make_work_dir("fx-home")
         env["FX_HOME"] = str(fx_home)
@@ -310,6 +336,8 @@ class FxRunner:
         config: DispatchConfig,
         model: str = "",
     ) -> list[str]:
+        self._saw_result = False
+        self._result_ok = False
         fx_cfg = config.agent.fx
         args: list[str] = []
         if fx_cfg.base_url and config.inference_transport.mode != "switchyard":
@@ -344,6 +372,10 @@ class FxRunner:
                 )
             ]
         if isinstance(payload, dict):
+            if str(payload.get("type") or "") == "result":
+                self._saw_result = True
+                exit_val = payload.get("exit_code", 0)
+                self._result_ok = exit_val == 0 and not payload.get("error")
             return [_parse_json_event(line, payload)]
         return [
             StreamEvent(
@@ -360,6 +392,8 @@ class FxRunner:
         last_output: str | None,
         config: DispatchConfig,
     ) -> ResultClassification:
+        if exit_code == 0 and (not self._saw_result or self._result_ok):
+            return ResultClassification(category="")
         lower = (last_output or "").lower()
         if any(token in lower for token in _TRANSIENT_ERRORS):
             return ResultClassification(category="transient")

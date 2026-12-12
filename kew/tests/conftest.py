@@ -87,6 +87,17 @@ def _count_process_spawns(event: str, _args: tuple[Any, ...]) -> None:
 
 
 sys.addaudithook(_count_process_spawns)
+with contextlib.suppress(ImportError):
+    import _posixsubprocess
+
+    _real_fork_exec = _posixsubprocess.fork_exec
+
+    def _counted_fork_exec(*args: Any, **kwargs: Any) -> Any:
+        global _spawn_counter
+        _spawn_counter += 1
+        return _real_fork_exec(*args, **kwargs)
+
+    _posixsubprocess.fork_exec = _counted_fork_exec
 
 
 _SECRET_ENV_PREFIXES = ("GH_", "GITHUB_", "LINEAR_", "ANTHROPIC_", "OPENROUTER_")
@@ -372,6 +383,7 @@ def _hermetic_test_environment(
     _kew_github_native.reset_linkage_probe_cache()
     _kew_subprocess_utils.TOOL_PATHS.clear()
     _kew_subprocess_utils.TOOL_PATHS.update(saved_tools)
+    shutil.rmtree(work_root, ignore_errors=True)
     with contextlib.suppress(OSError):
         os.chdir(cwd)
     if original_project is None:

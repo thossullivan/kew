@@ -412,6 +412,17 @@ _SWITCHYARD_ENDPOINT_ENV_VARS: tuple[tuple[str, str], ...] = (
     ("claude-code", "ANTHROPIC_BASE_URL"),
     ("fx", "KEW_FX_BASE_URL"),
 )
+_WORKER_ENTRYPOINTS: dict[str, str] = {
+    "fx": "/usr/local/bin/kew-fx-entrypoint",
+}
+
+
+def switchyard_endpoint_env_var(runner: str) -> str | None:
+    """Return the container env var carrying Switchyard's endpoint for ``runner``."""
+    for name, env_var in _SWITCHYARD_ENDPOINT_ENV_VARS:
+        if name == runner:
+            return env_var
+    return None
 
 
 def runner_credential_env_vars(runner: str) -> tuple[str, ...]:
@@ -2357,16 +2368,21 @@ def build_run_argv(
 
 
 def build_worker_agent_exec_argv(
-    *, runtime: str, worker_id: str, command: list[str]
+    *,
+    runtime: str,
+    worker_id: str,
+    command: list[str],
+    runner: str = "claude-code",
 ) -> list[str]:
     """Attach agent code to one already-filtered worker bootstrap."""
+    entrypoint = _WORKER_ENTRYPOINTS.get(runner, "/usr/local/bin/kew-agent-entrypoint")
     return [
         runtime,
         "exec",
         "-e",
         f"{STARTUP_NONCE_ENV}={uuid.uuid4().hex}",
         _worker_filter_container_id(worker_id, "worker_id"),
-        "/usr/local/bin/kew-agent-entrypoint",
+        entrypoint,
         *command,
     ]
 
