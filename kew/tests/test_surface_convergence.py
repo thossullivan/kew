@@ -49,12 +49,12 @@ and read the diff — a changed revision means a surface's shared contract moved
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1351,23 +1351,15 @@ def _live_document() -> dict[str, Any]:
     }
 
 
+@functools.cache
 def _golden() -> dict[str, Any]:
     if not FIXTURE.exists():  # pragma: no cover - only before the first write
         pytest.fail(f"missing golden matrix: {FIXTURE}")
     return json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 
-def _golden_case(name: str) -> dict[str, Any]:
-    return next(c for c in _golden()["cases"] if c["name"] == name)
-
-
-NAMES = [case.name for case in CASES]
-
-
-@pytest.fixture(params=NAMES, ids=NAMES)
-def golden(request: Any) -> dict[str, Any]:
-    """One committed fixture, with its declared truth and its composed view."""
-    return _golden_case(request.param)
+def _golden_cases() -> list[dict[str, Any]]:
+    return list(_golden()["cases"])
 
 
 def _view_of(golden: dict[str, Any]) -> WorkViewDTO:
@@ -1426,45 +1418,45 @@ class TestMatrixCoverage:
 class TestSameFactsSameView:
     """Task 95 — the committed view is what the pure composer actually makes."""
 
-    def test_composer_reproduces_the_committed_view(self, golden: Any) -> None:
-        composed = _compose(BY_NAME[golden["name"]])
-        assert composed.model_dump() == golden["view"]
+    def test_composer_reproduces_the_committed_view(self) -> None:
+        for golden in _golden_cases():
+            composed = _compose(BY_NAME[golden["name"]])
+            assert composed.model_dump() == golden["view"]
 
-    def test_declared_semantics_are_what_the_composer_produced(
-        self, golden: Any
-    ) -> None:
-        view, want = _view_of(golden), golden["expected"]
-        assert view.identity.item_ref == want["item_ref"]
-        assert view.execution.state == want["execution_state"]
-        assert view.execution.attempts == want["attempts"]
-        assert view.artifact.state == want["artifact_state"]
-        assert view.artifact.publication == want["artifact_publication"]
-        assert view.judgment.state == want["judgment_state"]
-        assert view.outcome.state == want["outcome_state"]
-        assert view.source.synchronization == want["source_synchronization"]
-        assert view.no_change.state == want["no_change_state"]
-        assert view.readiness.state == want["readiness_state"]
-        assert view.route.claim == want["route_claim"]
-        assert view.exception.state == want["exception"]
-        assert view.exception.blocking is want["exception_blocking"]
-        assert view.safest_action.action == want["safest_action"]
-        assert view.safest_action.blocked_by == want["blocked_by"]
-        assert [_offer_shape(a) for a in view.actions] == want["actions"]
-        assert view.view_revision == want["view_revision"]
+    def test_declared_semantics_are_what_the_composer_produced(self) -> None:
+        for golden in _golden_cases():
+            view, want = _view_of(golden), golden["expected"]
+            assert view.identity.item_ref == want["item_ref"]
+            assert view.execution.state == want["execution_state"]
+            assert view.execution.attempts == want["attempts"]
+            assert view.artifact.state == want["artifact_state"]
+            assert view.artifact.publication == want["artifact_publication"]
+            assert view.judgment.state == want["judgment_state"]
+            assert view.outcome.state == want["outcome_state"]
+            assert view.source.synchronization == want["source_synchronization"]
+            assert view.no_change.state == want["no_change_state"]
+            assert view.readiness.state == want["readiness_state"]
+            assert view.route.claim == want["route_claim"]
+            assert view.exception.state == want["exception"]
+            assert view.exception.blocking is want["exception_blocking"]
+            assert view.safest_action.action == want["safest_action"]
+            assert view.safest_action.blocked_by == want["blocked_by"]
+            assert [_offer_shape(a) for a in view.actions] == want["actions"]
+            assert view.view_revision == want["view_revision"]
 
-    def test_every_remote_dimension_reports_its_own_availability(
-        self, golden: Any
-    ) -> None:
-        view, want = _view_of(golden), golden["expected"]
-        seen = {o.dimension: o.availability for o in view.observations}
-        assert seen == want["availability"]
-        assert tuple(sorted(seen)) == OBSERVED_DIMENSIONS
+    def test_every_remote_dimension_reports_its_own_availability(self) -> None:
+        for golden in _golden_cases():
+            view, want = _view_of(golden), golden["expected"]
+            seen = {o.dimension: o.availability for o in view.observations}
+            assert seen == want["availability"]
+            assert tuple(sorted(seen)) == OBSERVED_DIMENSIONS
 
-    def test_review_pressure_reads_the_same_on_every_surface(self, golden: Any) -> None:
-        pressure = _view_of(golden).review_pressure
-        assert pressure.saturated is golden["expected"]["pressure_saturated"]
-        assert pressure.countable is golden["expected"]["pressure_countable"]
-        assert pressure.delivery_repo == DELIVERY_REPO
+    def test_review_pressure_reads_the_same_on_every_surface(self) -> None:
+        for golden in _golden_cases():
+            pressure = _view_of(golden).review_pressure
+            assert pressure.saturated is golden["expected"]["pressure_saturated"]
+            assert pressure.countable is golden["expected"]["pressure_countable"]
+            assert pressure.delivery_repo == DELIVERY_REPO
 
 
 class TestCliProjection:
@@ -1477,43 +1469,44 @@ class TestCliProjection:
         assert record is not None
         return _status_run_payload(record, _view_of(golden))
 
-    def test_cli_carries_the_whole_projection_unaltered(self, golden: Any) -> None:
-        assert self._payload(golden)["work"] == golden["view"]
+    def test_cli_carries_the_whole_projection_unaltered(self) -> None:
+        for golden in _golden_cases():
+            assert self._payload(golden)["work"] == golden["view"]
 
-    def test_cli_hoists_the_same_identity_revision_and_action(
-        self, golden: Any
-    ) -> None:
-        payload, want = self._payload(golden), golden["expected"]
-        assert payload["item_ref"] == want["item_ref"]
-        assert payload["view_revision"] == want["view_revision"]
-        assert payload["route"]["claim"] == want["route_claim"]
-        assert payload["safest_action"]["action"] == want["safest_action"]
-        assert payload["safest_action"]["blocked_by"] == want["blocked_by"]
-        assert [a["action"] for a in payload["actions"]] == [
-            a["action"] for a in want["actions"]
-        ]
+    def test_cli_hoists_the_same_identity_revision_and_action(self) -> None:
+        for golden in _golden_cases():
+            payload, want = self._payload(golden), golden["expected"]
+            assert payload["item_ref"] == want["item_ref"]
+            assert payload["view_revision"] == want["view_revision"]
+            assert payload["route"]["claim"] == want["route_claim"]
+            assert payload["safest_action"]["action"] == want["safest_action"]
+            assert payload["safest_action"]["blocked_by"] == want["blocked_by"]
+            assert [a["action"] for a in payload["actions"]] == [
+                a["action"] for a in want["actions"]
+            ]
 
-    def test_cli_evidence_names_every_reading_with_its_availability(
-        self, golden: Any
-    ) -> None:
-        rows = self._payload(golden)["evidence"]
-        seen = {row["dimension"]: row["availability"] for row in rows}
-        assert seen == golden["expected"]["availability"]
+    def test_cli_evidence_names_every_reading_with_its_availability(self) -> None:
+        for golden in _golden_cases():
+            rows = self._payload(golden)["evidence"]
+            seen = {row["dimension"]: row["availability"] for row in rows}
+            assert seen == golden["expected"]["availability"]
 
-    def test_cli_healthy_is_on_normal_and_currently_readable(self, golden: Any) -> None:
-        want = golden["expected"]
-        expected = want["exception"] == "none" and want["worst_availability"] == (
-            "available"
-        )
-        assert self._payload(golden)["healthy"] is expected
+    def test_cli_healthy_is_on_normal_and_currently_readable(self) -> None:
+        for golden in _golden_cases():
+            want = golden["expected"]
+            expected = want["exception"] == "none" and want["worst_availability"] == (
+                "available"
+            )
+            assert self._payload(golden)["healthy"] is expected
 
 
 class TestWebProjection:
     """The DTO the console receives — the same document, field for field."""
 
-    def test_web_dto_serializes_the_committed_document(self, golden: Any) -> None:
-        served = json.loads(_view_of(golden).model_dump_json())
-        assert served == golden["view"]
+    def test_web_dto_serializes_the_committed_document(self) -> None:
+        for golden in _golden_cases():
+            served = json.loads(_view_of(golden).model_dump_json())
+            assert served == golden["view"]
 
     def test_web_read_route_returns_the_canonical_view_model(self) -> None:
         from typing import get_type_hints
@@ -1526,49 +1519,38 @@ class TestWebProjection:
 class TestOneRevision:
     """The whole point: CLI and web surfaces share one revision, one instant."""
 
-    def test_every_surface_reports_the_same_revision(self, golden: Any) -> None:
+    def test_every_surface_reports_the_same_revision(self) -> None:
         from kew.cli import _status_run_payload
 
-        view = _view_of(golden)
-        record = BY_NAME[golden["name"]].facts.latest
-        assert record is not None
-        cli = _status_run_payload(record, view)["view_revision"]
-        web = json.loads(view.model_dump_json())["view_revision"]
-        assert cli == web == golden["expected"]["view_revision"]
+        for golden in _golden_cases():
+            view = _view_of(golden)
+            record = BY_NAME[golden["name"]].facts.latest
+            assert record is not None
+            cli = _status_run_payload(record, view)["view_revision"]
+            web = json.loads(view.model_dump_json())["view_revision"]
+            assert cli == web == golden["expected"]["view_revision"]
 
-    def test_the_revision_is_a_digest_of_facts_not_of_the_clock(
-        self, golden: Any
-    ) -> None:
-        case = BY_NAME[golden["name"]]
-        later = compose_work_view(
-            _case_facts(case), composed_at=datetime(2027, 1, 1, tzinfo=UTC)
-        )
-        assert later.view_revision == golden["expected"]["view_revision"]
-        assert later.composed_at != golden["view"]["composed_at"]
-
-
-class _FakeApp:
-    """The minimum a TUI action handler reads: the projection and a toast."""
-
-    def __init__(self, view: WorkViewDTO) -> None:
-        self._view = view
-        self.state = SimpleNamespace(work_view=lambda item_id: view)
-        self.notices: list[str] = []
-
-    def notify(self, message: str, **_: Any) -> None:
-        self.notices.append(message)
+    def test_the_revision_is_a_digest_of_facts_not_of_the_clock(self) -> None:
+        for golden in _golden_cases():
+            case = BY_NAME[golden["name"]]
+            later = compose_work_view(
+                _case_facts(case), composed_at=datetime(2027, 1, 1, tzinfo=UTC)
+            )
+            assert later.view_revision == golden["expected"]["view_revision"]
+            assert later.composed_at != golden["view"]["composed_at"]
 
 
 class TestActionParity:
     """Task 96 — one verb set, one gate, and no way around either."""
 
-    def test_every_offered_action_is_an_i20_verb(self, golden: Any) -> None:
+    def test_every_offered_action_is_an_i20_verb(self) -> None:
         from kew.service.verbs import _WORK_EFFECTS
 
-        for offer in golden["expected"]["actions"]:
-            assert offer["action"] in _WORK_EFFECTS
+        for golden in _golden_cases():
+            for offer in golden["expected"]["actions"]:
+                assert offer["action"] in _WORK_EFFECTS
 
-    def test_only_the_first_offer_is_the_safest_one(self, golden: Any) -> None:
+    def test_only_the_first_offer_is_the_safest_one(self) -> None:
         """Safest-first, and exactly one of them.
 
         The safest action NAMES the step (``synchronize_source``); the first
@@ -1578,71 +1560,76 @@ class TestActionParity:
         """
         from kew.service.verbs import _WORK_EFFECTS
 
-        want = golden["expected"]
-        offers = want["actions"]
-        assert [o["safest"] for o in offers] == [i == 0 for i in range(len(offers))]
-        if offers and want["safest_action"] in _WORK_EFFECTS:
-            assert offers[0]["action"] == want["safest_action"]
+        for golden in _golden_cases():
+            want = golden["expected"]
+            offers = want["actions"]
+            assert [o["safest"] for o in offers] == [i == 0 for i in range(len(offers))]
+            if offers and want["safest_action"] in _WORK_EFFECTS:
+                assert offers[0]["action"] == want["safest_action"]
 
-    def test_every_offer_names_the_thing_it_acts_on(self, golden: Any) -> None:
-        for offer in golden["expected"]["actions"]:
-            assert offer["target_ref"]
-            assert offer["target_kind"] in {
-                "run",
-                "publication_job",
-                "no_change_judgment",
-                "orphan_pr",
-                "item",
-                "fleet",
-            }
+    def test_every_offer_names_the_thing_it_acts_on(self) -> None:
+        for golden in _golden_cases():
+            for offer in golden["expected"]["actions"]:
+                assert offer["target_ref"]
+                assert offer["target_kind"] in {
+                    "run",
+                    "publication_job",
+                    "no_change_judgment",
+                    "orphan_pr",
+                    "item",
+                    "fleet",
+                }
 
-    def test_an_unoffered_verb_is_refused_by_the_single_gate(self, golden: Any) -> None:
+    def test_an_unoffered_verb_is_refused_by_the_single_gate(self) -> None:
         from kew.service.verbs import (
             _WORK_EFFECTS,
             WorkActionUnavailable,
             _offer_or_raise,
         )
 
-        view = _view_of(golden)
-        offered = {a.action for a in view.actions}
-        for verb in sorted(set(_WORK_EFFECTS) - offered):
-            with pytest.raises(WorkActionUnavailable):
-                _offer_or_raise(view, verb)
+        for golden in _golden_cases():
+            view = _view_of(golden)
+            offered = {a.action for a in view.actions}
+            for verb in sorted(set(_WORK_EFFECTS) - offered):
+                with pytest.raises(WorkActionUnavailable):
+                    _offer_or_raise(view, verb)
 
-    def test_an_offered_verb_passes_the_same_gate(self, golden: Any) -> None:
+    def test_an_offered_verb_passes_the_same_gate(self) -> None:
         from kew.service.verbs import _offer_or_raise
 
-        view = _view_of(golden)
-        for offer in view.actions:
-            assert _offer_or_raise(view, offer.action).target_ref == offer.target_ref
+        for golden in _golden_cases():
+            view = _view_of(golden)
+            for offer in view.actions:
+                assert (
+                    _offer_or_raise(view, offer.action).target_ref == offer.target_ref
+                )
 
-    def test_no_surface_may_dispatch_over_a_preserved_artifact(
-        self, golden: Any
-    ) -> None:
+    def test_no_surface_may_dispatch_over_a_preserved_artifact(self) -> None:
         """The redispatch that destroys completed work is offered nowhere."""
-        if golden["expected"]["artifact_state"] != "preserved":
-            pytest.skip("this fixture has no preserved artifact")
-        assert "dispatch" not in {a["action"] for a in golden["expected"]["actions"]}
+        preserved = [
+            g for g in _golden_cases() if g["expected"]["artifact_state"] == "preserved"
+        ]
+        assert preserved
+        for golden in preserved:
+            assert "dispatch" not in {
+                a["action"] for a in golden["expected"]["actions"]
+            }
 
-    def test_an_action_kew_does_not_perform_is_a_link_not_a_button(
-        self, golden: Any
-    ) -> None:
-        """A safest action with no verb still points at a canonical surface.
-
-        ``await_human_decision``, ``resolve_conflict``, ``inspect`` and
-        ``observe_remote`` are steps kew does not take. The projection offers
-        nothing for them, and every surface deep-links to the run instead —
-        which is what stops "there is no button" from becoming "invent one".
-        """
+    def test_an_action_kew_does_not_perform_is_a_link_not_a_button(self) -> None:
+        """A safest action with no verb still points at a canonical surface."""
         from kew.service.verbs import _WORK_EFFECTS
 
-        want = golden["expected"]
-        if want["actions"]:
-            assert want["safest_action"] in _WORK_EFFECTS or all(
-                offer["action"] in _WORK_EFFECTS for offer in want["actions"]
-            )
-            pytest.skip("this fixture offers an executable verb")
-        assert _view_of(golden).identity.run_id
+        link_only = 0
+        for golden in _golden_cases():
+            want = golden["expected"]
+            if want["actions"]:
+                assert want["safest_action"] in _WORK_EFFECTS or all(
+                    offer["action"] in _WORK_EFFECTS for offer in want["actions"]
+                )
+            else:
+                link_only += 1
+                assert _view_of(golden).identity.run_id
+        assert link_only > 0
 
     def test_the_web_action_request_names_no_target_of_its_own(self) -> None:
         """A client sends a verb and a revision — never which run or job."""
@@ -1658,49 +1645,38 @@ class TestActionParity:
 class TestClaimOrthogonality:
     """Execution validity and journey certification are different questions."""
 
-    def test_the_view_and_the_claim_resolver_read_one_certificate(
-        self, golden: Any
-    ) -> None:
-        """P1.1 — the view carries the certificate, and it is the SAME reading
-        the web claim resolver takes beside it. Before P1.1 the web rendered
-        four certificate states with nothing behind them; a divergence here is
-        that honesty gap reopening."""
-        view = _view_of(golden)
-        reading = golden["certification"]
-        if reading is None:
-            assert view.certificate_status.state == "unknown"
-            assert view.certificate_status.observation.availability == "unavailable"
-            return
-        assert view.certificate_status.state == reading["state"]
-        assert view.certificate_status.certified_at == reading["certified_at"]
-        assert (
-            view.certificate_status.observation.availability
-            == (reading["observation"]["availability"])
-        )
+    def test_the_view_and_the_claim_resolver_read_one_certificate(self) -> None:
+        for golden in _golden_cases():
+            view = _view_of(golden)
+            reading = golden["certification"]
+            if reading is None:
+                assert view.certificate_status.state == "unknown"
+                assert view.certificate_status.observation.availability == "unavailable"
+                continue
+            assert view.certificate_status.state == reading["state"]
+            assert view.certificate_status.certified_at == reading["certified_at"]
+            assert (
+                view.certificate_status.observation.availability
+                == reading["observation"]["availability"]
+            )
 
-    def test_unreadable_certificate_evidence_is_never_a_certified_view(
-        self, golden: Any
-    ) -> None:
-        """Fail-closed, in the document itself: a non-available observation
-        can never sit beside a ``certified`` state, so no surface can preserve
-        an unverified claim by rendering the state and ignoring the read."""
-        certificate = _view_of(golden).certificate_status
-        if certificate.observation.availability != "available":
-            assert certificate.state == "unknown"
-            assert certificate.certified_at is None
+    def test_unreadable_certificate_evidence_is_never_a_certified_view(self) -> None:
+        for golden in _golden_cases():
+            certificate = _view_of(golden).certificate_status
+            if certificate.observation.availability != "available":
+                assert certificate.state == "unknown"
+                assert certificate.certified_at is None
 
-    def test_the_certificate_moves_the_revision(self, golden: Any) -> None:
-        """It IS in the digest now — two views that differ only in certificate
-        evidence must not compare equal, or a surface could show a stale
-        certification claim at a revision that says it is current."""
-        case = BY_NAME[golden["name"]]
-        assert _compose(case).view_revision == golden["expected"]["view_revision"]
-        stripped = compose_work_view(
-            replace(case.facts, certificate=_unobserved_certificate()),
-            composed_at=COMPOSED_AT,
-        )
-        if golden["certification"] is not None:
-            assert stripped.view_revision != golden["expected"]["view_revision"]
+    def test_the_certificate_moves_the_revision(self) -> None:
+        for golden in _golden_cases():
+            case = BY_NAME[golden["name"]]
+            assert _compose(case).view_revision == golden["expected"]["view_revision"]
+            stripped = compose_work_view(
+                replace(case.facts, certificate=_unobserved_certificate()),
+                composed_at=COMPOSED_AT,
+            )
+            if golden["certification"] is not None:
+                assert stripped.view_revision != golden["expected"]["view_revision"]
 
     def test_a_live_probe_never_implies_a_certificate(self) -> None:
         verified = [
@@ -1738,16 +1714,19 @@ class TestClaimOrthogonality:
             if case["certification"] is None:
                 assert case["expected"]["claims"]["certification"] == "uncertified"
 
-    def test_readiness_and_the_execution_claim_agree(self, golden: Any) -> None:
+    def test_readiness_and_the_execution_claim_agree(self) -> None:
         """The web claim is a rendering of the readiness dimension, not a guess."""
-        view, claim = _view_of(golden), golden["expected"]["claims"]["execution"]
-        readiness_available = view.readiness.observation.availability
-        if claim == "verified":
-            assert view.readiness.state == "proven"
-            assert readiness_available == "available"
-        if claim == "expired":
-            assert readiness_available == "stale" or view.readiness.state == "expired"
-        if claim == "unverified":
-            assert view.readiness.state != "proven" or readiness_available != (
-                "available"
-            )
+        for golden in _golden_cases():
+            view, claim = _view_of(golden), golden["expected"]["claims"]["execution"]
+            readiness_available = view.readiness.observation.availability
+            if claim == "verified":
+                assert view.readiness.state == "proven"
+                assert readiness_available == "available"
+            if claim == "expired":
+                assert (
+                    readiness_available == "stale" or view.readiness.state == "expired"
+                )
+            if claim == "unverified":
+                assert view.readiness.state != "proven" or readiness_available != (
+                    "available"
+                )
