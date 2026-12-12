@@ -1803,6 +1803,7 @@ def run_agent(
     env = launch_environment(
         _agent_process_env(runner, host_publishes=host_publishes_for(config, runner)),
         credential,
+        keep=frozenset(runner.required_credentials),
         contained=contained is not None,
     )
     env["AGENT_ASSIGNED_WORKTREE"] = str(worktree_dir.resolve())

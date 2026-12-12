@@ -402,3 +402,68 @@ def test_fx_base_url_validation_rejects_remote_http_and_userinfo() -> None:
     ):
         with pytest.raises(ValueError, match="agent.fx.base_url"):
             FxAgentConfig(base_url=bad)
+
+
+def test_fx_bounded_openrouter_route_keeps_and_binds_fx_api_key() -> None:
+    """Direct openrouter/* routes on fx retain and bind KEW_FX_API_KEY."""
+    from datetime import UTC, datetime
+
+    from kew.credential_handoff import credential_route
+    from kew.credential_issuer import BoundedRunKey
+    from kew.inference_transport import resolve_inference_transport
+    from kew.run_credentials import launch_environment
+
+    runner = get_runner("fx")
+    cfg = _runner_config("fx")
+    transport = resolve_inference_transport(
+        cfg, runner, "openrouter/anthropic/claude-haiku-4.5"
+    )
+    decision = credential_route(runner, transport)
+    assert decision.bounded_key is True
+    assert "KEW_FX_API_KEY" in decision.required_credential_names
+
+    key = BoundedRunKey(
+        secret="sk-or-v1-" + "a" * 40,
+        key_hash="h" * 64,
+        limit_usd=5.0,
+        expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+    )
+    env = launch_environment(
+        {"KEW_FX_API_KEY": "static-operator-key-0123456789"},
+        key,
+        excluded=True,
+        keep=decision.required_credential_names,
+        contained=True,
+    )
+    assert env["KEW_FX_API_KEY"] == key.secret
+
+
+def test_fx_preflight_refuses_short_unscannable_key_before_launch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Short <16-char KEW_FX_API_KEY fails fast at sandbox preflight."""
+    from kew.sandbox import (
+        REFUSAL_CREDENTIAL_MISSING,
+        SandboxRuntimeUnavailable,
+        _require_scannable_runner_credentials,
+    )
+
+    monkeypatch.setenv("KEW_FX_API_KEY", "ollama")
+    with pytest.raises(SandboxRuntimeUnavailable) as exc_info:
+        _require_scannable_runner_credentials(
+            "fx",
+            ("KEW_FX_API_KEY",),
+            None,
+            runtime="docker",
+            image="kew-agent-fx:docker-0123456789ab",
+        )
+    assert exc_info.value.reason == REFUSAL_CREDENTIAL_MISSING
+
+    monkeypatch.setenv("KEW_FX_API_KEY", "local-proxy-placeholder-012345")
+    _require_scannable_runner_credentials(
+        "fx",
+        ("KEW_FX_API_KEY",),
+        None,
+        runtime="docker",
+        image="kew-agent-fx:docker-0123456789ab",
+    )

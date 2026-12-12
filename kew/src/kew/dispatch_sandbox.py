@@ -118,6 +118,7 @@ from kew.sandbox import (
     remove_prompt_handoff,
     require_open_egress_acknowledgement,
     resource_caps,
+    runner_credential_env_vars,
     runtime_daemon_identity,
     settle_never_started_start,
     switchyard_endpoint_env_var,
@@ -2841,7 +2842,12 @@ def _launch_streaming_container(
                     credential=credential,
                     deadline=run_deadline(),
                 ),
-                env=launch_environment(os.environ, credential, contained=True),
+                env=launch_environment(
+                    os.environ,
+                    credential,
+                    keep=frozenset(runner_credential_env_vars(runner)),
+                    contained=True,
+                ),
                 credential=credential,
                 separate_stderr=separate_stderr,
             )

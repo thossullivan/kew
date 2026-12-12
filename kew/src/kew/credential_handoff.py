@@ -145,6 +145,8 @@ def _required_credential_names(
     if transport.mode == "switchyard":
         return frozenset(transport.credential_env_names)
     if bounded:
+        if runner.name == "fx":
+            return frozenset({INFERENCE_ENV, "KEW_FX_API_KEY"})
         return frozenset({INFERENCE_ENV})
     if runner.name == "codex":
         return frozenset()

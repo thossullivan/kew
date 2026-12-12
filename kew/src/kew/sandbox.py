@@ -1132,14 +1132,7 @@ def _warn_uncontained_flow(
 
 
 def _switchyard_endpoint_env_var(runner: str) -> str | None:
-    return next(
-        (
-            name
-            for runner_name, name in _SWITCHYARD_ENDPOINT_ENV_VARS
-            if runner_name == runner
-        ),
-        None,
-    )
+    return switchyard_endpoint_env_var(runner)
 
 
 def _container_environment_args(
@@ -1175,6 +1168,10 @@ def _present_credentials(names: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(name for name in names if os.environ.get(name))
 
 
+_PROVISIONABLE_CREDENTIAL_NAMES = frozenset({"OPENROUTER_API_KEY", "KEW_FX_API_KEY"})
+_SCANNABLE_PREFLIGHT_RUNNERS = frozenset({"fx", "custom"})
+
+
 def _injected_credentials(names: tuple[str, ...]) -> tuple[str, ...]:
     """The declared names this launch will hand the container, names only.
 
@@ -1185,11 +1182,11 @@ def _injected_credentials(names: tuple[str, ...]) -> tuple[str, ...]:
     from kew.credential_issuer import has_provisioning_key
 
     present = set(_present_credentials(names))
-    issuable = "OPENROUTER_API_KEY" in names and has_provisioning_key()
+    issuable = has_provisioning_key()
     return tuple(
         name
         for name in names
-        if name in present or (issuable and name == "OPENROUTER_API_KEY")
+        if name in present or (issuable and name in _PROVISIONABLE_CREDENTIAL_NAMES)
     )
 
 
@@ -1835,12 +1832,51 @@ def _runner_credential_available(
     _ = brokered
     return (
         _any_env_set(required)
-        or ("OPENROUTER_API_KEY" in required and has_provisioning_key())
+        or (
+            bool(_PROVISIONABLE_CREDENTIAL_NAMES.intersection(required))
+            and has_provisioning_key()
+        )
         or (
             synthetic_credential_env_name is not None
             and synthetic_credential_env_name in required
         )
     )
+
+
+def _require_scannable_runner_credentials(
+    runner: str,
+    required: tuple[str, ...],
+    synthetic_credential_env_name: str | None,
+    *,
+    runtime: str,
+    image: str,
+) -> None:
+    """Refuse short ``< MIN_VALUE_CHARS`` fx/custom credentials before launch."""
+    if runner not in _SCANNABLE_PREFLIGHT_RUNNERS:
+        return
+    if (
+        synthetic_credential_env_name is not None
+        and synthetic_credential_env_name in required
+    ):
+        return
+    from kew.publication_scan import MIN_VALUE_CHARS
+
+    short = [
+        name
+        for name in required
+        if (val := os.environ.get(name, "")) and len(val) < MIN_VALUE_CHARS
+    ]
+    if short:
+        joined = ", ".join(short)
+        raise SandboxRuntimeUnavailable(
+            f"Sandbox: {joined} is shorter than {MIN_VALUE_CHARS} characters, so "
+            "pre-push output scanning would refuse publication after the run. "
+            f"Export a {MIN_VALUE_CHARS}+ character value (or placeholder for local "
+            "proxies), or route through Switchyard.",
+            reason=REFUSAL_CREDENTIAL_MISSING,
+            runtime=runtime,
+            image=image,
+        )
 
 
 def _require_launchable_boundary(
@@ -1981,6 +2017,13 @@ def _resolve_effective_sandbox(
         required = runner_credential_env_vars(runner)
         if not _runner_credential_available(required, synthetic_credential_env_name):
             return _credential_missing_outcome(config, runner, required, image=image)
+        _require_scannable_runner_credentials(
+            runner,
+            required,
+            synthetic_credential_env_name,
+            runtime=config.runtime,
+            image=image,
+        )
         _require_parseable_inherited_proxies(
             _proxy_variable_actions(config.proxy_environment)["inherited"],
             runtime=config.runtime,
