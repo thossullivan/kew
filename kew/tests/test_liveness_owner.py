@@ -1051,10 +1051,11 @@ def test_round5_contained_absence_waits_for_client(
         return subprocess.CompletedProcess(args, 1, "", "No such container: kew-test")
 
     monkeypatch.setattr("kew.fleet.run", absent)
+    config = DispatchConfig(project={"repo": "owner/repo"})
     with SqliteRunStore(str(tmp_path / "contained.db")) as store:
         store.save(row)
         with patch("kew.fleet.reset_issue_to_ready") as reset:
-            report = stop_fleet(store, DispatchConfig(), grace_seconds=0)
+            report = stop_fleet(store, config, grace_seconds=0)
             assert report.retained, "absence cannot finalize an alive runtime client"
             assert store.get(row.run_id).status == "pending"
             assert (
@@ -1063,7 +1064,7 @@ def test_round5_contained_absence_waits_for_client(
             )
             reset.assert_not_called()
             del process_table.members[attempt]
-            report = stop_fleet(store, DispatchConfig(), grace_seconds=0)
+            report = stop_fleet(store, config, grace_seconds=0)
             assert report.killed and store.get(row.run_id).status == "killed"
             reset.assert_called_once()
             assert sum("inspect" in args for args in calls) == 3
@@ -1970,7 +1971,9 @@ def test_round9_failed_label_reset_retries_terminal_row(
         process_table.members[100001] = (100001, "S", "sleep", "sleep 60")
     with SqliteRunStore(database) as store:
         store.save(_record(100001, 100002))
-        stop_fleet(store, DispatchConfig(), grace_seconds=0)
+        stop_fleet(
+            store, DispatchConfig(project={"repo": "owner/repo"}), grace_seconds=0
+        )
         if deferred:
             assert not resets
             process_table.members.clear()
@@ -2012,18 +2015,19 @@ def test_round9_legacy_contained_grace(tmp_path, monkeypatch, process_table, con
         )
 
     monkeypatch.setattr("kew.fleet.run", runtime)
+    config = DispatchConfig(project={"repo": "owner/repo"})
     with SqliteRunStore(str(tmp_path / "legacy-container.db")) as store:
         store.save(row)
-        assert stop_fleet(store, DispatchConfig(), grace_seconds=0).retained
+        assert stop_fleet(store, config, grace_seconds=0).retained
         assert not resets
         row = store.get(row.run_id)
         row.started_at -= timedelta(seconds=601)
         store.save(row)
-        report = stop_fleet(store, DispatchConfig(), grace_seconds=0)
+        report = stop_fleet(store, config, grace_seconds=0)
         if container != "absent":
             assert report.retained and not resets
             container = "absent"
-            report = stop_fleet(store, DispatchConfig(), grace_seconds=0)
+            report = stop_fleet(store, config, grace_seconds=0)
         assert report.killed, "legacy absence past startup grace must release capacity"
         assert "legacy" in report.killed[0].note.lower()
         assert "grace" in report.killed[0].note.lower()
