@@ -87,6 +87,8 @@ from kew.stop_recovery import (
     contained_stop_reason,
     container_target,
     inspected_container_state,
+    is_foreign_run,
+    record_placed_remotely,
 )
 from kew.subprocess_utils import TOOL_PATHS, run
 
@@ -401,7 +403,7 @@ def _finish_host_stops(
     by_id = {entry.run_id: entry for entry in killed}
     for record in records:
         target = record.attempt_pgid or record.pgid
-        if host_stop_is_dead(
+        if not record_placed_remotely(record) and host_stop_is_dead(
             record.pgid,
             record.owner_pid,
             record.attempt_pgid,
@@ -410,6 +412,7 @@ def _finish_host_stops(
             record.owner_ppid,
             record.owner_command,
             record.owner_start_token,
+            record.owner_boot_id,
         ):
             _mark_run_killed(store, record, now)
             continue
@@ -487,6 +490,57 @@ def _container_is_stopped(record: RunRecord, config: DispatchConfig) -> bool:
         return False
 
 
+def _remove_stopped_container_best_effort(
+    store: RunStore, config: DispatchConfig, record: RunRecord
+) -> None:
+    """Best-effort remove a stopped container before finalizing its row."""
+    from kew.run_store import SqliteRunStore
+    from kew.run_store_liveness import stopped_container_remover
+
+    if not record.container_name or not isinstance(store, SqliteRunStore):
+        return
+    runtime = _recorded_runtime(record, config)
+    if runtime is None:
+        return
+    try:
+        stopped_container_remover(store)(runtime, record)
+    except Exception as exc:  # noqa: BLE001 — removal failure never blocks stop
+        _warn(f"Run {record.run_id}: stopped container removal skipped: {exc}")
+
+
+def _reconcile_keys_best_effort(store: RunStore) -> None:
+    """Best-effort revoke ended runs' minted credentials after stop/settle."""
+    from kew.credential_reconciliation import reconcile_run_keys
+
+    try:
+        reconcile_run_keys(store)
+    except Exception as exc:  # noqa: BLE001 — key reconciliation never sinks stop
+        _warn(f"Credential reconciliation after stop failed: {exc}")
+
+
+def _stop_label_reset_payload(
+    record: RunRecord, config: DispatchConfig
+) -> dict[str, str] | None:
+    """GitHub issue label-reset payload only for issue-claiming GitHub runs."""
+    from kew.run_store import PR_SUBJECT_RUN_KINDS
+
+    if (
+        config.tracker.type != "github"
+        or not config.project.repo
+        or record.issue_num <= 0
+        or record.run_kind in PR_SUBJECT_RUN_KINDS
+    ):
+        return None
+    return {
+        "repo": config.project.repo,
+        "tracker": config.tracker.type,
+        "ready": config.labels.ready,
+        "in_progress": config.labels.in_progress,
+        "agent_working": config.labels.agent_working,
+        "runtime": launch_runtime(record, config),
+    }
+
+
 def _finish_contained_stops(
     store: RunStore,
     config: DispatchConfig,
@@ -503,6 +557,7 @@ def _finish_contained_stops(
         )
         if reason:
             by_id[record.run_id].note = reason
+            _remove_stopped_container_best_effort(store, config, record)
             _mark_run_killed(store, record, now)
             continue
         entry = by_id[record.run_id]
@@ -530,7 +585,7 @@ def _reset_stop_labels(
     issue: int, task: dict[str, str], *, config: DispatchConfig
 ) -> None:
     """Preserve the stopped row's repository and labels across config changes."""
-    if task["tracker"] != "github":
+    if task.get("tracker") != "github" or issue <= 0 or not task.get("repo"):
         return
     target = config.model_copy(deep=True)
     target.project.repo = task["repo"]
@@ -563,6 +618,21 @@ def _emit_fleet_stop_event(
             ],
         },
     )
+
+
+def _stop_pending_target(
+    record: RunRecord,
+    config: DispatchConfig,
+    retained_members: dict[int, dict[int, str]],
+    store: RunStore,
+) -> tuple[list[int], str]:
+    """Signal local host/container targets for one pending run."""
+    if is_foreign_run(record):
+        return [], "remote or another-machine run; local signalling skipped"
+    targets, note = _stop_host_attempts(record, retained_members, store)
+    if record.container_name is not None:
+        _container_is_stopped(record, config)
+    return targets, note
 
 
 def stop_fleet(
@@ -609,19 +679,12 @@ def stop_fleet(
     for record in store.list_pending():
         store.request_run_stop(
             record.run_id,
-            label_reset={
-                "repo": config.project.repo,
-                "tracker": config.tracker.type,
-                "ready": config.labels.ready,
-                "in_progress": config.labels.in_progress,
-                "agent_working": config.labels.agent_working,
-                "runtime": launch_runtime(record, config),
-            },
+            label_reset=_stop_label_reset_payload(record, config),
             reset_labels=reset_labels,
         )
         record = store.get(record.run_id) or record
 
-        targets, note = _stop_host_attempts(record, retained_members, store)
+        targets, note = _stop_pending_target(record, config, retained_members, store)
         signalled.extend(targets)
         for pgid in targets:
             if pgid == record.pgid:
@@ -639,7 +702,6 @@ def stop_fleet(
         )
         if record.container_name is not None:
             contained_records.append(record)
-            _container_is_stopped(record, config)
         else:
             host_records.append(record)
 
@@ -649,6 +711,7 @@ def stop_fleet(
         _finish_contained_stops(store, config, contained_records, killed, now)
     )
     _emit_fleet_stop_event(store, config, latch.get("reason", reason), killed)
+    _reconcile_keys_best_effort(store)
 
     return FleetStopReport(
         reason=latch.get("reason", ""),
@@ -662,6 +725,7 @@ def stop_fleet(
 def resume_fleet(store: RunStore, config: DispatchConfig) -> bool:
     """Clear the fleet-stop latch. Returns False when it was not set."""
     store.reconcile_host_stops()
+    _reconcile_keys_best_effort(store)
     if store.get_fleet_stopped() is None:
         return False
     store.clear_fleet_stopped()

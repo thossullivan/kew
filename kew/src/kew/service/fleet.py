@@ -9,10 +9,9 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any, Literal
 
-from kew import fleet
+from kew import fleet, stop_recovery
 from kew.config import DispatchConfig
 from kew.fleet import stop_fleet
-from kew.run_liveness import launch_runtime
 from kew.run_store import RunRecord, RunStore
 from kew.service.models import FleetStatusDTO, FleetStopResultDTO
 
@@ -25,6 +24,29 @@ class RunStopResult:
     message: str
 
 
+def _stop_run_result(
+    record: RunRecord, run_id: str, targets: list[int], note: str
+) -> RunStopResult:
+    if targets:
+        return RunStopResult(
+            "signalled",
+            f"Run {run_id}: authenticated and signalled; stop intent recorded",
+        )
+    if not stop_recovery.is_foreign_run(record) and fleet.attempt_is_dead(record):
+        return RunStopResult(
+            "exited", f"Run {run_id}: attempt already exited; nothing signalled; {note}"
+        )
+    settle_hint = (
+        f"; if its container never started, `kew settle {run_id}` reaps it"
+        if record.container_name and record.attempt_pgid is None
+        else ""
+    )
+    return RunStopResult(
+        "unverifiable",
+        f"Run {run_id}: identity unverifiable; nothing signalled; {note}{settle_hint}",
+    )
+
+
 def stop_run(store: RunStore, run_id: str, config: DispatchConfig) -> RunStopResult:
     """Persist stop intent, reload identity, and stop only authenticated groups."""
     record = store.get(run_id)
@@ -34,39 +56,21 @@ def stop_run(store: RunStore, run_id: str, config: DispatchConfig) -> RunStopRes
         return RunStopResult("not_pending", f"Run {run_id} is no longer pending")
     store.request_run_stop(
         run_id,
-        label_reset={
-            "repo": config.project.repo,
-            "tracker": config.tracker.type,
-            "ready": config.labels.ready,
-            "in_progress": config.labels.in_progress,
-            "agent_working": config.labels.agent_working,
-            "runtime": launch_runtime(record, config),
-        },
+        label_reset=fleet._stop_label_reset_payload(record, config),
         reset_labels=partial(fleet._reset_stop_labels, config=config),
     )
     record = store.get(run_id)
     if record is None or record.status != "pending":
+        fleet._reconcile_keys_best_effort(store)
         return RunStopResult("not_pending", f"Run {run_id} is no longer pending")
-    targets, note = _stop_run_groups(store, record)
+    targets: list[int]
+    if stop_recovery.is_foreign_run(record):
+        targets, note = [], "remote or another-machine run; local signalling skipped"
+    else:
+        targets, note = _stop_run_groups(store, record)
     _finish_run_stop(store, record, config)
-    if targets:
-        return RunStopResult(
-            "signalled",
-            f"Run {run_id}: authenticated and signalled; stop intent recorded",
-        )
-    if fleet.attempt_is_dead(record):
-        return RunStopResult(
-            "exited", f"Run {run_id}: attempt already exited; nothing signalled; {note}"
-        )
-    return RunStopResult(
-        "unverifiable",
-        f"Run {run_id}: identity unverifiable; nothing signalled; {note}"
-        + (
-            f"; if its container never started, `kew settle {run_id}` reaps it"
-            if record.container_name and record.attempt_pgid is None
-            else ""
-        ),
-    )
+    fleet._reconcile_keys_best_effort(store)
+    return _stop_run_result(record, run_id, targets, note)
 
 
 @dataclass(frozen=True)
@@ -96,6 +100,7 @@ def settle_run(store: RunStore, run_id: str) -> RunSettleResult:
         return RunSettleResult("not_pending", f"Run {run_id} is no longer pending")
     reap = store.settle_never_started(record, actor=("human", "operator"))
     if reap.reaped:
+        fleet._reconcile_keys_best_effort(store)
         stopped = "; it had been stopped" if reap.category == "killed" else ""
         return RunSettleResult(
             "settled",
@@ -155,7 +160,8 @@ def _finish_run_stop(
     ]
     now = datetime.now(UTC)
     if record.container_name:
-        fleet._container_is_stopped(record, config)
+        if not stop_recovery.is_foreign_run(record):
+            fleet._container_is_stopped(record, config)
         fleet._finish_contained_stops(store, config, [record], killed, now)
     else:
         fleet._finish_host_stops(store, [record], killed, now)

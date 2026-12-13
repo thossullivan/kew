@@ -445,6 +445,7 @@ def host_stop_is_dead(
     owner_ppid: int | None = None,
     owner_command: str | None = None,
     owner_start_token: str | None = None,
+    owner_boot_id: str | None = None,
     *,
     snapshot: OwnerSnapshot | None = None,
 ) -> bool:
@@ -458,11 +459,14 @@ def host_stop_is_dead(
             owner_ppid,
             owner_command,
             owner_start_token,
+            owner_boot_id,
             snapshot=snapshot,
         )
         is not False
     ):
         return False
+    if from_earlier_boot(owner_boot_id):
+        return True
     return attempts_are_dead(attempt_pgid, log_file)
 
 

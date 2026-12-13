@@ -694,7 +694,10 @@ def _original_owner_is_dead(
     if original.container_name:
         return default_run_liveness(config)(original) is False
     from kew.graph.driver.tick import _host_died_under
+    from kew.stop_recovery import record_placed_remotely
 
+    if record_placed_remotely(original):
+        return False
     if _host_died_under(original):
         return True
     if not attempt_is_dead(original):
@@ -709,6 +712,7 @@ def _original_owner_is_dead(
             original.owner_ppid,
             original.owner_command,
             original.owner_start_token,
+            original.owner_boot_id,
         )
         is False
     )

@@ -6036,6 +6036,8 @@ class SqliteRunStore(
         reconciled = 0
         for raw in records:
             record = _row_to_record(raw)
+            if stop_recovery.record_placed_remotely(record):
+                continue
             if not host_stop_is_dead(
                 record.pgid,
                 record.owner_pid,
@@ -6045,6 +6047,7 @@ class SqliteRunStore(
                 record.owner_ppid,
                 record.owner_command,
                 record.owner_start_token,
+                record.owner_boot_id,
             ):
                 continue
             now = datetime.now(UTC)
@@ -6100,6 +6103,30 @@ class SqliteRunStore(
             )
         return reconciled
 
+    def _remove_stopped_container_on_reconcile(
+        self, runtime: str, record: RunRecord
+    ) -> None:
+        from kew.run_store_liveness import stopped_container_remover
+
+        try:
+            stopped_container_remover(self)(runtime, record)
+        except Exception as exc:  # noqa: BLE001 — removal failure never blocks reconcile
+            _logger.warning(
+                "Run %s: stopped container removal during reconcile skipped: %s",
+                record.run_id,
+                exc,
+            )
+
+    def _contained_stop_runtime(self, record: RunRecord) -> str:
+        with self._txn_lock:
+            tasks = self.list_audit_events(
+                event="stop_label_reset_requested", run_id=record.run_id
+            )
+        payload = (tasks[0].payload or {}) if tasks else {}
+        return str(payload.get("runtime", "")) or (
+            record.cleanup_runtime or record.container_runtime or ""
+        )
+
     def _reconcile_contained_stops(self) -> int:
         """Recover stopped containers using the runtime persisted by fleet stop."""
         reconciled = 0
@@ -6108,20 +6135,17 @@ class SqliteRunStore(
         for record in pending:
             if not record.container_name or record.error_category != "killed":
                 continue
-            with self._txn_lock:
-                tasks = self.list_audit_events(
-                    event="stop_label_reset_requested", run_id=record.run_id
-                )
-            if not tasks:
+            runtime = self._contained_stop_runtime(record)
+            if not runtime:
                 continue
-            payload = tasks[0].payload or {}
-            runtime = str(payload.get("runtime", ""))
             now = datetime.now(UTC)
             reason = stop_recovery.contained_stop_reason(
                 record,
                 now,
                 partial(stop_recovery.record_container_state, runtime, record),
             )
+            if reason:
+                self._remove_stopped_container_on_reconcile(runtime, record)
             if reason and self.finalize_orphaned_pending(
                 record.run_id,
                 error_category="killed",
@@ -6713,19 +6737,29 @@ class SqliteRunStore(
 
     def compare_set_meta(self, key: str, expected: str | None, value: str) -> bool:
         """Claim a retry across processes without overwriting another claim."""
-        with self._txn_lock:
-            cursor = self._execute(
-                "INSERT INTO meta (key, value) SELECT ?, ? WHERE ? IS NULL"
-                " ON CONFLICT(key) DO NOTHING",
-                (key, value, expected),
-            )
-            if expected is not None:
-                cursor = self._execute(
-                    "UPDATE meta SET value = ? WHERE key = ? AND value = ?",
-                    (value, key, expected),
-                )
-            self._conn.commit()
-            return cursor.rowcount == 1
+
+        def _do_compare_set() -> bool:
+            with self._txn_lock:
+                try:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                    if expected is None:
+                        cursor = self._execute(
+                            "INSERT INTO meta (key, value) VALUES (?, ?)"
+                            " ON CONFLICT(key) DO NOTHING",
+                            (key, value),
+                        )
+                    else:
+                        cursor = self._execute(
+                            "UPDATE meta SET value = ? WHERE key = ? AND value = ?",
+                            (value, key, expected),
+                        )
+                    self._conn.commit()
+                    return cursor.rowcount == 1
+                except BaseException as exc:
+                    _rollback_after_failure(self._conn, exc)
+                    raise
+
+        return self._with_busy_retry("compare_set_meta", _do_compare_set)
 
     def append_audit_event_with_metas(
         self,
@@ -6747,6 +6781,34 @@ class SqliteRunStore(
         False, with nothing written, when a key moved; a fact the chain cannot
         confirm raises, with nothing written.
         """
+        return self._with_busy_retry(
+            "append_audit_event_with_metas",
+            lambda: self._write_metas_and_audit(
+                writes,
+                timestamp=timestamp,
+                event=event,
+                item_id=item_id,
+                repo=repo,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                policy_hash=policy_hash,
+                payload=payload,
+            ),
+        )
+
+    def _write_metas_and_audit(
+        self,
+        writes: Sequence[tuple[str, str | None, str]],
+        *,
+        timestamp: str,
+        event: str,
+        item_id: str | None = None,
+        repo: str | None = None,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
+        policy_hash: str | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> bool:
         values = audit_values(
             timestamp=timestamp,
             event=event,
@@ -6776,8 +6838,8 @@ class SqliteRunStore(
                     )
                 self._conn.commit()
                 return True
-            except BaseException:
-                self._conn.rollback()
+            except BaseException as exc:
+                _rollback_after_failure(self._conn, exc)
                 raise
 
     def _metas_read(self, writes: Sequence[tuple[str, str | None, str]]) -> bool:

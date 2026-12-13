@@ -250,6 +250,7 @@ def reconcile_run_keys(
         run_id, key = target
         seen.add(key.key_hash)
         _revoke(store, run_id, key, now=now)
-    cursor = events[-1].id if len(events) == limit else 0
-    store.set_meta(_KEY_CURSOR, str(cursor))
+    if not pending_only:
+        cursor = events[-1].id if len(events) == limit else 0
+        store.set_meta(_KEY_CURSOR, str(cursor))
     sweep_issuer_orphans(store, now=now, seen=seen)

@@ -112,6 +112,7 @@ from kew.sandbox import (
     never_started_container,
     proxy_redaction_scope,
     read_never_started_container,
+    read_removable_container,
     redact_container_observations,
     redact_credentials,
     remove_never_started_container,
@@ -2378,22 +2379,39 @@ def _proven_dead_here(
     return owner
 
 
+def _owner_holds_continuation(store: RunStore, owner_id: str) -> bool:
+    """Whether *owner_id* still owns a live continuation whose container must stay."""
+    from kew.run_store import SqliteRunStore
+    from kew.run_store_liveness import continuation_refusal
+
+    if not isinstance(store, SqliteRunStore):
+        return False
+    record = store.get(owner_id)
+    return record is not None and continuation_refusal(store, record) is not None
+
+
 def _remove_stale_created_container(
     store: RunStore, run_id: str, runtime: str, name: str
 ) -> bool:
-    """Free the item's container name from a never-started leftover."""
-    stale = read_never_started_container(runtime, name)
+    """Free the item's container name from a dead/never-started leftover."""
+    stale = read_removable_container(runtime, name)
     if stale is None:
         return False
     stale_id = stale.container_id
     owner = _proven_dead_here(store, run_id, stale.labels)
     if owner is None or _container_owned_elsewhere(store, run_id, name, stale_id):
         return False
+    if stale.state != "created" and not _finished_run(store, owner):
+        return False
+    if _owner_holds_continuation(store, owner):
+        return False
     daemon = runtime_daemon_identity(runtime)
     if daemon is None and not _finished_run(store, owner):
         _warn(f"Sandbox: stale container {name!r} kept: {runtime} daemon unnamed")
         return False
-    audit = _stale_removal_audit(store, run_id, runtime, name, stale_id, daemon)
+    audit = _stale_removal_audit(
+        store, run_id, runtime, name, stale_id, daemon, state=stale.state
+    )
     return _audited_removal(store, runtime, audit)
 
 
@@ -2410,6 +2428,8 @@ def _stale_removal_audit(
     name: str,
     container_id: str,
     daemon: str | None,
+    *,
+    state: str = "created",
 ) -> dict[str, Any]:
     """The audit fields shared by a removal's intent and its record."""
     record = store.get(run_id)
@@ -2422,7 +2442,7 @@ def _stale_removal_audit(
         "payload": {
             "container_name": name,
             "container_id": container_id,
-            "state": "created",
+            "state": state,
             "runtime": Path(runtime).name,
             "daemon": daemon,
         },

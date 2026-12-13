@@ -471,6 +471,8 @@ RunLivenessProbe = Callable[["RunRecord"], "bool | None"]
 
 def _owner_alive(run: RunRecord) -> bool | None:
     """Only the recorded exclusive dispatch owner can establish liveness."""
+    if is_remote(run):
+        return None
     if _host_died_under(run):
         return False
     if not run.pgid or run.pgid <= 1 or run.owner_pid != run.pgid:
@@ -484,6 +486,7 @@ def _owner_alive(run: RunRecord) -> bool | None:
         run.owner_ppid,
         run.owner_command,
         run.owner_start_token,
+        run.owner_boot_id,
     )
 
 
@@ -581,6 +584,26 @@ def _reap_orphaned_run(
     )
 
 
+def _cleanup_reaped_container(
+    store: RunStore, config: DispatchConfig, run: RunRecord
+) -> None:
+    """Best-effort remove a stopped container before finalizing a reaped run."""
+    from kew.run_liveness import launch_runtime
+    from kew.run_store import SqliteRunStore
+    from kew.run_store_liveness import stopped_container_remover
+
+    if not run.container_name or not isinstance(store, SqliteRunStore):
+        return
+    try:
+        stopped_container_remover(store)(launch_runtime(run, config), run)
+    except Exception as exc:  # noqa: BLE001 — cleanup failure never blocks reap
+        _logger.warning(
+            "run %s: stopped container removal skipped during reap: %s",
+            run.run_id,
+            exc,
+        )
+
+
 def _reap_dead_owner(
     store: RunStore,
     config: DispatchConfig,
@@ -593,6 +616,7 @@ def _reap_dead_owner(
     """Finalize a pending run whose owner is dead and attest the reap."""
     if _orphan_finalization_is_blocked(run, store, config):
         return False
+    _cleanup_reaped_container(store, config, run)
     category, reason = _reap_category(store, reservation, run)
     finalized = store.finalize_orphaned_pending(
         run.run_id,
