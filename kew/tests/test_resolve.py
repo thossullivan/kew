@@ -1462,9 +1462,24 @@ def resolve_checkout_scene(tmp_path, monkeypatch):
             )
 
         def publish(path, **kwargs):
+            from support.kew_published import record_clean_head_scan
+
             state.published_sources.append(state.content_source)
             state.sequence.append(("publish", state.content_source))
             kwargs["on_intent"](head, tree)
+            intents = [
+                ev
+                for ev in state.store.list_audit_events(event="publication_intent")
+                if ev.payload.get("commit_sha") == head
+            ]
+            if intents:
+                latest = intents[0]
+                record_clean_head_scan(
+                    state.store,
+                    run_id=latest.run_id,
+                    item_id=latest.item_id,
+                    head_sha=head,
+                )
             return CanonicalPublication(head, tree, (parent, base), ("fix.txt",), ())
 
         state.launch = MagicMock(side_effect=track)

@@ -207,6 +207,14 @@ def _seed_retry_producer(scene, *, intent):
         )
     )
     if intent:
+        from support.kew_published import record_clean_head_scan
+
+        record_clean_head_scan(
+            scene.store,
+            run_id="producer",
+            item_id="42",
+            head_sha=scene.checkout.head_sha,
+        )
         emit(
             scene.store,
             "publication_intent",

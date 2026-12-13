@@ -122,6 +122,9 @@ def _branch(tmp_path: Path) -> tuple[str, str]:
 
 def _published(store: SqliteRunStore, commit_sha: str) -> None:
     """kew's host publisher's record that it pushed *commit_sha* on the branch."""
+    from support.kew_published import record_clean_head_scan
+
+    record_clean_head_scan(store, run_id="run-kew", item_id=ITEM, head_sha=commit_sha)
     emit(
         store,
         "publication_intent",
@@ -296,11 +299,16 @@ def test_a_head_an_operator_attested_through_its_parent_is_theirs(
     kew_head, operator_head = _branch(tmp_path)
     _run_on_branch(store, "run-kew", status="success")
     _published(store, kew_head)
+    from support.kew_published import record_clean_head_scan
+
     attest_published_head(
         store,
         branch=BRANCH,
         head_sha=operator_head,
         item_id=ITEM,
+        scan_head=lambda producer, _branch, sha, _base: record_clean_head_scan(
+            store, run_id=producer, item_id=ITEM, head_sha=sha
+        ),
         **_git_readers(tmp_path, operator_head),
     )
     integrator = _Integrator()
@@ -325,8 +333,16 @@ def test_a_head_kew_finalize_bound_is_the_agents_and_is_integrated(
     _run_on_branch(store, "run-held", status="awaiting_publication")
     config = _config(tmp_path)
     config.project.repo = "o/r"
+    from support.kew_published import record_clean_head_scan
+
     finalize_publication_run(
-        store, run_id="run-held", config=config, remote_head=lambda _b: held_head
+        store,
+        run_id="run-held",
+        config=config,
+        remote_head=lambda _b: held_head,
+        scan_head=lambda _b, sha: record_clean_head_scan(
+            store, run_id="run-held", item_id=ITEM, head_sha=sha
+        ),
     )
     assert [
         e.payload["commit_sha"]

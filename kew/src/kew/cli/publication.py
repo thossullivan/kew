@@ -20,6 +20,7 @@ from kew.worktree import (
     operator_base_branch,
     operator_commit_on_base,
     operator_commit_parents,
+    scan_operator_published_head,
 )
 
 
@@ -89,6 +90,16 @@ def publication_attest(
                 ),
                 commit_on_base=lambda commit, base: operator_commit_on_base(
                     _repo_root(), commit, base
+                ),
+                scan_head=lambda producer_id, branch_name, commit_sha, base: (
+                    scan_operator_published_head(
+                        store,
+                        run_id=producer_id,
+                        producer_run_id=producer_id,
+                        branch=branch_name,
+                        head_sha=commit_sha,
+                        base_branch=base,
+                    )
                 ),
             )
         except HeadAttestationRefused as exc:

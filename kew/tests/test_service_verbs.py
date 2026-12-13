@@ -138,6 +138,8 @@ def test_finalize_names_the_verified_remote_head_as_the_run_output(
     store: Any,
 ) -> None:
     """The operator published by hand, so finalize records the head."""
+    from support.kew_published import record_clean_head_scan
+
     from kew.publication_credentials import publication_producer_for_head
 
     _awaiting_run(store)
@@ -148,6 +150,9 @@ def test_finalize_names_the_verified_remote_head_as_the_run_output(
         run_id="run-publication",
         config=_config(),
         remote_head=lambda branch: head,
+        scan_head=lambda branch, sha: record_clean_head_scan(
+            store, run_id="run-publication", item_id="42", head_sha=sha
+        ),
     )
 
     attested = store.list_audit_events(event="publication_head_attested")
@@ -193,6 +198,8 @@ def test_finalize_leaves_a_head_claim_another_run_already_made_standing(
     store: Any,
 ) -> None:
     """A second stranded run on one branch must not break the first's binding."""
+    from support.kew_published import record_clean_head_scan
+
     from kew.publication_credentials import publication_producer_for_head
 
     head = "a" * 40
@@ -200,10 +207,22 @@ def test_finalize_leaves_a_head_claim_another_run_already_made_standing(
     _awaiting_run(store, run_id="run-two")
 
     verbs.finalize_publication_run(
-        store, run_id="run-one", config=_config(), remote_head=lambda branch: head
+        store,
+        run_id="run-one",
+        config=_config(),
+        remote_head=lambda branch: head,
+        scan_head=lambda branch, sha: record_clean_head_scan(
+            store, run_id="run-one", item_id="42", head_sha=sha
+        ),
     )
     finalized = verbs.finalize_publication_run(
-        store, run_id="run-two", config=_config(), remote_head=lambda branch: head
+        store,
+        run_id="run-two",
+        config=_config(),
+        remote_head=lambda branch: head,
+        scan_head=lambda branch, sha: record_clean_head_scan(
+            store, run_id="run-two", item_id="42", head_sha=sha
+        ),
     )
 
     assert finalized.status == "success"
@@ -233,12 +252,16 @@ def test_two_finalizers_racing_for_one_head_record_only_one_claim(
     transaction, so both finalizers pass the guard — this pins the window
     itself, with both of them held past their check before either appends.
     """
+    from support.kew_published import record_clean_head_scan
+
     from kew.publication_attest import head_unclaimable_for_run
     from kew.publication_credentials import publication_producer_for_head
 
     head = "a" * 40
     _awaiting_run(store, run_id="run-one")
     _awaiting_run(store, run_id="run-two")
+    record_clean_head_scan(store, run_id="run-one", item_id="42", head_sha=head)
+    record_clean_head_scan(store, run_id="run-two", item_id="42", head_sha=head)
     db_path = str(tmp_path / "dispatch.db")
     past_the_guard = threading.Barrier(2, timeout=10)
 
@@ -3104,11 +3127,16 @@ def test_finalize_claims_the_head_of_a_run_the_tick_reconciled(store: Any) -> No
     )
     assert store.get("run-publication").status == "success"
 
+    from support.kew_published import record_clean_head_scan
+
     finalized = verbs.finalize_publication_run(
         store,
         run_id="run-publication",
         config=_config(),
         remote_head=lambda branch: head,
+        scan_head=lambda branch, sha: record_clean_head_scan(
+            store, run_id="run-publication", item_id="42", head_sha=sha
+        ),
     )
 
     assert finalized.status == "success"
@@ -3151,11 +3179,16 @@ def test_finalize_of_a_reconciled_run_fails_when_no_head_was_claimed(
     assert store.list_audit_events(event="publication_head_attested") == []
     assert store.list_audit_events(event="publication_finalized") == []
 
+    from support.kew_published import record_clean_head_scan
+
     verbs.finalize_publication_run(
         store,
         run_id="run-publication",
         config=_config(),
         remote_head=lambda branch: "a" * 40,
+        scan_head=lambda branch, sha: record_clean_head_scan(
+            store, run_id="run-publication", item_id="42", head_sha=sha
+        ),
     )
     finalized = store.list_audit_events(event="publication_finalized")
     assert [e.payload["attested_head"] for e in finalized] == ["a" * 40]

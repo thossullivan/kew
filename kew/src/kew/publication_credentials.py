@@ -1162,7 +1162,12 @@ def recorded_head_producer_with_credentials(
         return str(job.run_id)
     attested = _attested_head_producer(store, branch=branch, head_sha=head_sha)
     if attested is not None:
-        ensure_publication_credentials(store, run_id=attested, producer_run_id=attested)
+        ensure_publication_credentials(
+            store,
+            run_id=attested,
+            producer_run_id=attested,
+            published_head=head_sha,
+        )
     return attested
 
 

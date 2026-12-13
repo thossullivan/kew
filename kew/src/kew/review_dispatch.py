@@ -285,7 +285,9 @@ class ReviewerDispatch:
 def _stage_base_tree(checkout_dir: Path, base_ref: str, staged_tree: Path) -> None:
     """Materialize *base_ref* into *staged_tree* before mutating *checkout_dir*."""
     staged_tree.mkdir()
-    git_env = {**os.environ, "GIT_INDEX_FILE": str(staged_tree.parent / "index")}
+    git_env = worktree.untrusted_checkout_git_env(
+        GIT_INDEX_FILE=str(staged_tree.parent / "index")
+    )
     run(["git", "read-tree", base_ref], cwd=checkout_dir, env=git_env)
     run(
         ["git", "checkout-index", "--all", f"--prefix={staged_tree}/"],
@@ -343,7 +345,11 @@ def _restore_staged_entry(checkout_dir: Path, rel: str, staged: Path) -> None:
 def mask_head_ref_context(checkout_dir: Path, base_ref: str) -> list[str]:
     """Atomically stage then mask every runner-auto-loaded head-ref surface."""
 
-    run(["git", "cat-file", "-e", f"{base_ref}^{{commit}}"], cwd=checkout_dir)
+    run(
+        ["git", "cat-file", "-e", f"{base_ref}^{{commit}}"],
+        cwd=checkout_dir,
+        env=worktree.untrusted_checkout_git_env(),
+    )
     with work_dirs.work_tempdir("kew-review-mask-") as stage_name:
         staged_tree = Path(stage_name) / "tree"
         _stage_base_tree(checkout_dir, base_ref, staged_tree)
@@ -393,9 +399,23 @@ def materialize_reviewer_worktree(
         pinned_base, pinned_head = worktree.clone_local_checkout(
             repo_root, checkout_dir, (base_ref, head_sha)
         )
-        run(["git", "update-ref", _REVIEW_BASE_REF, pinned_base], cwd=checkout_dir)
-        run(["git", "update-ref", _REVIEW_HEAD_REF, pinned_head], cwd=checkout_dir)
-        run(["git", "checkout", "--detach", pinned_head], cwd=checkout_dir, check=True)
+        git_env = worktree.untrusted_checkout_git_env()
+        run(
+            ["git", "update-ref", _REVIEW_BASE_REF, pinned_base],
+            cwd=checkout_dir,
+            env=git_env,
+        )
+        run(
+            ["git", "update-ref", _REVIEW_HEAD_REF, pinned_head],
+            cwd=checkout_dir,
+            env=git_env,
+        )
+        run(
+            ["git", "checkout", "--detach", pinned_head],
+            cwd=checkout_dir,
+            check=True,
+            env=git_env,
+        )
         mask_head_ref_context(checkout_dir, _REVIEW_BASE_REF)
     except BaseException:
         try:
@@ -412,6 +432,7 @@ def _is_ancestor(checkout_dir: Path, ancestor: str, descendant: str) -> bool:
         ["git", "merge-base", "--is-ancestor", ancestor, descendant],
         cwd=checkout_dir,
         check=False,
+        env=worktree.untrusted_checkout_git_env(),
     )
     return probe.returncode == 0
 
@@ -426,6 +447,8 @@ def read_gate_paths(checkout_dir: Path, config: DispatchConfig) -> tuple[str, ..
         [
             "git",
             "diff",
+            "--no-ext-diff",
+            "--no-textconv",
             "--name-only",
             "--no-renames",
             "--ignore-submodules=none",
@@ -434,6 +457,7 @@ def read_gate_paths(checkout_dir: Path, config: DispatchConfig) -> tuple[str, ..
         ],
         cwd=checkout_dir,
         check=True,
+        env=worktree.untrusted_checkout_git_env(),
     )
     changed = [path for path in diff.stdout.split("\0") if path]
     return touched_gate_paths(changed, config.epic.merge_gate_paths)

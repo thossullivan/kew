@@ -13,10 +13,12 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from kew.audit import Actor, emit, resolve_actor
+from kew.publication import PublicationError
 from kew.publication_canonical import PublicationHeld
 from kew.publication_credentials import (
     HEAD_ATTESTATION_EVENT,
     CredentialPublicationRefused,
+    ensure_publication_credentials,
     recorded_head_claim_scopes,
     recorded_head_claims,
     recorded_head_producer_with_credentials,
@@ -132,6 +134,33 @@ def _recorded_claimants(
     }
 
 
+def _scan_attested_head(
+    store: RunStore,
+    *,
+    producer: str,
+    branch: str,
+    head_sha: str,
+    base_branch: str,
+    scan_head: Callable[[str, str, str, str], None] | None,
+) -> None:
+    """Run output scan (when injected) and credential checks before attesting."""
+    if scan_head is not None:
+        try:
+            scan_head(producer, branch, head_sha, base_branch)
+        except (HeadAttestationRefused, PublicationError, PublicationHeld):
+            raise
+        except Exception as exc:
+            raise HeadAttestationRefused(
+                f"the output scan of {head_sha[:12]} on {branch!r} failed: {exc}"
+            ) from None
+    ensure_publication_credentials(
+        store,
+        run_id=producer,
+        producer_run_id=producer,
+        published_head=head_sha,
+    )
+
+
 def attest_published_head(
     store: RunStore,
     *,
@@ -142,6 +171,7 @@ def attest_published_head(
     remote_head: Callable[[str], str],
     commit_parents: Callable[[str], Sequence[str]],
     commit_on_base: Callable[[str, str], bool],
+    scan_head: Callable[[str, str, str, str], None] | None = None,
     source: str = "cli",
 ) -> str:
     """Bind an operator-pushed head to the producer its first parents reach.
@@ -183,6 +213,14 @@ def attest_published_head(
     )
     if unclaimable is not None:
         raise HeadAttestationRefused(unclaimable)
+    _scan_attested_head(
+        store,
+        producer=chain.producer,
+        branch=branch,
+        head_sha=head_sha,
+        base_branch=base_branch,
+        scan_head=scan_head,
+    )
     record_head_attestation(
         store,
         run_id=chain.producer,

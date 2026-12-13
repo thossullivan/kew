@@ -175,24 +175,18 @@ def _finalized_head(
     return (None, unclaimable) if unclaimable is not None else (head, None)
 
 
-def _claimed_finalized_head(
+def _record_finalized_head(
     store: RunStore,
     record: RunRecord,
-    remote_head: Callable[[str], str] | None,
+    head: str | None,
+    unattested: str | None,
     *,
     actor: Actor,
     source: str,
 ) -> tuple[str | None, str | None]:
-    """The head this finalize claimed for the run, or why it claimed none.
-
-    The claim is written here, before the finalize event, because the append
-    is what settles a race between two finalizers naming one head.
-
-    Losing that race never fails the repair.
-    """
-    head, reason = _finalized_head(store, record, remote_head)
+    """Record the head attestation for a pre-verified finalized head."""
     if head is None:
-        return None, reason
+        return None, unattested
     try:
         record_head_attestation(
             store,
@@ -247,6 +241,25 @@ def _require_reconciled_claim(
         )
 
 
+def _scan_and_verify_finalized_head(
+    store: RunStore,
+    record: RunRecord,
+    *,
+    remote_head: Callable[[str], str] | None,
+    scan_head: Callable[[str, str], None] | None,
+) -> tuple[str | None, str | None]:
+    """Resolve, optionally output-scan, and credential-verify a finalized head."""
+    from kew.publication_credentials import ensure_publication_credentials
+
+    candidate_head, unattested = _finalized_head(store, record, remote_head)
+    if candidate_head is not None and scan_head is not None and record.branch:
+        scan_head(record.branch, candidate_head)
+    ensure_publication_credentials(
+        store, run_id=record.run_id, published_head=candidate_head
+    )
+    return candidate_head, unattested
+
+
 def finalize_publication_run(
     store: RunStore,
     *,
@@ -254,6 +267,7 @@ def finalize_publication_run(
     config: DispatchConfig,
     source: str = "cli",
     remote_head: Callable[[str], str] | None = None,
+    scan_head: Callable[[str, str], None] | None = None,
 ) -> RunRecord:
     """Operator repair for a run stranded in host-publication state.
 
@@ -263,20 +277,26 @@ def finalize_publication_run(
     A run whose publication the job lifecycle owns is settled *there* — and
     settling it hands back the review slot it was holding.
 
-    The verified remote head is named as this run's published output.
-    ``remote_head`` is the seam that reads it. A head another run already
-    claims is left alone: the repair records why in its own event.
+    The verified remote head is scanned (when ``scan_head`` is supplied) and
+    named as this run's published output. ``remote_head`` is the seam that
+    reads it. A head another run already claims is left alone: the repair
+    records why in its own event.
     """
     record = store.get(run_id)
     if record is None:
         raise ValueError(f"run {run_id!r} was not found")
     job, reconciled = _finalizable(store, record)
-    from kew.publication_credentials import ensure_publication_credentials
-
-    ensure_publication_credentials(store, run_id=run_id)
+    candidate_head, unattested = _scan_and_verify_finalized_head(
+        store, record, remote_head=remote_head, scan_head=scan_head
+    )
     actor = resolve_actor()
-    head, unattested = _claimed_finalized_head(
-        store, record, remote_head, actor=actor, source=source
+    head, unattested = _record_finalized_head(
+        store,
+        record,
+        candidate_head,
+        unattested,
+        actor=actor,
+        source=source,
     )
     if reconciled:
         _require_reconciled_claim(record, head, unattested)

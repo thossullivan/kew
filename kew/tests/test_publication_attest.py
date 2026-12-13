@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from support.kew_published import record_clean_head_scan
 
 from kew.audit import Actor
 from kew.audit_chain import verify_chain
@@ -102,18 +103,35 @@ def _producer_on_branch(store: SqliteRunStore) -> None:
     _contained_profile(store, "producer")
 
 
-def _readers(head: str = HEAD, parents: tuple[str, ...] = (PARENT,)) -> dict[str, Any]:
+def _clean_scan(store: SqliteRunStore) -> Any:
+    """Injected scan hook standing in for ``scan_operator_published_head``."""
+
+    def _scan(producer: str, _branch: str, head_sha: str, _base: str) -> None:
+        record_clean_head_scan(store, run_id=producer, item_id="7", head_sha=head_sha)
+
+    return _scan
+
+
+def _readers(
+    head: str = HEAD,
+    parents: tuple[str, ...] = (PARENT,),
+    *,
+    store: SqliteRunStore | None = None,
+) -> dict[str, Any]:
     """The injected operator-origin reads, standing in for real git.
 
     ``ON_BASE`` is the one commit the fetched base branch reaches; every other
     sha stands for a commit that is not on it.
     """
-    return {
+    readers: dict[str, Any] = {
         "base_branch": BASE_BRANCH,
         "remote_head": lambda branch: head,
         "commit_parents": lambda sha: parents,
         "commit_on_base": lambda sha, base: base == BASE_BRANCH and sha == ON_BASE,
     }
+    if store is not None:
+        readers["scan_head"] = _clean_scan(store)
+    return readers
 
 
 def _attested(store: SqliteRunStore, commit_sha: str) -> list[Any]:
@@ -141,6 +159,7 @@ def test_attested_head_binds_to_the_run_the_operator_named(
     store: SqliteRunStore,
 ) -> None:
     _producer_on_branch(store)
+    record_clean_head_scan(store, run_id="producer", item_id="7", head_sha=HEAD)
 
     record_head_attestation(
         store,
@@ -306,6 +325,7 @@ def test_attest_binds_a_later_commit_through_its_bound_parent(
 ) -> None:
     """#2067's shape: cleanup commits pushed on top of an already-bound head."""
     _producer_on_branch(store)
+    record_clean_head_scan(store, run_id="producer", item_id="7", head_sha=PARENT)
     record_head_attestation(
         store,
         run_id="producer",
@@ -317,7 +337,7 @@ def test_attest_binds_a_later_commit_through_its_bound_parent(
     )
 
     bound = attest_published_head(
-        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers()
+        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers(store=store)
     )
 
     assert bound == "producer"
@@ -329,6 +349,7 @@ def test_attest_binds_a_later_commit_through_its_bound_parent(
 def _bound_head_on_branch(store: SqliteRunStore) -> None:
     """``PARENT`` is the branch's already-bound head, as #2177 assumes."""
     _producer_on_branch(store)
+    record_clean_head_scan(store, run_id="producer", item_id="7", head_sha=PARENT)
     record_head_attestation(
         store,
         run_id="producer",
@@ -351,7 +372,7 @@ def test_attest_binds_a_hand_resolved_merge_of_the_base_into_the_bound_head(
         branch=BRANCH,
         head_sha=HEAD,
         item_id="7",
-        **_readers(parents=(PARENT, ON_BASE)),
+        **_readers(parents=(PARENT, ON_BASE), store=store),
     )
 
     assert bound == "producer"
@@ -446,7 +467,10 @@ MERGE = "e" * 40
 
 
 def _chain_readers(
-    parents: dict[str, tuple[str, ...]], head: str = HEAD
+    parents: dict[str, tuple[str, ...]],
+    head: str = HEAD,
+    *,
+    store: SqliteRunStore | None = None,
 ) -> dict[str, Any]:
     """Injected operator-origin reads for a first-parent chain.
 
@@ -454,12 +478,15 @@ def _chain_readers(
     commit the operator repository cannot answer for — a refusal, never a
     silent end to the walk.
     """
-    return {
+    readers: dict[str, Any] = {
         "base_branch": BASE_BRANCH,
         "remote_head": lambda branch: head,
         "commit_parents": lambda sha: parents[sha],
         "commit_on_base": lambda sha, base: base == BASE_BRANCH and sha == ON_BASE,
     }
+    if store is not None:
+        readers["scan_head"] = _clean_scan(store)
+    return readers
 
 
 def _single_parent_chain(length: int) -> tuple[list[str], dict[str, tuple[str, ...]]]:
@@ -483,7 +510,7 @@ def test_attest_binds_a_two_commit_operator_chain(store: SqliteRunStore) -> None
         branch=BRANCH,
         head_sha=HEAD,
         item_id="7",
-        **_chain_readers({HEAD: (MERGE,), MERGE: (PARENT, ON_BASE)}),
+        **_chain_readers({HEAD: (MERGE,), MERGE: (PARENT, ON_BASE)}, store=store),
     )
 
     assert bound == "producer"
@@ -523,7 +550,11 @@ def test_attest_binds_a_chain_exactly_as_long_as_the_cap(
     chain, parents = _single_parent_chain(_MAX_ATTEST_CHAIN)
 
     bound = attest_published_head(
-        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_chain_readers(parents)
+        store,
+        branch=BRANCH,
+        head_sha=HEAD,
+        item_id="7",
+        **_chain_readers(parents, store=store),
     )
 
     assert bound == "producer"
@@ -617,6 +648,7 @@ def test_a_bound_chain_still_checks_every_merge_it_binds_through(
         branch=BRANCH,
         head_sha=HEAD,
         item_id="7",
+        scan_head=_clean_scan(store),
         **_counting_readers(parents, reads),
     )
 
@@ -943,6 +975,7 @@ def _host_intent(store: SqliteRunStore, *, run_id: str, commit_sha: str) -> None
     """The claim shape the host publisher writes for a head it pushed itself."""
     from kew.audit import emit
 
+    record_clean_head_scan(store, run_id=run_id, item_id="7", head_sha=commit_sha)
     emit(
         store,
         "publication_intent",
@@ -961,6 +994,7 @@ def test_attest_refuses_a_head_another_run_already_claims(
     _producer_on_branch(store)
     _run(store, "second", hour=2)
     _contained_profile(store, "second")
+    record_clean_head_scan(store, run_id="producer", item_id="7", head_sha=PARENT)
     record_head_attestation(
         store,
         run_id="producer",
@@ -974,7 +1008,7 @@ def test_attest_refuses_a_head_another_run_already_claims(
 
     with pytest.raises(HeadAttestationRefused) as raised:
         attest_published_head(
-            store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers()
+            store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers(store=store)
         )
 
     assert "already claimed by second" in str(raised.value)
@@ -986,6 +1020,7 @@ def test_attest_refuses_a_head_another_run_already_claims(
 def test_attesting_the_same_head_twice_is_idempotent(store: SqliteRunStore) -> None:
     """This run's own claim is no obstacle to re-running the command."""
     _producer_on_branch(store)
+    record_clean_head_scan(store, run_id="producer", item_id="7", head_sha=PARENT)
     record_head_attestation(
         store,
         run_id="producer",
@@ -997,10 +1032,10 @@ def test_attesting_the_same_head_twice_is_idempotent(store: SqliteRunStore) -> N
     )
 
     first = attest_published_head(
-        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers()
+        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers(store=store)
     )
     second = attest_published_head(
-        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers()
+        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers(store=store)
     )
 
     assert (first, second) == ("producer", "producer")
@@ -1053,6 +1088,8 @@ def test_two_writers_racing_for_one_head_cannot_both_claim_it(
     _producer_on_branch(store)
     _run(store, "second", hour=2)
     _contained_profile(store, "second")
+    record_clean_head_scan(store, run_id="producer", item_id="7", head_sha=HEAD)
+    record_clean_head_scan(store, run_id="second", item_id="7", head_sha=HEAD)
     db_path = str(tmp_path / "dispatch.db")
     past_the_guard = threading.Barrier(2, timeout=10)
     results: list[tuple[str, str]] = []
@@ -1149,6 +1186,7 @@ def test_attest_binds_an_operator_commit_on_a_branch_that_also_names_its_pr(
 
     _producer_on_branch(store)
     _pr_subject_run(store, "ci-fix-70", run_kind="ci_fix")
+    record_clean_head_scan(store, run_id="producer", item_id="7", head_sha=PARENT)
     record_head_attestation(
         store,
         run_id="producer",
@@ -1160,7 +1198,7 @@ def test_attest_binds_an_operator_commit_on_a_branch_that_also_names_its_pr(
     )
 
     bound = attest_published_head(
-        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers()
+        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers(store=store)
     )
 
     assert bound == "producer"
@@ -1257,6 +1295,7 @@ def _pr_scoped_intent(store: SqliteRunStore, *, run_id: str, commit_sha: str) ->
     """The host publisher's claim for a head it pushed for a run on the PR."""
     from kew.audit import emit
 
+    record_clean_head_scan(store, run_id=run_id, item_id=str(PR), head_sha=commit_sha)
     emit(
         store,
         "publication_intent",
@@ -1304,6 +1343,7 @@ def test_reattesting_a_head_on_a_branch_naming_its_pr_is_idempotent(
     """The same run under the same item is still no obstacle on a mixed branch."""
     _producer_on_branch(store)
     _pr_subject_run(store, "ci-fix-70", run_kind="ci_fix")
+    record_clean_head_scan(store, run_id="producer", item_id="7", head_sha=PARENT)
     record_head_attestation(
         store,
         run_id="producer",
@@ -1315,10 +1355,10 @@ def test_reattesting_a_head_on_a_branch_naming_its_pr_is_idempotent(
     )
 
     first = attest_published_head(
-        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers()
+        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers(store=store)
     )
     second = attest_published_head(
-        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers()
+        store, branch=BRANCH, head_sha=HEAD, item_id="7", **_readers(store=store)
     )
 
     assert (first, second) == ("producer", "producer")

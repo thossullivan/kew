@@ -34,19 +34,11 @@ def _git(*args: str, cwd: Path) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
-def _break_committer_identity(repo: Path, tmp_path: Path, monkeypatch) -> None:
-    """Leave git with no usable identity, deterministically.
-
-    A clone carries no local identity, but git falls back to the machine's
-    global config — so on a developer box the merge would succeed and the test
-    would prove nothing. Point global/system config at an empty file and forbid
-    the hostname guess, so the outcome does not depend on whose machine it is.
-    """
-    empty = tmp_path / "empty-gitconfig"
-    empty.write_text("")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
-    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(empty))
-    _git("config", "user.useConfigOnly", "true", cwd=repo)
+def _hold_index_lock(repo: Path) -> Path:
+    """Create a held ``.git/index.lock`` so ``git merge`` fails operationally."""
+    lock = repo / ".git" / "index.lock"
+    lock.write_text("held\n", encoding="utf-8")
+    return lock
 
 
 def _repo_with_diverged_base(tmp_path: Path, *, conflicting: bool) -> Path:
@@ -92,17 +84,17 @@ def _repo_with_diverged_base(tmp_path: Path, *, conflicting: bool) -> Path:
 
 
 def test_a_merge_that_cannot_run_raises_instead_of_reporting_conflicts(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ):
-    """No committer identity: the merge never happens. That is not a conflict."""
+    """Held index.lock: the merge never happens. That is not a conflict."""
     work = _repo_with_diverged_base(tmp_path, conflicting=False)
-    _break_committer_identity(work, tmp_path, monkeypatch)
+    _hold_index_lock(work)
 
     with pytest.raises(BaseIntegrationError) as caught:
         integrate_base_branch(worktree_dir=work, base_branch="main", strategy="merge")
 
     assert caught.value.base_branch == "main"
-    assert "ident" in str(caught.value).lower() or "email" in str(caught.value).lower()
+    assert "index.lock" in str(caught.value).lower()
 
 
 def test_a_real_conflict_is_still_reported_as_a_conflict(tmp_path: Path):
@@ -132,7 +124,7 @@ def test_a_clean_integration_still_returns_none(tmp_path: Path):
 
 
 def test_no_conflict_info_can_ever_carry_an_empty_file_list(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ):
     """The invariant, stated directly.
 
@@ -150,6 +142,6 @@ def test_no_conflict_info_can_ever_carry_an_empty_file_list(
     assert result is not None and result.conflicted_files
 
     broken = _repo_with_diverged_base(tmp_path / "b", conflicting=False)
-    _break_committer_identity(broken, tmp_path, monkeypatch)
+    _hold_index_lock(broken)
     with pytest.raises(BaseIntegrationError):
         integrate_base_branch(worktree_dir=broken, base_branch="main", strategy="merge")
