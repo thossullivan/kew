@@ -3152,6 +3152,17 @@ def _require_local_contained_placement(
     require_local_placement(config, run_kind=run_kind)
 
 
+def _credential_budget_scope(
+    run_kind: str, issue_num: int, item_id: str | None
+) -> tuple[int | None, str | None]:
+    """Omit per-issue clamping on PR-subject runs that draw from review pools."""
+    from kew.run_store import PR_SUBJECT_RUN_KINDS
+
+    if run_kind in PR_SUBJECT_RUN_KINDS:
+        return None, None
+    return (issue_num if issue_num > 0 else None), (item_id or None)
+
+
 def run_tracked_agent(
     *,
     prompt: str,
@@ -3311,6 +3322,7 @@ def run_tracked_agent(
 
     if not transport.resolved.sidecar:
         _attest_tracked_posture(run, worktree_dir, attempt_number=1)
+    cred_issue, cred_item = _credential_budget_scope(run_kind, issue_num, item_id)
     with (
         PendingAdmission(store, run_id) as admission,
         execution_cancellation(admission),
@@ -3325,6 +3337,9 @@ def run_tracked_agent(
             limit_usd=budget_override_usd,
             direct=transport.resolved.mode == "direct",
             contained=contained_image is not None,
+            issue_num=cred_issue,
+            item_id=cred_item,
+            force_budget=force_budget,
         ) as credential,
     ):
         run.admission = admission
@@ -7430,6 +7445,7 @@ def _launch_sandboxed(
             else None
         ),
         cost_governor=_contained_cost_governor(ctx, early),
+        force_budget=ctx.force_budget,
     )
 
 

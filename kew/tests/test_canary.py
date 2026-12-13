@@ -143,14 +143,23 @@ def test_codex_resume_capture_waits_for_turn_start():
     assert state.turn_started is True
 
 
-def test_codex_resume_record_preserves_direct_mode_directory_creation(tmp_path):
-    from kew.canary_live import _write_resume_record
+def test_codex_resume_record_requires_private_existing_directory(tmp_path):
+    import os
+    import stat
 
-    record_dir = tmp_path / "records"
+    from kew.canary_live import CanaryRecordError, _write_resume_record
 
-    _write_resume_record(str(record_dir), ["direct-raw"])
+    missing_dir = tmp_path / "records"
+    with pytest.raises(CanaryRecordError):
+        _write_resume_record(str(missing_dir), ["direct-raw"])
 
-    assert (record_dir / "codex-resume.jsonl").read_text() == "direct-raw\n"
+    missing_dir.mkdir(mode=0o700)
+    os.chmod(missing_dir, 0o700)
+    _write_resume_record(str(missing_dir), ["direct-raw"])
+
+    recorded = missing_dir / "codex-resume.jsonl"
+    assert recorded.read_text() == "direct-raw\n"
+    assert stat.S_IMODE(recorded.stat().st_mode) == 0o600
 
 
 def _pass(name="tokens_present"):

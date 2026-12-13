@@ -1340,10 +1340,14 @@ def _injected_credentials(
 
     present = set(_present_credentials(names))
     issuable = has_provisioning_key()
+    openrouter_direct = direct and model.startswith("openrouter/")
     return tuple(
         name
         for name in names
-        if (name in present and (direct or name != "KEW_FX_API_KEY"))
+        if (
+            name in present
+            and (name != "KEW_FX_API_KEY" or (direct and not openrouter_direct))
+        )
         or (issuable and _is_provisionable_credential(name, direct=direct, model=model))
     )
 
@@ -6921,22 +6925,44 @@ class ImageStalenessResult:
 def _stale_image_remediation(runtime: str, image: str, runner: str) -> str:
     """Return a rebuild command only when the image tag proves its source."""
     known_builds = {
-        DEFAULT_IMAGE_RUNNER: ("kew-agent", "docker/agent.Dockerfile"),
-        "codex": ("kew-agent-codex", "docker/agent-codex.Dockerfile"),
-        "fx": ("kew-agent-fx", "docker/agent-fx.Dockerfile"),
+        DEFAULT_IMAGE_RUNNER: "kew-agent",
+        "codex": "kew-agent-codex",
+        "fx": "kew-agent-fx",
     }
-    known_build = known_builds.get(runner)
-    if known_build is not None:
-        image_repository, dockerfile = known_build
+    image_repository = known_builds.get(runner)
+    if image_repository is not None:
         pin_match = AGENT_IMAGE_PIN_TAG_RE.fullmatch(image)
         is_runner_pin = pin_match is not None and pin_match.group(1) == image_repository
         if image == f"{image_repository}:latest" or is_runner_pin:
-            command = Path(runtime).name
-            return f"Rebuild: {command} build -f {dockerfile} -t {image} ."
+            return f"Rebuild: kew sandbox build --runner {runner}"
     return (
         "The image is stale, but kew cannot rebuild it because its tag does not "
         "identify a kew-owned image. Build or pull it from its trusted source."
     )
+
+
+def _packaged_staleness(runtime: str, image: str, runner: str) -> ImageStalenessResult:
+    """Compare *image*'s inputs-sha256 label against kew's packaged build inputs."""
+    try:
+        expected_digest = agent_image_inputs_digest(packaged_agent_image_context())
+    except (OSError, ValueError) as exc:
+        return ImageStalenessResult(
+            "unknown", detail=f"could not read packaged agent image inputs: {exc}"
+        )
+    outcome = inspect_image_id(runtime, image)
+    if outcome.status is not ImageIdStatus.RESOLVED or not outcome.inputs_digest:
+        return ImageStalenessResult(
+            "unknown",
+            detail="image carries no inputs digest label outside a kew checkout",
+        )
+    if outcome.inputs_digest == expected_digest:
+        return ImageStalenessResult("fresh")
+    warning = (
+        f"Agent image {image!r} does not match packaged build inputs "
+        f"(image {outcome.inputs_digest[:12]}, packaged {expected_digest[:12]}). "
+        f"{_stale_image_remediation(runtime, image, runner)}"
+    )
+    return ImageStalenessResult("stale", warning=warning)
 
 
 def evaluate_agent_image_staleness(
@@ -6957,9 +6983,7 @@ def evaluate_agent_image_staleness(
         )
     root = _repo_root()
     if root is None:
-        return ImageStalenessResult(
-            "unknown", detail="not a kew source checkout (no repository root)"
-        )
+        return _packaged_staleness(runtime, image, runner)
     dockerfile_ts = _get_dockerfile_ts(root)
     if dockerfile_ts is None:
         return ImageStalenessResult(

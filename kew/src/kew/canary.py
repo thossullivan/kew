@@ -10,7 +10,12 @@ from dataclasses import dataclass
 
 from kew.health import CheckResult
 from kew.pricing import compute_cost_from_tokens, is_free_model
-from kew.runners.protocol import ResultClassification, StreamEvent
+from kew.runners.protocol import (
+    RUN_TOTALS_KEY,
+    ResultClassification,
+    RunTotals,
+    StreamEvent,
+)
 from kew.usage import accumulate_usage
 
 
@@ -28,23 +33,41 @@ class GovernanceFields:
     tool_uses: int = 0
 
 
+def _last_run_totals(events: list[StreamEvent]) -> RunTotals | None:
+    """The final ``RunTotals`` carried on a terminal result event, if any."""
+    found: RunTotals | None = None
+    for ev in events:
+        totals = ev.metadata.get(RUN_TOTALS_KEY)
+        if isinstance(totals, RunTotals):
+            found = totals
+    return found
+
+
 def _native_cost(events: list[StreamEvent]) -> float | None:
-    """The native cost a runner reports on its terminal 'result' event (opencode)."""
+    """The native cost a runner reports on its terminal 'result' event."""
+    run_totals = _last_run_totals(events)
+    if run_totals is not None and isinstance(run_totals.cost_usd, (int, float)):
+        return float(run_totals.cost_usd)
     for ev in events:
         if ev.event_type == "result":
             cost = ev.metadata.get("cost_usd")
+            if not isinstance(cost, (int, float)):
+                cost = ev.metadata.get("total_cost_usd")
             if isinstance(cost, (int, float)):
                 return float(cost)
     return None
 
 
 def _stream_model(events: list[StreamEvent]) -> str | None:
-    """The model the stream's 'init' event reports (claude); None when absent."""
+    """The model the stream reports via init metadata or terminal ``RunTotals``."""
     for ev in events:
         if ev.event_type == "init":
             model = ev.metadata.get("model")
             if model:
                 return str(model)
+    run_totals = _last_run_totals(events)
+    if run_totals is not None and run_totals.model:
+        return str(run_totals.model)
     return None
 
 
@@ -52,12 +75,23 @@ def reduce_run(
     events: list[StreamEvent], classification: ResultClassification
 ) -> GovernanceFields:
     totals = accumulate_usage(events)
+    run_totals = _last_run_totals(events)
+    if run_totals is not None:
+        in_tok = max(totals.input_tokens, run_totals.input_tokens)
+        out_tok = max(totals.output_tokens, run_totals.output_tokens)
+        cc_tok = max(totals.cache_creation_tokens, run_totals.cache_creation_tokens)
+        cr_tok = max(totals.cache_read_tokens, run_totals.cache_read_tokens)
+    else:
+        in_tok = totals.input_tokens
+        out_tok = totals.output_tokens
+        cc_tok = totals.cache_creation_tokens
+        cr_tok = totals.cache_read_tokens
     category = classification.category
     return GovernanceFields(
-        input_tokens=totals.input_tokens,
-        output_tokens=totals.output_tokens,
-        cache_creation_tokens=totals.cache_creation_tokens,
-        cache_read_tokens=totals.cache_read_tokens,
+        input_tokens=in_tok,
+        output_tokens=out_tok,
+        cache_creation_tokens=cc_tok,
+        cache_read_tokens=cr_tok,
         session_id=classification.session_id,
         native_cost_usd=_native_cost(events),
         classification="success" if category == "" else category,
@@ -78,6 +112,7 @@ class Contract:
 CONTRACTS: dict[str, Contract] = {
     "claude-code": Contract(needs_session=True, needs_native_cost=False),
     "codex": Contract(needs_session=True, needs_native_cost=False),
+    "fx": Contract(needs_session=False, needs_native_cost=False),
 }
 
 

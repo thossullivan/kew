@@ -31,7 +31,7 @@ from kew.model_eol_snapshot import (
 CATALOG_SCHEMA = "kew/models@1"
 CATALOG_FILENAME = "models.json"
 PACKAGED_CATALOG_PATH = Path(__file__).parent / CATALOG_FILENAME
-RUNNERS = frozenset({"claude-code", "codex", "custom"})
+RUNNERS = frozenset({"claude-code", "codex", "fx", "custom"})
 LANES = ("default", "simple", "medium", "complex")
 PRICE_SOURCES = frozenset({"first-party", "openrouter"})
 

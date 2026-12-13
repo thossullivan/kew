@@ -1174,10 +1174,11 @@ def _planned_bound_usd(
     """
     from kew.pricing import is_priced_model
 
-    if not model or not is_priced_model(model, overrides):
+    effective = _pricing_model_for_telemetry(model, tokens.reported_model, overrides)
+    if not effective or not is_priced_model(effective, overrides):
         return None
     return _priced_tokens_usd(
-        model,
+        effective,
         overrides,
         input_tokens=tokens.input_tokens,
         output_tokens=tokens.output_tokens,
@@ -1216,6 +1217,27 @@ def _priced_tokens_usd(
     return cost if math.isfinite(cost) else None
 
 
+def _pricing_model_for_telemetry(
+    model: str,
+    reported_model: str | None,
+    overrides: dict[str, tuple[float, float]] | None,
+) -> str:
+    """Prefer explicit override or priced *model*, else Switchyard *reported_model*."""
+    from kew.pricing import is_priced_model
+
+    if overrides and model in overrides:
+        return model
+    if (
+        model
+        and not model.startswith("switchyard/")
+        and is_priced_model(model, overrides)
+    ):
+        return model
+    if reported_model and is_priced_model(reported_model, overrides):
+        return reported_model
+    return model or (reported_model or "")
+
+
 def _mark_unpriced_accounting(
     stored: RunRecord,
     tokens: _SandboxTelemetry,
@@ -1229,7 +1251,8 @@ def _mark_unpriced_accounting(
         return
     if not (tokens.input_tokens or tokens.output_tokens):
         return
-    if model and is_priced_model(model, overrides):
+    effective = _pricing_model_for_telemetry(model, tokens.reported_model, overrides)
+    if effective and is_priced_model(effective, overrides):
         return
     stored.accounting_status = "unreconciled"
 
@@ -1248,10 +1271,11 @@ def _effective_cost_usd(
     """
     if tokens.has_native_cost:
         return _recordable_usd(tokens.cost_usd)
-    if not model:
+    effective = _pricing_model_for_telemetry(model, tokens.reported_model, overrides)
+    if not effective:
         return None
     priced = _priced_tokens_usd(
-        model,
+        effective,
         overrides,
         input_tokens=tokens.input_tokens,
         output_tokens=tokens.output_tokens,
@@ -1436,9 +1460,10 @@ def _governed_cost_usd(
     streamed tokens priced at *model*, whichever is higher.
     """
     estimate: float | None = 0.0
-    if model:
+    effective = _pricing_model_for_telemetry(model, tokens.reported_model, overrides)
+    if effective:
         estimate = _priced_tokens_usd(
-            model,
+            effective,
             overrides,
             input_tokens=tokens.streamed_input_tokens,
             output_tokens=tokens.streamed_output_tokens,
@@ -1615,7 +1640,13 @@ def _record_terminal_telemetry(
 ) -> None:
     """Write the run's derived telemetry onto *stored*, never below the floor."""
     telemetry = _telemetry_from_evidence(stored.log_file)
-    if telemetry.from_result_event:
+    has_streamed = bool(
+        telemetry.input_tokens
+        or telemetry.output_tokens
+        or telemetry.has_native_cost
+        or telemetry.reported_model
+    )
+    if telemetry.from_result_event or has_streamed:
         _apply_terminal_telemetry(stored, telemetry, model, overrides)
     if cost_floor_usd > stored.estimated_cost_usd:
         stored.estimated_cost_usd = cost_floor_usd
@@ -1949,6 +1980,7 @@ def _run_sandboxed(
     expected_reservation_run_id: str | None = None,
     expected_reservation_generation: str | None = None,
     cost_governor: ContainedCostGovernor | None = None,
+    force_budget: bool = False,
 ) -> DispatchResult:
     """Run dispatch inside a container; broker git push + gh pr create from the host.
 
@@ -2012,6 +2044,7 @@ def _run_sandboxed(
             on_admitted=on_admitted,
             on_launch=on_launch,
             cost_governor=cost_governor,
+            force_budget=force_budget,
         )
         return result
     except Exception as exc:
@@ -4057,6 +4090,16 @@ def _finalize_sandbox_with_pricing(
     )
 
 
+def _sandbox_credential_scope(
+    run_kind: str, issue_num: int, item_id: str | None
+) -> tuple[int | None, str | None]:
+    from kew.run_store import PR_SUBJECT_RUN_KINDS
+
+    if run_kind in PR_SUBJECT_RUN_KINDS:
+        return None, None
+    return (issue_num if issue_num > 0 else None), (item_id or None)
+
+
 def _run_sandboxed_container(
     *,
     prompt: str,
@@ -4086,6 +4129,7 @@ def _run_sandboxed_container(
     expected_reservation_run_id: str | None = None,
     expected_reservation_generation: str | None = None,
     cost_governor: ContainedCostGovernor | None = None,
+    force_budget: bool = False,
 ) -> DispatchResult:
     """Record the start row, run the shared container primitive, and broker
     push+PR on exit 0.
@@ -4136,6 +4180,7 @@ def _run_sandboxed_container(
         execution_cancellation(admission),
     ):
         placed = placed_remotely(held.placement)
+        cred_issue, cred_item = _sandbox_credential_scope(run_kind, issue_num, item_id)
         with bounded_run_credentials(
             run_id=run_id,
             config=config,
@@ -4145,6 +4190,9 @@ def _run_sandboxed_container(
             timeout_seconds=WALL_CLOCK_LIMIT_SECONDS,
             direct=resolved_transport.mode == "direct",
             contained=True,
+            issue_num=cred_issue,
+            item_id=cred_item,
+            force_budget=force_budget,
         ) as credential:
             broker_provider = None
             run_id = _record_sandbox_start(

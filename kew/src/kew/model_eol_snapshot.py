@@ -281,13 +281,41 @@ def _advisory_for_entry(model: str, entry: LifecycleEntry | None) -> str | None:
     return f"{model}: lifecycle warning ({detail})"
 
 
+_KNOWN_VENDOR_PREFIXES = frozenset({"anthropic", "openai", "google"})
+_DOTTED_VERSION_RE = re.compile(r"(?<=\d)\.(?=\d)")
+
+
+def _lookup_lifecycle_entry(
+    model: str, entries: Mapping[str, LifecycleEntry]
+) -> LifecycleEntry | None:
+    if not isinstance(model, str):
+        return None
+    entry = entries.get(model)
+    if entry is not None:
+        return entry
+    rest = (
+        model[len("openrouter/") :]
+        if model.lower().startswith("openrouter/")
+        else model
+    )
+    vendor, sep, bare = rest.partition("/")
+    if sep and vendor.lower() in _KNOWN_VENDOR_PREFIXES and bare:
+        entry = entries.get(bare)
+        if entry is not None:
+            return entry
+        dashed = _DOTTED_VERSION_RE.sub("-", bare)
+        if dashed != bare:
+            return entries.get(dashed)
+    return None
+
+
 def check_lifecycle(
     models: list[str], entries: Mapping[str, LifecycleEntry]
 ) -> list[str]:
     """Return operator-facing advisories for resolved or pinned model ids."""
     advisories: list[str] = []
     for model in sorted({model for model in models if model}):
-        advisory = _advisory_for_entry(model, entries.get(model))
+        advisory = _advisory_for_entry(model, _lookup_lifecycle_entry(model, entries))
         if advisory:
             advisories.append(advisory)
     return advisories
@@ -297,7 +325,13 @@ def missing_registry_rows(
     models: list[str], entries: Mapping[str, LifecycleEntry]
 ) -> list[str]:
     """Model ids with no curated row at all — the only exit-3 condition."""
-    return sorted({model for model in models if model and model not in entries})
+    return sorted(
+        {
+            model
+            for model in models
+            if model and _lookup_lifecycle_entry(model, entries) is None
+        }
+    )
 
 
 __all__ = [

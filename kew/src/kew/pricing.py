@@ -1,11 +1,12 @@
 """Cost estimation for dispatch runs, priced from the model catalog (models.json)."""
 
 import hashlib
+import re
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-from kew.model_catalog import load_catalog
+from kew.model_catalog import ModelRow, load_catalog
 
 _FREE_PROVIDER_PREFIXES: tuple[str, ...] = ("ollama/", "local/", "custom/")
 
@@ -72,6 +73,21 @@ def get_provider_cache_params(
     return PROVIDER_CACHE_DEFAULTS.get(provider, _UNKNOWN_PROVIDER)
 
 
+def _lookup_catalog_row(model: str) -> ModelRow | None:
+    catalog = load_catalog()
+    row = catalog.lookup(model)
+    if row is not None:
+        return row
+    vendor, bare = strip_vendor_model_prefix(model)
+    if not vendor:
+        return None
+    row = catalog.lookup(bare)
+    if row is not None:
+        return row
+    dashed = _DOTTED_VERSION_RE.sub("-", bare)
+    return catalog.lookup(dashed) if dashed != bare else None
+
+
 def get_model_cache_params(
     model: str,
     provider: str,
@@ -81,7 +97,7 @@ def get_model_cache_params(
     if overrides and provider in overrides:
         return overrides[provider]
     params = get_provider_cache_params(provider)
-    row = load_catalog().lookup(model)
+    row = _lookup_catalog_row(model)
     price = row.price if row is not None else None
     if price is None or (
         price.cache_read_multiplier is None
@@ -113,9 +129,34 @@ _MODEL_PROVIDER_PREFIXES: list[tuple[str, str]] = [
 ]
 
 
+_KNOWN_VENDOR_PREFIXES = frozenset({"anthropic", "openai", "google"})
+_DOTTED_VERSION_RE = re.compile(r"(?<=\d)\.(?=\d)")
+
+
+def strip_vendor_model_prefix(model: str) -> tuple[str, str]:
+    """Return ``(vendor, bare_model)`` for ``openrouter/<v>/<id>`` or ``<v>/<id>``."""
+    if not isinstance(model, str):
+        return "", ""
+    trimmed = model.strip()
+    lower = trimmed.lower()
+    if lower.startswith("openrouter/"):
+        rest = trimmed[len("openrouter/") :]
+        vendor, sep, bare = rest.partition("/")
+        if sep and vendor.lower() in _KNOWN_VENDOR_PREFIXES and bare:
+            return vendor.lower(), bare
+        return "", trimmed
+    vendor, sep, bare = trimmed.partition("/")
+    if sep and vendor.lower() in _KNOWN_VENDOR_PREFIXES and bare:
+        return vendor.lower(), bare
+    return "", trimmed
+
+
 def infer_provider(model: str, runner_name: str = "") -> str:
     """Best-effort provider from model ID or runner name. '' if unknown."""
-    lower = model.lower()
+    vendor, bare = strip_vendor_model_prefix(model)
+    if vendor:
+        return vendor
+    lower = bare.lower()
     for prefix, provider in _MODEL_PROVIDER_PREFIXES:
         if lower.startswith(prefix):
             return provider
@@ -292,8 +333,16 @@ def is_free_model(model: str) -> bool:
 
 
 def resolve_pricing_key(model: str, pricing: Pricing) -> str | None:
-    """Return *model* when the table prices it exactly, else None."""
-    return model if model in pricing else None
+    """Return the pricing table key for *model*, stripping known vendor prefixes."""
+    if model in pricing:
+        return model
+    vendor, bare = strip_vendor_model_prefix(model)
+    if not vendor:
+        return None
+    if bare in pricing:
+        return bare
+    dashed = _DOTTED_VERSION_RE.sub("-", bare)
+    return dashed if dashed in pricing else None
 
 
 def estimate_cost(
@@ -326,7 +375,7 @@ def estimate_cost(
         return 0.0
 
     input_cost, output_cost = pricing[best_key]
-    cache = get_model_cache_params(model, infer_provider(model))
+    cache = get_model_cache_params(best_key, infer_provider(model))
     return (
         input_tokens * input_cost
         + output_tokens * output_cost

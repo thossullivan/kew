@@ -232,8 +232,13 @@ class Brand:
 
 
 def _default_logo_path() -> Path:
-    """The shipped serve brand mark (``frontend/static/favicon.svg``, repo root)."""
-    return Path(__file__).resolve().parents[3] / "frontend" / "static" / "favicon.svg"
+    """The shipped serve brand mark, preferring repo checkout then packaged wheel."""
+    source = Path(__file__).resolve()
+    if len(source.parents) > 3:
+        repo_logo = source.parents[3] / "frontend" / "static" / "favicon.svg"
+        if repo_logo.is_file():
+            return repo_logo
+    return source.parent / "serve" / "web" / "favicon.svg"
 
 
 def _default_logo_data_uri() -> str | None:

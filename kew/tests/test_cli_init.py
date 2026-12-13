@@ -722,5 +722,9 @@ def test_fx_minimal_config_resolves_packaged_image_and_checks_real_credentials(
         )
 
     monkeypatch.setenv("KEW_FX_API_KEY", "y" * 24)
+    checks_raw_fx = {c.id: c for c in doctor.run_checks(config)}
+    assert checks_raw_fx[onboarding.RUNNER_CREDENTIAL_CHECK].status is CheckStatus.FAIL
+
+    monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "z" * 24)
     checks_with = {c.id: c for c in doctor.run_checks(config)}
     assert checks_with[onboarding.RUNNER_CREDENTIAL_CHECK].status is CheckStatus.OK
