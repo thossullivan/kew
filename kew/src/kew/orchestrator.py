@@ -1888,6 +1888,15 @@ def _agent_proxy_redaction(
     return proxy_redaction_scope(policy, environment=environment)
 
 
+def _apply_assigned_worktree_env(env: dict[str, str], worktree_dir: Path) -> None:
+    env["AGENT_ASSIGNED_WORKTREE"] = str(worktree_dir.resolve())
+    from kew.sandbox import AGENT_BRANCH_ENV, checked_out_branch
+
+    assigned_branch = checked_out_branch(worktree_dir)
+    if assigned_branch:
+        env[AGENT_BRANCH_ENV] = assigned_branch
+
+
 def run_agent(
     *,
     runner: AgentRunner,
@@ -1947,7 +1956,7 @@ def run_agent(
         keep=frozenset(runner.required_credentials),
         contained=contained is not None,
     )
-    env["AGENT_ASSIGNED_WORKTREE"] = str(worktree_dir.resolve())
+    _apply_assigned_worktree_env(env, worktree_dir)
     if contained is None:
         cmd, timeout_cmd, timeout_seconds = _build_agent_cmd(
             runner,

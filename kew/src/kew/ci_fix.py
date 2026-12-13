@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import uuid
 from functools import partial
@@ -22,6 +23,7 @@ from kew.audit import (
 from kew.budget import BudgetExceeded, check_pr_subject_budget
 from kew.command_cleanup import finish_command_cleanup
 from kew.config import DispatchConfig, project_root
+from kew.credential_surface import redact_credentials
 from kew.dispatch_core import (
     WORKER_CAP_REACHED_MESSAGE,
     WorkerCapReached,
@@ -252,6 +254,15 @@ def extract_failed_logs(
     return "\n".join(lines) + "\n" if lines else ""
 
 
+_URL_USERINFO_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@]+@")
+
+
+def _redact_ci_log(text: str) -> str:
+    """Redact credentials and URL userinfo from failing CI log text."""
+    stripped = _URL_USERINFO_RE.sub(r"\1<redacted>@", text)
+    return redact_credentials(stripped)
+
+
 def build_ci_fix_prompt(
     *,
     pr_number: int,
@@ -304,8 +315,9 @@ def build_ci_fix_prompt(
     if not ci_log:
         raise ValueError("ci_log must be non-empty")
 
+    safe_log = _redact_ci_log(ci_log)
     sentinel = make_sentinel()
-    ci_log_fenced = fence_untrusted(ci_log, sentinel)
+    ci_log_fenced = fence_untrusted(safe_log, sentinel)
 
     env = Environment(
         loader=FileSystemLoader(str(_TEMPLATES_DIR)),
@@ -321,7 +333,7 @@ def build_ci_fix_prompt(
         issue_title=issue_title,
         issue_title_fenced=fence_slot(issue_title, inline=True),
         branch_name=branch_name,
-        ci_log=ci_log,
+        ci_log=safe_log,
         ci_log_fenced=ci_log_fenced,
         attempt=attempt,
         max_attempts=max_attempts,
@@ -433,8 +445,8 @@ def extract_ci_log(*, run_id: str, repo: str) -> str:
     lines = result.stdout.splitlines()
     if len(lines) > _MAX_LOG_LINES:
         lines = lines[-_MAX_LOG_LINES:]
-        return "(truncated)\n" + "\n".join(lines)
-    return result.stdout
+        return _redact_ci_log("(truncated)\n" + "\n".join(lines))
+    return _redact_ci_log(result.stdout)
 
 
 def _resolve_ci_fix_work(
@@ -468,13 +480,14 @@ def _resolve_ci_fix_work(
 
     item_id = _source_item()
 
-    if item_id is None and provider == "github":
-        item_id = str(issue_number) if issue_number is not None else ""
+    if item_id is None and provider == "github" and issue_number is not None:
+        item_id = str(issue_number)
 
     def _registered_branch_item() -> str | None:
-        nonlocal item_id
+        nonlocal item_id, issue_number
         if item_id is None and branch_name.startswith(branch_prefix):
-            candidate = branch_name.removeprefix(branch_prefix).upper()
+            raw = branch_name.removeprefix(branch_prefix)
+            candidate = raw.upper() if provider == "linear" else raw
             try:
                 registered_item = validate_item_id(candidate, provider)
             except InvalidItemIdError as exc:
@@ -485,9 +498,17 @@ def _resolve_ci_fix_work(
                 and f"{branch_prefix}{branch_slug(registered_item)}" == branch_name
             ):
                 item_id = registered_item
+                if (
+                    provider == "github"
+                    and issue_number is None
+                    and registered_item.isdigit()
+                ):
+                    issue_number = int(registered_item)
         return item_id
 
     item_id = _registered_branch_item()
+    if item_id is None and provider == "github":
+        item_id = ""
 
     if item_id is None:
         raise ValueError(

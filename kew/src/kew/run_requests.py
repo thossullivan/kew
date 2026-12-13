@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import secrets
 import shlex
 from dataclasses import asdict, dataclass, replace
@@ -600,13 +601,24 @@ def waited(request: RunRequest, now: datetime) -> RunRequest:
     )
 
 
+_URL_USERINFO_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@]+@")
+
+
+def _safe_detail(text: str, *, from_end: bool = False) -> str:
+    """Redact credentials and URL userinfo before persisting request detail."""
+    from kew.credential_surface import redact_credentials
+
+    cleaned = redact_credentials(_URL_USERINFO_RE.sub(r"\1<redacted>@", text))
+    return cleaned[-DETAIL_LIMIT:] if from_end else cleaned[:DETAIL_LIMIT]
+
+
 def wait_due(
     request: RunRequest, reason: str, now: datetime, *, credit: bool = False
 ) -> bool:
     """Whether a pass that finds *request* waiting for *reason* writes the row:
     the reason changed, or — for a credited wait — its credit is a step
     behind; an uncredited wait writes once more to end a credited one."""
-    if request.detail != reason[:DETAIL_LIMIT]:
+    if request.detail != _safe_detail(reason):
         return True
     if not credit:
         return request.waited_at is not None
@@ -633,7 +645,7 @@ def wait(
     first."""
     at = now or _now()
     base = waited(request, at) if credit else replace(request, waited_at=None)
-    waiting = replace(base, detail=reason[:DETAIL_LIMIT])
+    waiting = replace(base, detail=_safe_detail(reason))
     return _transition(store, request, QUEUED, waiting)
 
 
@@ -658,7 +670,7 @@ def refuse(
         state=REFUSED,
         drive=drive,
         finished_at=(now or _now()).isoformat(),
-        detail=reason[:DETAIL_LIMIT],
+        detail=_safe_detail(reason),
     )
     return _transition(store, request, QUEUED, refused)
 
@@ -684,7 +696,7 @@ def finish(
         state=state,
         exit_code=exit_code,
         finished_at=(now or _now()).isoformat(),
-        detail=detail[-DETAIL_LIMIT:] if detail else None,
+        detail=_safe_detail(detail, from_end=True) if detail else None,
     )
     return _transition(store, request, RUNNING, ended)
 

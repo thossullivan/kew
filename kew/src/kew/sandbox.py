@@ -403,7 +403,40 @@ _NETWORK_INSPECT_TIMEOUT_SECONDS = 5
 EXTRACT_MOUNT_PATH = "/artifact"
 
 AGENT_MARKER_ENV = "AGENT_ASSIGNED_WORKTREE"
+AGENT_BRANCH_ENV = "AGENT_ASSIGNED_BRANCH"
 WORK_MOUNT_PATH = "/work"
+
+
+def checked_out_branch(checkout_dir: Path) -> str | None:
+    """Read the checked-out short branch name without running git."""
+    dot_git = Path(checkout_dir) / ".git"
+    try:
+        if dot_git.is_file():
+            raw = dot_git.read_text(encoding="utf-8", errors="replace").strip()
+            if not raw.startswith("gitdir:"):
+                return None
+            git_dir = Path(raw.removeprefix("gitdir:").strip())
+            if not git_dir.is_absolute():
+                git_dir = (dot_git.parent / git_dir).resolve()
+            head_path = git_dir / "HEAD"
+        elif dot_git.is_dir():
+            head_path = dot_git / "HEAD"
+        else:
+            return None
+        head = head_path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError as exc:
+        logging.getLogger(__name__).warning(
+            "Cannot read checked-out branch for %s: %s", checkout_dir, exc
+        )
+        return None
+    if not head.startswith("ref: refs/heads/"):
+        return None
+    branch = head.removeprefix("ref: refs/heads/").strip()
+    if not branch or "\n" in branch or "\r" in branch:
+        return None
+    return branch
+
+
 EXTRACT_ENTRYPOINT = "/usr/local/bin/kew-extract-artifact"
 
 _FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -2466,6 +2499,11 @@ def _read_only_mount_args(mounts: Sequence[tuple[Path, str]]) -> list[str]:
     return args
 
 
+def _assigned_branch_env_args(checkout_dir: Path) -> list[str]:
+    assigned_branch = checked_out_branch(Path(checkout_dir))
+    return ["-e", f"{AGENT_BRANCH_ENV}={assigned_branch}"] if assigned_branch else []
+
+
 def build_run_argv(
     *,
     runtime: str,
@@ -2569,6 +2607,7 @@ def build_run_argv(
         WORK_MOUNT_PATH,
         "-e",
         f"{AGENT_MARKER_ENV}={WORK_MOUNT_PATH}",
+        *_assigned_branch_env_args(checkout_dir),
         "-e",
         f"{STARTUP_NONCE_ENV}={uuid.uuid4().hex}",
         *worker_pool_environment_args(limit_args),

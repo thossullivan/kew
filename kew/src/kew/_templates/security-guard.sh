@@ -585,14 +585,28 @@ check_segment() {
         if [ -n "$actual_root" ] && command -v realpath >/dev/null 2>&1; then
             actual_root=$(realpath "$actual_root" 2>/dev/null || printf '%s' "$actual_root")
         fi
-        case "$current_branch" in
-            agent/issue-*)
-                ;;
-            *)
-                echo "git ref mutation outside assigned worktree"
-                return 0
-                ;;
+        ALLOWED_BRANCH_PREFIX="agent/issue-"
+        assigned_branch=""
+        case "${AGENT_ASSIGNED_BRANCH:-}" in
+            ""|main|master|refs/heads/main|refs/heads/master) ;;
+            *) assigned_branch="$AGENT_ASSIGNED_BRANCH" ;;
         esac
+        if [ -z "$current_branch" ]; then
+            echo "git ref mutation outside assigned worktree"
+            return 0
+        fi
+        if [ -n "$assigned_branch" ] && [ "$current_branch" = "$assigned_branch" ]; then
+            :
+        else
+            case "$current_branch" in
+                "$ALLOWED_BRANCH_PREFIX"*)
+                    ;;
+                *)
+                    echo "git ref mutation outside assigned worktree"
+                    return 0
+                    ;;
+            esac
+        fi
         if [ -z "$assigned_root" ] || [ "$actual_root" != "$assigned_root" ]; then
             echo "git ref mutation outside assigned worktree"
             return 0
@@ -622,14 +636,18 @@ check_segment() {
                 ;;
         esac
         if [ -n "$target" ]; then
-            case "$target" in
-                agent/issue-*|refs/heads/agent/issue-*)
-                    ;;
-                *)
-                    echo "git ref mutation targets a branch outside agent/issue-*"
-                    return 0
-                    ;;
-            esac
+            if [ -n "$assigned_branch" ] && { [ "$target" = "$assigned_branch" ] || [ "$target" = "refs/heads/$assigned_branch" ]; }; then
+                :
+            else
+                case "$target" in
+                    "$ALLOWED_BRANCH_PREFIX"*|"refs/heads/$ALLOWED_BRANCH_PREFIX"*)
+                        ;;
+                    *)
+                        echo "git ref mutation targets a branch outside ${ALLOWED_BRANCH_PREFIX}*"
+                        return 0
+                        ;;
+                esac
+            fi
         fi
     fi
 

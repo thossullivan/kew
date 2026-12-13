@@ -42,8 +42,13 @@ def render_security_hook(config: DispatchConfig) -> str:
         f'    "{_shell_escape(p)}"' for p in config.security.blocked_exact_patterns
     )
 
+    branch_prefix = _shell_escape(config.branches.prefix or "agent/issue-")
     content = template.replace("# EXTRA_PREFIX_PATTERNS", extra_prefix)
-    return content.replace("# EXTRA_EXACT_PATTERNS", extra_exact)
+    content = content.replace("# EXTRA_EXACT_PATTERNS", extra_exact)
+    return content.replace(
+        'ALLOWED_BRANCH_PREFIX="agent/issue-"',
+        f'ALLOWED_BRANCH_PREFIX="{branch_prefix}"',
+    )
 
 
 def generate_security_hook(hook_path: Path, config: DispatchConfig) -> None:
