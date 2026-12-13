@@ -105,6 +105,7 @@ def issue_driver_key(
         config=config,
         store=store,
         timeout_seconds=driver_key_lifetime_seconds(config),
+        item_id=item_id or None,
     )
     _prepared_keys.setdefault(store, {})[(os.getpid(), run_id, key.key_hash)] = (
         credential_issuer.BoundedRunKey(

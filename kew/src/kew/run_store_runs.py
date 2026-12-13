@@ -32,6 +32,7 @@ _COST_ROWS_HEAD = (
 )
 _COST_ROWS_TAIL = (
     "AND status IN ('success', 'failure') AND estimated_cost_usd >= 0.01 "
+    "AND COALESCE(accounting_status, '') NOT IN ('unreconciled', 'not-run') "
     "AND COALESCE(error_category, '') != ?"
 )
 _BUCKET_COST_SQL = _COST_ROWS_HEAD + "AND run_kind = ? " + _COST_ROWS_TAIL

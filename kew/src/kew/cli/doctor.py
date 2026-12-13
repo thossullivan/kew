@@ -79,7 +79,6 @@ from kew.sandbox import (
     DEFAULT_IMAGE_RUNNER,
     OPEN_EGRESS_REMEDY,
     POSTURE_UNCONTAINED,
-    STOCK_AGENT_IMAGE,
     SandboxDecision,
     SandboxImageUnmapped,
     SandboxRuntimeUnavailable,
@@ -645,20 +644,31 @@ def _check_container_runtime(config: SandboxConfig) -> tuple[str | None, str | N
 
 
 def _image_fix(runtime: str, image: str, runner_name: str) -> str | None:
-    """The build command for the stock image; kew cannot build a custom one."""
-    if runner_name != DEFAULT_IMAGE_RUNNER or image != STOCK_AGENT_IMAGE:
+    """The build command for a kew-owned image; kew cannot build a custom one."""
+    from kew.sandbox import AGENT_IMAGE_PIN_TAG_RE, BUILDABLE_RUNNERS
+
+    if runner_name not in BUILDABLE_RUNNERS:
         return None
-    command = Path(runtime).name
-    return shlex.join(
-        [command, "build", "-f", "docker/agent.Dockerfile", "-t", image, "."]
-    )
+    repo_by_runner = {
+        DEFAULT_IMAGE_RUNNER: "kew-agent",
+        "codex": "kew-agent-codex",
+        "fx": "kew-agent-fx",
+    }
+    expected_repo = repo_by_runner.get(runner_name)
+    if expected_repo is None:
+        return None
+    pin_match = AGENT_IMAGE_PIN_TAG_RE.fullmatch(image)
+    is_pin = pin_match is not None and pin_match.group(1) == expected_repo
+    if image == f"{expected_repo}:latest" or is_pin:
+        return f"kew sandbox build --runner {runner_name}"
+    return None
 
 
 def _image_hint(runtime: str, image: str, runner_name: str) -> str:
     fix = _image_fix(runtime, image, runner_name)
     if fix is None:
         return f"build or pull {image!r} into the local runtime; kew never pulls it"
-    return f"from a kew checkout, run '{fix}'"
+    return f"run '{fix}'"
 
 
 def _route_image_failure(
@@ -679,7 +689,7 @@ def _check_route_image(
     image: str,
     runtime: str | None,
 ) -> str | None:
-    """Verify the default route's effective image exists locally."""
+    """Verify the default route's effective image exists locally and matches its pin."""
     if runtime is None:
         _route_image_failure(
             f"cannot inspect {image!r}; runtime unavailable",
@@ -688,20 +698,24 @@ def _check_route_image(
             runner_name,
         )
         return f"route image {image!r} was not inspected"
-    try:
-        result = subprocess_utils.run(
-            [runtime, "image", "inspect", image], check=False, timeout=5
-        )
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        _route_image_failure(
-            f"could not inspect {image!r}: {exc}", runtime, image, runner_name
-        )
-        return f"route image {image!r} was not inspected"
-    if result.returncode != 0:
+    from kew.sandbox import ImageIdStatus, inspect_image_id, pinned_inputs_label_problem
+
+    outcome = inspect_image_id(runtime, image)
+    if outcome.status is ImageIdStatus.ABSENT:
         _route_image_failure(
             f"{image!r} is not present locally", runtime, image, runner_name
         )
         return f"route image {image!r} is missing"
+    if outcome.status is not ImageIdStatus.RESOLVED:
+        detail = f": {outcome.detail}" if outcome.detail else ""
+        _route_image_failure(
+            f"could not inspect {image!r}{detail}", runtime, image, runner_name
+        )
+        return f"route image {image!r} was not inspected"
+    label_problem = pinned_inputs_label_problem(image, outcome.inputs_digest)
+    if label_problem is not None:
+        _route_image_failure(f"{image!r} {label_problem}", runtime, image, runner_name)
+        return f"route image {image!r} failed pinned-inputs check"
     _record("route-image", _OK, f"{image!r} is present locally; no pull attempted")
     return None
 
@@ -1899,13 +1913,15 @@ def _runner_credential_exemption(config: SandboxConfig, runner: str) -> str | No
     return None
 
 
-def _credential_host_name(declared: tuple[str, ...]) -> str:
+def _credential_host_name(
+    declared: tuple[str, ...], *, openrouter_direct: bool = False
+) -> str:
     """The variable to set on this host for a runner declaring ``declared``.
 
     A bounded OpenRouter key is minted per run from the provisioning key, so
     that is what the host holds; otherwise the runner's first declared name.
     """
-    if "OPENROUTER_API_KEY" in declared:
+    if openrouter_direct or "OPENROUTER_API_KEY" in declared:
         return "OPENROUTER_PROVISIONING_KEY"
     return declared[0]
 
@@ -1963,6 +1979,24 @@ def _doctor_runner_credential_exemption(
     return None
 
 
+def _missing_credential_guidance(
+    config: DispatchConfig,
+    runner: str,
+    declared: tuple[str, ...],
+    *,
+    direct: bool,
+) -> tuple[str, str]:
+    openrouter_direct = direct and any(
+        m.startswith("openrouter/") for m in _runner_models_for_doctor(config, runner)
+    )
+    hint = (
+        "fx: Export OPENROUTER_PROVISIONING_KEY for direct openrouter/* routes"
+        if openrouter_direct and runner == "fx"
+        else f"{runner}: {credential_missing_message(runner, declared)}"
+    )
+    return hint, _credential_host_name(declared, openrouter_direct=openrouter_direct)
+
+
 def _check_runner_credentials(config: DispatchConfig) -> str | None:
     """Each configured runner's container credential is in the environment."""
     direct = config.inference_transport.mode == "direct"
@@ -1982,8 +2016,11 @@ def _check_runner_credentials(config: DispatchConfig) -> str | None:
             present.append(f"{runner} ({', '.join(injected)})")
             continue
         missing.append(runner)
-        hints.append(f"{runner}: {credential_missing_message(runner, declared)}")
-        exports.append(_credential_host_name(declared))
+        hint, export_name = _missing_credential_guidance(
+            config, runner, declared, direct=direct
+        )
+        hints.append(hint)
+        exports.append(export_name)
     details = tuple(exempt)
     if missing and config.sandbox.dangerously_skip_containment:
         return _report_host_fallback(missing, hints, details)

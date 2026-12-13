@@ -3323,10 +3323,12 @@ def _canary_model(name: str, config: DispatchConfig) -> str:
 def _canary_runner(name: str) -> AgentRunner:
     from kew.runners.claude_code import ClaudeCodeRunner
     from kew.runners.codex import CodexRunner
+    from kew.runners.fx import FxRunner
 
     factories: dict[str, type[AgentRunner]] = {
         "claude-code": ClaudeCodeRunner,
         "codex": CodexRunner,
+        "fx": FxRunner,
     }
     return factories[name]()
 
@@ -3455,10 +3457,10 @@ def _canary_record(
     """Persist a canary run's raw output lines to ``record_dir`` when requested."""
     if record_dir is None:
         return
-    from pathlib import Path as _Path
+    from kew.canary_live import validate_canary_record_directory, write_canary_record
 
-    _Path(record_dir).mkdir(parents=True, exist_ok=True)
-    (_Path(record_dir) / f"{runner_name}.jsonl").write_text("\n".join(raw_lines) + "\n")
+    directory = validate_canary_record_directory(record_dir)
+    write_canary_record(directory, f"{runner_name}.jsonl", raw_lines)
 
 
 def _canary_couldnt_run(

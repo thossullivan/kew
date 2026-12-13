@@ -148,12 +148,8 @@ def delete_codex_session(session_id: str | None) -> CheckResult:
 def _write_resume_record(record_dir: str | None, lines: list[str]) -> None:
     if record_dir is None:
         return
-    directory = Path(record_dir)
-    directory.mkdir(parents=True, exist_ok=True)
-    target = directory / "codex-resume.jsonl"
-    temporary = directory / ".codex-resume.jsonl.tmp"
-    temporary.write_text("\n".join(lines) + "\n")
-    os.replace(temporary, target)
+    directory = validate_canary_record_directory(record_dir)
+    write_canary_record(directory, "codex-resume.jsonl", lines)
 
 
 def _reader(stream: Iterable[str], output: queue.Queue[str | None]) -> None:

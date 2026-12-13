@@ -3152,6 +3152,14 @@ def _require_local_contained_placement(
     require_local_placement(config, run_kind=run_kind)
 
 
+def _optional_positive_issue(issue_num: int) -> int | None:
+    return issue_num if issue_num > 0 else None
+
+
+def _optional_item_id(item_id: str | None) -> str | None:
+    return item_id or None
+
+
 def run_tracked_agent(
     *,
     prompt: str,
@@ -3325,6 +3333,8 @@ def run_tracked_agent(
             limit_usd=budget_override_usd,
             direct=transport.resolved.mode == "direct",
             contained=contained_image is not None,
+            issue_num=_optional_positive_issue(issue_num),
+            item_id=_optional_item_id(item_id),
         ) as credential,
     ):
         run.admission = admission

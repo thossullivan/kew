@@ -43,7 +43,23 @@ def orchestrator_provenance() -> dict[str, str | bool | None]:
     has no source repository, so its commit and dirty state are explicitly
     unknown rather than inferred from the target project's worktree.
     """
-    root = Path(__file__).resolve().parents[2]
+    source = Path(__file__).resolve()
+    if "site-packages" in source.parts:
+        return {
+            "orchestrator_version": __version__,
+            "orchestrator_commit": None,
+            "orchestrator_dirty": None,
+        }
+    root = source.parents[2]
+    if not (
+        (root / "kew" / "pyproject.toml").is_file()
+        or (root / "pyproject.toml").is_file()
+    ):
+        return {
+            "orchestrator_version": __version__,
+            "orchestrator_commit": None,
+            "orchestrator_dirty": None,
+        }
     commit = _git_output(root, "rev-parse", "HEAD")
     dirty: bool | None = None
     if commit is not None:

@@ -1258,8 +1258,19 @@ class _ReviewDispatch:
                 except BudgetExceeded as exc:
                     return self._window_refused(exc)
         elif self.store is not None and not self.force_budget:
+            budget_item = self.item_id or (
+                _branch_owner_item(self.store, self.branch_name)
+                if self.branch_name
+                else None
+            )
+            budget_issue = self.issue_number or self.pr_number
             try:
-                check_budget(self.store, self.config.budget, self.pr_number)
+                check_budget(
+                    self.store,
+                    self.config.budget,
+                    budget_issue,
+                    item_id=budget_item,
+                )
             except BudgetExceeded as exc:
                 _error(f"Review skipped: {exc}")
                 self._finish(

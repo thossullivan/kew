@@ -19,7 +19,7 @@ from kew.labels import _fetch_issue_labels, _update_labels, release_approval_hol
 
 if TYPE_CHECKING:
     from kew.config import BudgetConfig, DispatchConfig
-    from kew.run_store import RunStore
+    from kew.run_store import RunRecord, RunStore
 
 _HISTORY_WINDOW = 10
 _MIN_MATCHES = 3
@@ -31,6 +31,18 @@ class Estimate:
 
     usd: float
     basis: str
+
+
+def _is_reconciled_history_match(
+    record: RunRecord, model: str, complexity: str
+) -> bool:
+    return (
+        record.status in ("success", "failure")
+        and (record.accounting_status or "") not in ("unreconciled", "not-run")
+        and record.estimated_cost_usd >= 0.01
+        and record.model == model
+        and (not complexity or record.complexity == complexity)
+    )
 
 
 def estimate_dispatch_cost(
@@ -54,9 +66,7 @@ def estimate_dispatch_cost(
     matching = [
         r
         for r in store.list_all()
-        if r.status != "pending"
-        and r.model == model
-        and (not complexity or r.complexity == complexity)
+        if _is_reconciled_history_match(r, model, complexity)
     ]
     recent = matching[-_HISTORY_WINDOW:]
 

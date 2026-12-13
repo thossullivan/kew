@@ -113,9 +113,31 @@ _MODEL_PROVIDER_PREFIXES: list[tuple[str, str]] = [
 ]
 
 
+_KNOWN_VENDOR_PREFIXES = frozenset({"anthropic", "openai", "google"})
+
+
+def strip_vendor_model_prefix(model: str) -> tuple[str, str]:
+    """Return ``(vendor, bare_model)`` for ``openrouter/<v>/<id>`` or ``<v>/<id>``."""
+    trimmed = model.strip()
+    lower = trimmed.lower()
+    if lower.startswith("openrouter/"):
+        rest = trimmed[len("openrouter/") :]
+        vendor, sep, bare = rest.partition("/")
+        if sep and vendor.lower() in _KNOWN_VENDOR_PREFIXES and bare:
+            return vendor.lower(), bare
+        return "", trimmed
+    vendor, sep, bare = trimmed.partition("/")
+    if sep and vendor.lower() in _KNOWN_VENDOR_PREFIXES and bare:
+        return vendor.lower(), bare
+    return "", trimmed
+
+
 def infer_provider(model: str, runner_name: str = "") -> str:
     """Best-effort provider from model ID or runner name. '' if unknown."""
-    lower = model.lower()
+    vendor, bare = strip_vendor_model_prefix(model)
+    if vendor:
+        return vendor
+    lower = bare.lower()
     for prefix, provider in _MODEL_PROVIDER_PREFIXES:
         if lower.startswith(prefix):
             return provider
@@ -292,8 +314,13 @@ def is_free_model(model: str) -> bool:
 
 
 def resolve_pricing_key(model: str, pricing: Pricing) -> str | None:
-    """Return *model* when the table prices it exactly, else None."""
-    return model if model in pricing else None
+    """Return the pricing table key for *model*, stripping known vendor prefixes."""
+    if model in pricing:
+        return model
+    vendor, bare = strip_vendor_model_prefix(model)
+    if vendor and bare in pricing:
+        return bare
+    return None
 
 
 def estimate_cost(

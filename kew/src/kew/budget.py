@@ -83,6 +83,8 @@ class BudgetView:
     daily_spent_usd: float | None
     issue_num: int | None = None
     item_id: str | None = None
+    weekly_cap_usd: float = 0.0
+    weekly_spent_usd: float | None = None
 
     @property
     def per_issue_remaining_usd(self) -> float | None:
@@ -97,6 +99,13 @@ class BudgetView:
         if self.daily_spent_usd is None:
             return None
         return self.daily_cap_usd - self.daily_spent_usd
+
+    @property
+    def weekly_remaining_usd(self) -> float | None:
+        """Weekly headroom left, or ``None`` when spend is unknown."""
+        if self.weekly_spent_usd is None:
+            return None
+        return self.weekly_cap_usd - self.weekly_spent_usd
 
     @property
     def runtime_cap_exceeds_issue_headroom(self) -> bool:
@@ -136,13 +145,15 @@ def effective_budget_view(
 
     issue_spent: float | None = None
     daily_spent: float | None = None
+    weekly_spent: float | None = None
     if store is not None:
         if item_id is not None:
             issue_spent = sum(r.estimated_cost_usd for r in store.list_by_item(item_id))
         elif issue is not None:
             issue_spent = sum(r.estimated_cost_usd for r in store.list_by_issue(issue))
-        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        daily_spent = sum(r.estimated_cost_usd for r in store.list_since(day_start))
+        daily_records, weekly_records = _spend_windows(store, now)
+        daily_spent = sum(r.estimated_cost_usd for r in daily_records)
+        weekly_spent = sum(r.estimated_cost_usd for r in weekly_records)
 
     return BudgetView(
         runtime_cap_usd=config.agent.max_budget_usd,
@@ -153,6 +164,8 @@ def effective_budget_view(
         daily_spent_usd=daily_spent,
         issue_num=issue,
         item_id=item_id,
+        weekly_cap_usd=config.budget.weekly_usd,
+        weekly_spent_usd=weekly_spent,
     )
 
 
