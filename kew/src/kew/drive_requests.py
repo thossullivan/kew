@@ -6,6 +6,7 @@ Requests run one at a time, in queue order.
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 from collections.abc import Callable
@@ -27,6 +28,15 @@ UNSEEN_CHILD_GRACE = timedelta(hours=1)
 Spawn = Callable[[list[str], Path, str, dict[str, str]], "subprocess.Popen[bytes]"]
 
 
+_URL_USERINFO_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@]+@")
+
+
+def _redact_detail(text: str) -> str:
+    from kew.credential_surface import redact_credentials
+
+    return redact_credentials(_URL_USERINFO_RE.sub(r"\1<redacted>@", text))
+
+
 def _tail(log: str | None, base: Path, limit: int = rr.DETAIL_LIMIT) -> str:
     """The last lines of a request's output, for the block that issued it.
 
@@ -46,7 +56,7 @@ def _tail(log: str | None, base: Path, limit: int = rr.DETAIL_LIMIT) -> str:
     except OSError as exc:
         return f"(its output could not be read: {exc})"
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return "\n".join(lines[-6:])[-limit:]
+    return _redact_detail("\n".join(lines[-6:]))[-limit:]
 
 
 def refusal(
@@ -425,16 +435,17 @@ class RequestRunner:
             log.parent.mkdir(parents=True, exist_ok=True)
             child = self.spawn(argv, log, claimed.operator, child_env(claimed))
         except (OSError, ValueError) as exc:
+            safe_exc = _redact_detail(str(exc))
             ended = rr.finish(
                 self.store,
                 claimed,
                 exit_code=None,
                 state=rr.FAILED,
-                detail=f"the drive could not start it: {exc}",
+                detail=f"the drive could not start it: {safe_exc}",
             )
             if ended is not None:
                 rr.record(self.store, "run_request_finished", ended)
-            self.say(f"run request {claimed.id}: could not start ({exc}).")
+            self.say(f"run request {claimed.id}: could not start ({safe_exc}).")
             return
         self.child, self.running = child, claimed
         try:

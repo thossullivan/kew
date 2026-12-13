@@ -432,6 +432,19 @@ def _runnable_halves(
     return halves
 
 
+def _check_image_runner(config: DispatchConfig) -> str:
+    """Resolve the effective runner for pre-review check-image admission."""
+    from kew.config import ConfigError
+    from kew.runners.registry import resolve_runner
+
+    try:
+        name = resolve_runner(config).runner.name
+    except (ConfigError, KeyError, ValueError) as exc:
+        _logger.warning("Cannot resolve routed pre-review check runner: %s", exc)
+        name = config.agent.runner
+    return name or DEFAULT_IMAGE_RUNNER
+
+
 def _admission(
     config: DispatchConfig, contained: Collection[str], results: list[_Half]
 ) -> HostVerificationAdmission | None:
@@ -440,7 +453,7 @@ def _admission(
     if not contained:
         return None
     admission = resolve_check_image_admission(
-        config.sandbox, runner=config.agent.runner or DEFAULT_IMAGE_RUNNER
+        config.sandbox, runner=_check_image_runner(config)
     )
     if admission.posture == CONTAINED_VERIFICATION_POSTURE:
         return admission

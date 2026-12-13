@@ -395,6 +395,20 @@ def _warn_unchecked(worktree: Path, config: DispatchConfig, *, since: str) -> No
         )
 
 
+def _check_image_runner(config: DispatchConfig) -> str:
+    """Resolve the effective runner for check-image admission."""
+    from kew.config import ConfigError
+    from kew.runners.registry import resolve_runner
+    from kew.sandbox import DEFAULT_IMAGE_RUNNER
+
+    try:
+        name = resolve_runner(config).runner.name
+    except (ConfigError, KeyError, ValueError) as exc:
+        _logger.warning("Cannot resolve routed check runner: %s", exc)
+        name = config.agent.runner
+    return name or DEFAULT_IMAGE_RUNNER
+
+
 def run_resolution_checks(
     worktree: Path, config: DispatchConfig, *, since: str
 ) -> None:
@@ -415,14 +429,14 @@ def run_resolution_checks(
     )
     if not checks:
         return
-    from kew.sandbox import DEFAULT_IMAGE_RUNNER, WORK_MOUNT_PATH
+    from kew.sandbox import WORK_MOUNT_PATH
     from kew.verification import (
         CommandCondition,
         resolve_check_image_admission,
     )
 
     admission = resolve_check_image_admission(
-        config.sandbox, runner=config.agent.runner or DEFAULT_IMAGE_RUNNER
+        config.sandbox, runner=_check_image_runner(config)
     )
     for kind, command in checks:
         result = CommandCondition(

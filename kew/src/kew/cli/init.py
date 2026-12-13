@@ -281,8 +281,9 @@ def _log_credential_hint(runner: str) -> None:
     elif runner == "fx":
         _log(
             "To configure an fx credential: `export OPENROUTER_PROVISIONING_KEY=<key>` "
-            "(for per-run minted OpenRouter keys) or `export KEW_FX_API_KEY=<key>` "
-            "(at least 16 characters) in the shell you dispatch from"
+            "for `openrouter/*` models (per-run minted keys), or "
+            "`export KEW_FX_API_KEY=<key>` (at least 16 characters) for a custom "
+            "`[agent.fx] base_url` endpoint in the shell you dispatch from"
         )
 
 

@@ -403,7 +403,78 @@ _NETWORK_INSPECT_TIMEOUT_SECONDS = 5
 EXTRACT_MOUNT_PATH = "/artifact"
 
 AGENT_MARKER_ENV = "AGENT_ASSIGNED_WORKTREE"
+AGENT_BRANCH_ENV = "AGENT_ASSIGNED_BRANCH"
 WORK_MOUNT_PATH = "/work"
+
+
+_GIT_HEAD_MAX_BYTES = 4096
+
+
+def _read_regular_git_text(path: Path) -> str | None:
+    """Read a regular non-symlink git metadata file without blocking on FIFOs."""
+    flags = (
+        os.O_RDONLY
+        | os.O_NONBLOCK
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NOCTTY", 0)
+    )
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        logging.getLogger(__name__).warning(
+            "Cannot open git metadata %s: %s", path, exc
+        )
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        raw = os.read(fd, _GIT_HEAD_MAX_BYTES)
+    except OSError as exc:
+        logging.getLogger(__name__).warning(
+            "Cannot read git metadata %s: %s", path, exc
+        )
+        return None
+    finally:
+        os.close(fd)
+    return raw.decode("utf-8", errors="replace").strip()
+
+
+def _resolve_verified_git_dir(checkout_dir: Path) -> Path | None:
+    """Return a validated git directory without following symlinks."""
+    from kew.policy import _git_dir_refusal
+
+    dot_git = Path(checkout_dir) / ".git"
+    if dot_git.is_symlink() or not dot_git.exists():
+        return None
+    if dot_git.is_dir():
+        git_dir = dot_git
+    else:
+        pointer = _read_regular_git_text(dot_git)
+        if not pointer or not pointer.startswith("gitdir:"):
+            return None
+        target = Path(pointer.removeprefix("gitdir:").strip())
+        git_dir = target if target.is_absolute() else (dot_git.parent / target)
+        if git_dir.is_symlink():
+            return None
+    if _git_dir_refusal(git_dir) is not None:
+        return None
+    return git_dir
+
+
+def checked_out_branch(checkout_dir: Path) -> str | None:
+    """Read the checked-out short branch name without running git."""
+    git_dir = _resolve_verified_git_dir(checkout_dir)
+    if git_dir is None:
+        return None
+    head = _read_regular_git_text(git_dir / "HEAD")
+    if not head or not head.startswith("ref: refs/heads/"):
+        return None
+    branch = head.removeprefix("ref: refs/heads/").strip()
+    if not branch or "\n" in branch or "\r" in branch:
+        return None
+    return branch
+
+
 EXTRACT_ENTRYPOINT = "/usr/local/bin/kew-extract-artifact"
 
 _FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -2466,6 +2537,11 @@ def _read_only_mount_args(mounts: Sequence[tuple[Path, str]]) -> list[str]:
     return args
 
 
+def _assigned_branch_env_args(checkout_dir: Path) -> list[str]:
+    assigned_branch = checked_out_branch(Path(checkout_dir))
+    return ["-e", f"{AGENT_BRANCH_ENV}={assigned_branch}"] if assigned_branch else []
+
+
 def build_run_argv(
     *,
     runtime: str,
@@ -2569,6 +2645,7 @@ def build_run_argv(
         WORK_MOUNT_PATH,
         "-e",
         f"{AGENT_MARKER_ENV}={WORK_MOUNT_PATH}",
+        *_assigned_branch_env_args(checkout_dir),
         "-e",
         f"{STARTUP_NONCE_ENV}={uuid.uuid4().hex}",
         *worker_pool_environment_args(limit_args),

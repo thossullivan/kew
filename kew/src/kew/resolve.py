@@ -37,6 +37,7 @@ from kew.dispatch_core import (
 from kew.dispatch_core import (
     resolve_issue_number as _resolve_issue_number,
 )
+from kew.ids import InvalidItemIdError, branch_slug, validate_item_id
 from kew.inference_transport import TransportAdmissionError, resolve_inference_transport
 from kew.merge_claim import wait_out_merge_claim
 from kew.progress import _error, _log, _success, _warn
@@ -580,6 +581,7 @@ def _preflight_resolve(
     store: RunStore | None,
     force_budget: bool,
     issue_number: int,
+    item_id: str | None = None,
 ) -> int | None:
     """Run pre-flight checks. Returns exit code on failure, None on success."""
     try:
@@ -595,7 +597,7 @@ def _preflight_resolve(
         from kew.budget import BudgetExceeded, check_budget
 
         try:
-            check_budget(store, config.budget, issue_number)
+            check_budget(store, config.budget, issue_number, item_id=item_id or None)
         except BudgetExceeded as exc:
             _error(f"Resolve skipped: {exc}")
             return 1
@@ -633,6 +635,7 @@ def _record_credential_publication_refusal(
     issue_number: int,
     config: DispatchConfig,
     refusal: CredentialPublicationRefused,
+    item_id: str | None = None,
 ) -> None:
     """Retain a sanitized refusal when no remediation run can own it."""
     if store is None:
@@ -643,7 +646,7 @@ def _record_credential_publication_refusal(
         actor=Actor("policy", "resolve"),
         run_id=run_id,
         issue_num=issue_number,
-        item_id=str(issue_number),
+        item_id=item_id or str(issue_number),
         repo=config.project.repo or None,
         payload={"reason": refusal.reason, "publication_allowed": False},
     )
@@ -805,6 +808,7 @@ def _finish_clean_resolution(
     config: DispatchConfig,
     store: RunStore | None,
     producer_run_id: str | None,
+    item_id: str | None = None,
 ) -> CommandOutcome:
     """Guard and publish an integration that produced no conflicts."""
     try:
@@ -816,6 +820,7 @@ def _finish_clean_resolution(
             issue_number=issue_number,
             config=config,
             refusal=exc,
+            item_id=item_id,
         )
         _error(f"PR #{pr_number} integration was not published: {exc}")
         _warn(f"Worktree preserved for debugging: {worktree_dir}")
@@ -825,7 +830,7 @@ def _finish_clean_resolution(
         dangerously_skip_containment=config.sandbox.dangerously_skip_containment,
         store=store,
         issue_num=issue_number,
-        item_id=str(issue_number),
+        item_id=item_id or str(issue_number),
         branch=branch_name,
         repo=config.project.repo or None,
     )
@@ -896,6 +901,7 @@ def _resolve_containment_for_run(
     issue_number: int,
     branch_name: str,
     inference_transport: ResolvedInferenceTransport,
+    item_id: str | None = None,
 ) -> RemediationContainment:
     """Record containment refusals before the command handles their exit."""
     try:
@@ -915,6 +921,7 @@ def _resolve_containment_for_run(
                 run_id=run_id,
                 run_kind="resolve",
                 issue_num=issue_number,
+                item_id=item_id or None,
                 branch=branch_name,
             )
         except Exception as audit_exc:
@@ -965,6 +972,7 @@ def _run_resolve(
         issue_number=issue_number,
         branch_name=branch_name,
         inference_transport=inference_transport,
+        item_id=item_id,
     )
     _log(f"Checking out worktree for PR #{pr_number} (branch: {branch_name})...")
     worktree_dir, conflict_info = checkout_existing_worktree(
@@ -974,6 +982,8 @@ def _run_resolve(
         base_branch=base_branch,
         expected_head_sha=expected_head_sha,
         pinned_head_sha=expected_head_sha,
+        item_id=item_id or None,
+        provider=config.tracker.type,
     )
     integrated_base_sha = (
         conflict_info.base_sha
@@ -996,6 +1006,7 @@ def _run_resolve(
             config=config,
             store=store,
             producer_run_id=producer_run_id,
+            item_id=item_id,
         )
 
     return _run_conflicted_resolve(
@@ -1017,6 +1028,10 @@ def _run_resolve(
         flow_run_id=flow_run_id,
         force_budget=force_budget,
     )
+
+
+def _item_label(item_id: str | None, issue_number: int) -> str:
+    return item_id or str(issue_number)
 
 
 def _run_conflicted_resolve(
@@ -1071,7 +1086,7 @@ def _run_conflicted_resolve(
         dangerously_skip_containment=config.sandbox.dangerously_skip_containment,
         store=store,
         issue_num=issue_number,
-        item_id=str(issue_number),
+        item_id=_item_label(item_id, issue_number),
         branch=branch_name,
         repo=config.project.repo or None,
     )
@@ -1095,6 +1110,7 @@ def _run_conflicted_resolve(
             issue_number=issue_number,
             config=config,
             refusal=exc,
+            item_id=item_id,
         )
         _error(f"Conflict resolution for PR #{pr_number} was refused: {exc}")
         _warn(f"Worktree preserved for debugging: {worktree_dir}")
@@ -1426,10 +1442,42 @@ def _resolve_skip_result(
     return None
 
 
+def _branch_registered_item_id(
+    branch_name: str, config: DispatchConfig | None
+) -> str | None:
+    """Parse ``{branches.prefix}{slug}`` into a validated tracker item ID."""
+    if config is None:
+        return None
+    prefix = config.branches.prefix
+    if not prefix or not branch_name.startswith(prefix):
+        return None
+    raw = branch_name.removeprefix(prefix)
+    candidate = raw.upper() if config.tracker.type == "linear" else raw
+    try:
+        validated = validate_item_id(candidate, config.tracker.type)
+    except InvalidItemIdError as exc:
+        _warn(f"Resolve branch does not register a valid item: {exc}")
+        return None
+    if f"{prefix}{branch_slug(validated)}" != branch_name:
+        return None
+    return validated
+
+
+def _branch_github_issue(branch_name: str, config: DispatchConfig | None) -> int | None:
+    if config is None or config.tracker.type != "github":
+        return None
+    branch_item = _branch_registered_item_id(branch_name, config)
+    return (
+        int(branch_item) if branch_item is not None and branch_item.isdigit() else None
+    )
+
+
 def _resolve_source_identity(
     store: RunStore | None,
     ctx: _ResolveContext,
     pr_number: int,
+    *,
+    config: DispatchConfig | None = None,
 ) -> tuple[int, str | None]:
     """Resolve the tracker issue and immutable producer for this PR."""
     producer_run_id = (
@@ -1448,7 +1496,9 @@ def _resolve_source_identity(
         if isinstance(stored_issue, int) and stored_issue > 0
         else _resolve_issue_number(ctx.pr_body, ctx.branch_name)
     )
-    return issue_number or pr_number, producer_run_id
+    return issue_number or _branch_github_issue(ctx.branch_name, config) or pr_number, (
+        producer_run_id
+    )
 
 
 def _admitted_source_identity(
@@ -1459,22 +1509,32 @@ def _admitted_source_identity(
     A credential-lineage refusal is recorded before launch and yields ``None``.
     """
     try:
-        return _resolve_source_identity(store, ctx, pr_number)
+        return _resolve_source_identity(store, ctx, pr_number, config=config)
     except CredentialPublicationRefused as exc:
-        issue_number = _resolve_issue_number(ctx.pr_body, ctx.branch_name) or pr_number
+        branch_item = _branch_registered_item_id(ctx.branch_name, config)
+        parsed = _resolve_issue_number(ctx.pr_body, ctx.branch_name)
+        if parsed is None and branch_item is not None and branch_item.isdigit():
+            parsed = int(branch_item)
+        issue_number = parsed or pr_number
+        item_id = _resolve_item_id(store, ctx, None, config=config) or None
         _record_credential_publication_refusal(
             store,
             run_id=None,
             issue_number=issue_number,
             config=config,
             refusal=exc,
+            item_id=item_id,
         )
         _error(f"Resolve of PR #{pr_number} was refused before launch: {exc}")
         return None
 
 
 def _resolve_item_id(
-    store: RunStore | None, ctx: _ResolveContext, producer_run_id: str | None
+    store: RunStore | None,
+    ctx: _ResolveContext,
+    producer_run_id: str | None,
+    *,
+    config: DispatchConfig | None = None,
 ) -> str:
     """The tracker item the resolve run row may name (empty for trackerless PRs).
 
@@ -1482,12 +1542,15 @@ def _resolve_item_id(
     keyed by the PR number) resolves to the branch's owning item, so the resolve
     row does not leave the branch naming two items.
     """
-    parsed_item = _resolve_issue_number(ctx.pr_body, ctx.branch_name)
+    fallback_item = _branch_registered_item_id(ctx.branch_name, config)
+    if fallback_item is None and (config is None or config.tracker.type == "github"):
+        parsed_item = _resolve_issue_number(ctx.pr_body, ctx.branch_name)
+        fallback_item = str(parsed_item) if parsed_item is not None else None
     return (
         _intent_item_id(
             store,
             run_id=producer_run_id,
-            item_id=str(parsed_item) if parsed_item is not None else None,
+            item_id=fallback_item,
             branch=ctx.branch_name,
         )
         or ""
@@ -1548,6 +1611,7 @@ def dispatch_resolve(
     if identity is None:
         return CommandOutcome("not_run", 1)
     issue_number, producer_run_id = identity
+    item_id = _resolve_item_id(store, ctx, producer_run_id, config=config)
 
     preflight_rc = _preflight_resolve(
         pr_number,
@@ -1555,6 +1619,7 @@ def dispatch_resolve(
         store=store,
         force_budget=force_budget,
         issue_number=issue_number,
+        item_id=item_id or None,
     )
     if preflight_rc is not None:
         return CommandOutcome("not_run", preflight_rc)
@@ -1570,7 +1635,7 @@ def dispatch_resolve(
             config=config,
             store=store,
             producer_run_id=producer_run_id,
-            item_id=_resolve_item_id(store, ctx, producer_run_id),
+            item_id=item_id,
             force_budget=force_budget,
             on_conflict=on_conflict,
         )

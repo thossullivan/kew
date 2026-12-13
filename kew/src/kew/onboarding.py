@@ -53,7 +53,9 @@ INIT_FIELDS: tuple[tuple[str, str], ...] = (
 )
 
 RUNNER_FIELD = ("agent", "runner")
+MODEL_FIELD = ("agent", "model")
 OPEN_EGRESS_FIELD = ("sandbox", "acknowledge_open_egress")
+DEFAULT_FX_MODEL = "openrouter/anthropic/claude-sonnet-4-6"
 
 INIT_FLAGS: dict[tuple[str, str], str] = {
     ("project", "repo"): "--repo",
@@ -235,7 +237,10 @@ def choose(
         key: detected.get(key) if flags.get(key) is None else flags.get(key)
         for key in INIT_FIELDS
     }
-    return {key: value for key, value in candidates.items() if value is not None}
+    chosen = {key: value for key, value in candidates.items() if value is not None}
+    if chosen.get(RUNNER_FIELD) == "fx" and MODEL_FIELD not in chosen:
+        chosen[MODEL_FIELD] = DEFAULT_FX_MODEL
+    return chosen
 
 
 def fields_to_ask(
