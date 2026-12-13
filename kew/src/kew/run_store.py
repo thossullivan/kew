@@ -6036,6 +6036,8 @@ class SqliteRunStore(
         reconciled = 0
         for raw in records:
             record = _row_to_record(raw)
+            if stop_recovery.record_placed_remotely(record):
+                continue
             if not host_stop_is_dead(
                 record.pgid,
                 record.owner_pid,
@@ -6045,6 +6047,7 @@ class SqliteRunStore(
                 record.owner_ppid,
                 record.owner_command,
                 record.owner_start_token,
+                record.owner_boot_id,
             ):
                 continue
             now = datetime.now(UTC)
@@ -6713,19 +6716,29 @@ class SqliteRunStore(
 
     def compare_set_meta(self, key: str, expected: str | None, value: str) -> bool:
         """Claim a retry across processes without overwriting another claim."""
-        with self._txn_lock:
-            cursor = self._execute(
-                "INSERT INTO meta (key, value) SELECT ?, ? WHERE ? IS NULL"
-                " ON CONFLICT(key) DO NOTHING",
-                (key, value, expected),
-            )
-            if expected is not None:
-                cursor = self._execute(
-                    "UPDATE meta SET value = ? WHERE key = ? AND value = ?",
-                    (value, key, expected),
-                )
-            self._conn.commit()
-            return cursor.rowcount == 1
+
+        def _do_compare_set() -> bool:
+            with self._txn_lock:
+                try:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                    if expected is None:
+                        cursor = self._execute(
+                            "INSERT INTO meta (key, value) VALUES (?, ?)"
+                            " ON CONFLICT(key) DO NOTHING",
+                            (key, value),
+                        )
+                    else:
+                        cursor = self._execute(
+                            "UPDATE meta SET value = ? WHERE key = ? AND value = ?",
+                            (value, key, expected),
+                        )
+                    self._conn.commit()
+                    return cursor.rowcount == 1
+                except BaseException as exc:
+                    _rollback_after_failure(self._conn, exc)
+                    raise
+
+        return self._with_busy_retry("compare_set_meta", _do_compare_set)
 
     def append_audit_event_with_metas(
         self,
@@ -6747,6 +6760,34 @@ class SqliteRunStore(
         False, with nothing written, when a key moved; a fact the chain cannot
         confirm raises, with nothing written.
         """
+        return self._with_busy_retry(
+            "append_audit_event_with_metas",
+            lambda: self._write_metas_and_audit(
+                writes,
+                timestamp=timestamp,
+                event=event,
+                item_id=item_id,
+                repo=repo,
+                actor_type=actor_type,
+                actor_id=actor_id,
+                policy_hash=policy_hash,
+                payload=payload,
+            ),
+        )
+
+    def _write_metas_and_audit(
+        self,
+        writes: Sequence[tuple[str, str | None, str]],
+        *,
+        timestamp: str,
+        event: str,
+        item_id: str | None = None,
+        repo: str | None = None,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
+        policy_hash: str | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> bool:
         values = audit_values(
             timestamp=timestamp,
             event=event,
@@ -6776,8 +6817,8 @@ class SqliteRunStore(
                     )
                 self._conn.commit()
                 return True
-            except BaseException:
-                self._conn.rollback()
+            except BaseException as exc:
+                _rollback_after_failure(self._conn, exc)
                 raise
 
     def _metas_read(self, writes: Sequence[tuple[str, str | None, str]]) -> bool:

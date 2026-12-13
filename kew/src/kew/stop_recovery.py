@@ -25,6 +25,7 @@ from kew.process_groups import (
     OwnerSnapshot,
     attempt_groups,
     attempt_identities_from_events,
+    from_earlier_boot,
     group_alive,
     host_stop_is_dead,
     owner_alive,
@@ -244,8 +245,18 @@ def container_missing(stderr: str, identity: str, name: str) -> bool:
     return any(re.fullmatch(pattern, line.strip()) for line in stderr.splitlines())
 
 
+def _owner_from_earlier_boot(record: RunRecord) -> bool:
+    return (
+        not record_placed_remotely(record)
+        and OPENSHELL_RUNTIME not in (record.container_runtime, record.cleanup_runtime)
+        and from_earlier_boot(record.owner_boot_id)
+    )
+
+
 def contained_client_is_dead(record: RunRecord) -> bool:
     """An empty registered client group can no longer create a container."""
+    if _owner_from_earlier_boot(record):
+        return True
     groups = attempt_groups(record.attempt_pgid, record.log_file)
     return bool(groups) and all(group_alive(group) is False for group in groups)
 
@@ -265,6 +276,8 @@ def pending_owner_is_dead(
     removes anything. Without one, a stopped container keeps its run.
     Absence counts only from *daemon*, the one the run's launch recorded.
     """
+    if record_placed_remotely(record):
+        return False
     if not record.container_name:
         return host_stop_is_dead(
             record.pgid,
@@ -275,6 +288,7 @@ def pending_owner_is_dead(
             record.owner_ppid,
             record.owner_command,
             record.owner_start_token,
+            record.owner_boot_id,
             snapshot=snapshot,
         )
     if (
@@ -291,7 +305,9 @@ def pending_owner_is_dead(
         is not False
     ):
         return False
-    if now - record.started_at <= timedelta(seconds=STARTUP_GRACE_SECONDS):
+    if not _owner_from_earlier_boot(record) and now - record.started_at <= timedelta(
+        seconds=STARTUP_GRACE_SECONDS
+    ):
         return False
     if not contained_client_is_dead(record):
         return False
@@ -321,6 +337,10 @@ def contained_stop_reason(
     record: RunRecord, now: datetime, probe: Callable[[], str]
 ) -> str:
     """Return finalization evidence only after both independent owners are gone."""
+    if _owner_from_earlier_boot(record):
+        if probe() in {"absent", "stopped"}:
+            return "Owner from earlier boot; container absent or terminated"
+        return ""
     groups = attempt_groups(record.attempt_pgid, record.log_file)
     if groups:
         if all(group_alive(group) is False for group in groups) and probe() in {
@@ -583,7 +603,7 @@ def remove_stopped_container(runtime: str, identity: str) -> bool:
 
 def reset_labels(issue_num: int, task: dict[str, str]) -> None:
     """Apply the persisted label intent; raise before acknowledging any failure."""
-    if task["tracker"] != "github":
+    if task.get("tracker") != "github" or issue_num <= 0 or not task.get("repo"):
         return
     gh = _tool("gh")
     result = subprocess.run(  # nosec B603 — fixed GitHub issue label read

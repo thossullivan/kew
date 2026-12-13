@@ -72,13 +72,10 @@ class RunLaunchStoreMixin:
         self, run_id: str, pr_number: int, *, max_attempts: int | None = None
     ) -> None:
         """Register standalone history under a write lock; admission uses allocation."""
-        with self._txn_lock:
-            self._with_busy_retry(
-                "register_ci_fix_attempt",
-                partial(
-                    self._register_ci_fix_transaction, run_id, pr_number, max_attempts
-                ),
-            )
+        self._with_busy_retry(
+            "register_ci_fix_attempt",
+            partial(self._register_ci_fix_transaction, run_id, pr_number, max_attempts),
+        )
 
     def allocate_ci_fix_attempt(
         self, run_id: str, pr_number: int, *, max_attempts: int
@@ -91,13 +88,14 @@ class RunLaunchStoreMixin:
     def _register_ci_fix_transaction(
         self, run_id: str, pr_number: int, max_attempts: int | None
     ) -> None:
-        try:
-            self._conn.execute("BEGIN IMMEDIATE")
-            self._register_ci_fix_attempt(run_id, pr_number, max_attempts)
-            self._conn.commit()
-        except BaseException as exc:
-            kew.run_store._rollback_after_failure(self._conn, exc)
-            raise
+        with self._txn_lock:
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                self._register_ci_fix_attempt(run_id, pr_number, max_attempts)
+                self._conn.commit()
+            except BaseException as exc:
+                kew.run_store._rollback_after_failure(self._conn, exc)
+                raise
 
     def _register_ci_fix_attempt(
         self, run_id: str, pr_number: int, max_attempts: int | None

@@ -4751,10 +4751,11 @@ def runtime_stderr_detail(stderr: str | None) -> str:
 
 @dataclass(frozen=True)
 class NeverStartedContainer:
-    """A container the runtime reported ``created`` with no process."""
+    """A container the runtime reported stopped/created with no process."""
 
     container_id: str
     labels: Mapping[str, str]
+    state: str = "created"
 
 
 def _inspect_container(runtime: str, target: str, fmt: str) -> object | None:
@@ -4772,14 +4773,12 @@ def _inspect_container(runtime: str, target: str, fmt: str) -> object | None:
         return None
 
 
-def read_never_started_container(
-    runtime: str, target: str
-) -> NeverStartedContainer | None:
-    """Read *target* only when it was created and never started.
+_REMOVABLE_CONTAINER_STATES = frozenset({"created", "exited", "dead"})
 
-    Any unreadable answer is None, so a caller only ever removes a container
-    the runtime itself reported as ``created`` with no process.
-    """
+
+def _read_stopped_container_fields(
+    runtime: str, target: str, allowed_states: frozenset[str]
+) -> NeverStartedContainer | None:
     result = _inspect_container(
         runtime,
         target,
@@ -4789,11 +4788,27 @@ def read_never_started_container(
     if getattr(result, "returncode", 1) != 0 or not isinstance(stdout, str):
         return None
     fields = stdout.strip().split(" ", 3)
-    if len(fields) != 4 or fields[1:3] != ["created", "0"]:
+    if len(fields) != 4 or fields[1] not in allowed_states or fields[2] != "0":
         return None
     if not _FULL_CONTAINER_ID.fullmatch(fields[0]):
         return None
-    return NeverStartedContainer(fields[0], _container_labels(fields[3]))
+    return NeverStartedContainer(fields[0], _container_labels(fields[3]), fields[1])
+
+
+def read_never_started_container(
+    runtime: str, target: str
+) -> NeverStartedContainer | None:
+    """Read *target* only when it was created and never started.
+
+    Any unreadable answer is None, so a caller only ever removes a container
+    the runtime itself reported as ``created`` with no process.
+    """
+    return _read_stopped_container_fields(runtime, target, frozenset({"created"}))
+
+
+def read_removable_container(runtime: str, target: str) -> NeverStartedContainer | None:
+    """Read *target* when the runtime reports it stopped/created with Pid 0."""
+    return _read_stopped_container_fields(runtime, target, _REMOVABLE_CONTAINER_STATES)
 
 
 def _container_labels(text: str) -> Mapping[str, str]:

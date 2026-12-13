@@ -92,6 +92,8 @@ def _recorded_owner_is_dead(run: RunRecord, config: DispatchConfig) -> bool:
     its daemon outlives the boot it launched under, so the container is still
     probed.
     """
+    if stop_recovery.record_placed_remotely(run):
+        return False
     host_died = host_died_under(run)
     owner = (
         False
@@ -103,6 +105,7 @@ def _recorded_owner_is_dead(run: RunRecord, config: DispatchConfig) -> bool:
             run.owner_ppid,
             run.owner_command,
             run.owner_start_token,
+            run.owner_boot_id,
         )
     )
     if run.container_name:

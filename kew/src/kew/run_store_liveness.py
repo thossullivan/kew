@@ -168,6 +168,8 @@ def _locked_read[T](store: RunStore, read: Callable[[], T]) -> T:
 def _orphan_ready(
     store: SqliteRunStore, record: RunRecord, snapshot: process_groups.OwnerSnapshot
 ) -> bool:
+    if stop_recovery.record_placed_remotely(record):
+        return False
     alive = process_groups.owner_alive(
         record.pgid or 0,
         record.owner_pid,
@@ -175,6 +177,7 @@ def _orphan_ready(
         record.owner_ppid,
         record.owner_command,
         record.owner_start_token,
+        record.owner_boot_id,
         snapshot=snapshot,
     )
     if alive is not False:
@@ -210,9 +213,13 @@ def _contained_stop_ready(store: SqliteRunStore, record: RunRecord) -> bool:
         tasks = store.list_audit_events(
             event="stop_label_reset_requested", run_id=record.run_id
         )
-    if not tasks:
+    runtime = (
+        str((tasks[0].payload or {}).get("runtime", ""))
+        if tasks
+        else (record.cleanup_runtime or record.container_runtime or "")
+    )
+    if not runtime:
         return False
-    runtime = str((tasks[0].payload or {}).get("runtime", ""))
     return bool(
         stop_recovery.contained_stop_reason(
             record,

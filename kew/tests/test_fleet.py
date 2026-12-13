@@ -598,7 +598,10 @@ def test_kill_confirms_a_contained_stop_on_the_configured_runtime(
     """
     from kew import subprocess_utils
     from kew.service.fleet import stop_run
-    from kew.stop_recovery import CONTAINER_INSPECT_FORMAT
+    from kew.stop_recovery import (
+        CONTAINER_INSPECT_FORMAT,
+        NEVER_STARTED_INSPECT_FORMAT,
+    )
 
     identity = "a" * 64
     bin_dir = tmp_path / "bin"
@@ -630,11 +633,17 @@ def test_kill_confirms_a_contained_stop_on_the_configured_runtime(
     if binary == "present":
         assert calls.exists(), f"the runtime was never run: {result.message}"
         inspect = f"inspect --format {CONTAINER_INSPECT_FORMAT} {identity}"
+        stopped_inspect = (
+            f"inspect --type container --format {NEVER_STARTED_INSPECT_FORMAT}"
+            f" {identity}"
+        )
         assert calls.read_text().splitlines() == [
             inspect,
             f"kill {identity}",
             inspect,
             inspect,
+            inspect,
+            stopped_inspect,
         ]
         assert status == "killed", result.message
     else:

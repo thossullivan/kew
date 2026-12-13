@@ -195,13 +195,22 @@ class StopLabelStoreMixin:
                 raise
 
     def _release_label_lease(self, request_id: str, token: str) -> None:
-        with self._txn_lock:
-            self._conn.execute(
-                "UPDATE stop_label_outbox SET lease_until = 0, lease_token = NULL"
-                " WHERE request_id = ? AND lease_token = ? AND completed = 0",
-                (request_id, token),
-            )
-            self._conn.commit()
+        def _do_release() -> None:
+            with self._txn_lock:
+                try:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                    self._conn.execute(
+                        "UPDATE stop_label_outbox"
+                        " SET lease_until = 0, lease_token = NULL"
+                        " WHERE request_id = ? AND lease_token = ? AND completed = 0",
+                        (request_id, token),
+                    )
+                    self._conn.commit()
+                except BaseException:
+                    self._conn.rollback()
+                    raise
+
+        self._with_busy_retry("release_label_lease", _do_release)
 
     def retry_stop_label_resets(
         self, run_id: str | None = None, *, reset_labels: LabelReset | None = None

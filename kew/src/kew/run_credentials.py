@@ -267,7 +267,7 @@ def record_credential_attempt(
 def _finalize_run_key(store: RunStore | None, run_id: str, key: BoundedRunKey) -> None:
     _revoke(store, run_id, key)
     if store is not None:
-        reconcile_run_keys(store, seen={key.key_hash}, pending_only=True)
+        reconcile_run_keys(store, seen={key.key_hash}, pending_only=False)
 
 
 @contextmanager

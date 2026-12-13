@@ -12,7 +12,6 @@ from typing import Any, Literal
 from kew import fleet
 from kew.config import DispatchConfig
 from kew.fleet import stop_fleet
-from kew.run_liveness import launch_runtime
 from kew.run_store import RunRecord, RunStore
 from kew.service.models import FleetStatusDTO, FleetStopResultDTO
 
@@ -34,21 +33,16 @@ def stop_run(store: RunStore, run_id: str, config: DispatchConfig) -> RunStopRes
         return RunStopResult("not_pending", f"Run {run_id} is no longer pending")
     store.request_run_stop(
         run_id,
-        label_reset={
-            "repo": config.project.repo,
-            "tracker": config.tracker.type,
-            "ready": config.labels.ready,
-            "in_progress": config.labels.in_progress,
-            "agent_working": config.labels.agent_working,
-            "runtime": launch_runtime(record, config),
-        },
+        label_reset=fleet._stop_label_reset_payload(record, config),
         reset_labels=partial(fleet._reset_stop_labels, config=config),
     )
     record = store.get(run_id)
     if record is None or record.status != "pending":
+        fleet._reconcile_keys_best_effort(store)
         return RunStopResult("not_pending", f"Run {run_id} is no longer pending")
     targets, note = _stop_run_groups(store, record)
     _finish_run_stop(store, record, config)
+    fleet._reconcile_keys_best_effort(store)
     if targets:
         return RunStopResult(
             "signalled",
@@ -96,6 +90,7 @@ def settle_run(store: RunStore, run_id: str) -> RunSettleResult:
         return RunSettleResult("not_pending", f"Run {run_id} is no longer pending")
     reap = store.settle_never_started(record, actor=("human", "operator"))
     if reap.reaped:
+        fleet._reconcile_keys_best_effort(store)
         stopped = "; it had been stopped" if reap.category == "killed" else ""
         return RunSettleResult(
             "settled",
