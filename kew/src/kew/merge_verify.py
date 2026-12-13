@@ -906,19 +906,35 @@ def custom_verify_script(commands: Sequence[str], *, workdir: str = ".") -> str:
     return "\n".join(lines) + "\n"
 
 
+def is_kew_monorepo(repo_root: Path) -> bool:
+    """Whether *repo_root* carries kew's own monorepo verify and image-scan scripts."""
+    return (repo_root / HELD_OUT_PROJECT / "scripts" / "verify.sh").is_file() and (
+        repo_root / "scripts" / "scan-agent-image.sh"
+    ).is_file()
+
+
+def uses_custom_verify(config: DispatchConfig, repo_root: Path) -> bool:
+    """Whether *repo_root* resolves to non-empty custom verify commands."""
+    if config.verify.commands:
+        return True
+    if is_kew_monorepo(repo_root):
+        return False
+    return bool(config.commands.ci.strip())
+
+
 def effective_verify_commands(
     config: DispatchConfig, repo_root: Path
 ) -> tuple[str, ...]:
     """The custom verify commands for *repo_root*, or ``()`` for kew's built-in gate.
 
     Explicit ``[verify] commands`` always wins. When unset, a repository carrying
-    kew's ``kew/`` package directory runs the built-in staged monorepo gate; any
-    other repository falls back to ``[commands] ci``, or refuses before running
-    when neither is configured.
+    kew's monorepo verify and image-scan scripts runs the built-in staged gate;
+    any other repository falls back to ``[commands] ci``, or refuses before
+    running when neither is configured.
     """
     if config.verify.commands:
         return tuple(config.verify.commands)
-    if (repo_root / HELD_OUT_PROJECT).is_dir():
+    if is_kew_monorepo(repo_root):
         return ()
     ci = config.commands.ci.strip()
     if ci:
@@ -1635,7 +1651,15 @@ def _verify_on_hosts(
             bundle = write_bundle(root, candidate, Path(workspace))
             job = build_custom_job(candidate, config=config, commands=commands)
             result = _run_on_host(providers[0], bundle, job)
-        return replace(result, mutation=DEFERRED), False
+        return (
+            replace(
+                result,
+                mutation=MutationReport(
+                    outcome="skipped", reason="custom verify commands configured"
+                ),
+            ),
+            False,
+        )
     judge = partial(
         apply_held_out,
         runs=HELD_OUT_RUNS,
@@ -3676,6 +3700,10 @@ def run_mutation_report(
     :data:`MUTATION_EVENT`. ``None`` — nothing run, nothing recorded — while
     another job holds the host.
     """
+    if uses_custom_verify(config, repo_root):
+        return MutationReport(
+            outcome="skipped", reason="custom verify commands configured"
+        )
     candidate = VerifyCandidate(
         ref=merged_sha,
         ref_sha=merged_sha,

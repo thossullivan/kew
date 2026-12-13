@@ -465,7 +465,13 @@ def _do_merge(
 ) -> MergeVerdict:
     result = run(_squash_argv(pr_number, repo, head_oid, title), check=False)
     if result.returncode != 0:
-        if reader.pr_facts(pr_number).get("state") == "MERGED":
+        fresh_lookup = getattr(reader, "fresh_pr_facts", None)
+        live_pr = (
+            fresh_lookup(pr_number)
+            if callable(fresh_lookup)
+            else reader.pr_facts(pr_number)
+        )
+        if isinstance(live_pr, dict) and live_pr.get("state") == "MERGED":
             return _handle_merged(
                 node_id,
                 item_id=item_id,

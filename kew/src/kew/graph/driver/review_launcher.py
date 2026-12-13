@@ -100,10 +100,16 @@ def review_runner(config: DispatchConfig) -> str:
 def review_model(config: DispatchConfig) -> str:
     """The model the reviewer actually runs on.
 
-    The ``[review] model`` pin when set, else ``[agent] model``, else nothing
-    and the runner's own default.
+    The ``[review] model`` pin when set, else ``[agent] model`` only when the
+    agent runner matches the reviewer runner (or is unset), else nothing so the
+    review runner uses its own default.
     """
-    return config.review.model or config.agent.model or ""
+    if config.review.model:
+        return config.review.model
+    runner = review_runner(config)
+    if not config.agent.runner or config.agent.runner == runner:
+        return config.agent.model or ""
+    return ""
 
 
 REVIEW_POSTURE_FLOW = "adversarial review"
@@ -155,6 +161,8 @@ def _review_egress_refusal(
             runner=runner,
             runtime=config.sandbox.runtime,
             image=image,
+            direct=config.inference_transport.mode != "switchyard",
+            model=model,
         )
     except SandboxRuntimeUnavailable as exc:
         _logger.error("review: %s (for %s)", exc, ctx.item_id)

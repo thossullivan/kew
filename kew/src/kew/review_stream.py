@@ -49,11 +49,12 @@ VERDICT_BEGIN = "<<<KEW-REVIEW-VERDICT-BEGIN>>>"
 VERDICT_END = "<<<KEW-REVIEW-VERDICT-END>>>"
 """Closing delimiter of the verdict block in the reviewer's final message."""
 
-STREAM_VERDICT_RUNNERS: frozenset[str] = frozenset({"claude-code"})
+STREAM_VERDICT_RUNNERS: frozenset[str] = frozenset({"claude-code", "fx"})
 """Review runners whose typed terminal record kew can bind a verdict to.
 
-claude-code ends ``--print --output-format stream-json`` with exactly one
-top-level ``result`` event.
+claude-code ends ``--print --output-format stream-json`` with one top-level
+``result`` event; fx ends ``fx ask --stream-events`` with one typed terminal
+``result`` event carrying ``exit_code`` and ``final_output``.
 """
 
 VERDICT_BYTE_CAP = MAX_LINE_BYTES - 64 * 1024
@@ -171,16 +172,37 @@ class ReviewResultCapture:
         if isinstance(info, dict) and info.get("status") == _REJECTED_STATUS:
             self.rate_limit_rejections += 1
 
+    def _result_outcome(self, event: dict[str, Any]) -> tuple[bool, str | None]:
+        """Normalize claude-code and fx result fields to ``(is_error, subtype)``."""
+        if "is_error" in event or "subtype" in event:
+            subtype = event.get("subtype")
+            return event.get("is_error") is True, (
+                subtype if isinstance(subtype, str) else None
+            )
+        if "exit_code" in event:
+            exit_code = event.get("exit_code")
+            succeeded = (
+                type(exit_code) is int and exit_code == 0 and not event.get("error")
+            )
+            return not succeeded, "success" if succeeded else "error"
+        return False, None
+
+    def _result_text(self, event: dict[str, Any]) -> str | None:
+        """Extract final text from claude-code ``result`` or fx ``final_output``."""
+        for key in ("result", "final_output", "output"):
+            candidate = event.get(key)
+            if isinstance(candidate, str):
+                return candidate
+        return None
+
     def _record_result(self, event: dict[str, Any]) -> None:
         """Fold one result event; the count, not this record, decides ambiguity."""
         self.result_events += 1
-        self.is_error = event.get("is_error") is True
-        subtype = event.get("subtype")
-        self.subtype = subtype if isinstance(subtype, str) else None
-        text = event.get("result")
+        self.is_error, self.subtype = self._result_outcome(event)
+        text = self._result_text(event)
         self.text = None
         self.oversize = False
-        if not isinstance(text, str):
+        if text is None:
             return
         if len(text.encode("utf-8", "surrogatepass")) > VERDICT_BYTE_CAP:
             self.oversize = True

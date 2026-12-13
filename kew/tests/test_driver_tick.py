@@ -5599,10 +5599,11 @@ def test_provider_completed_linear_item_cleans_review_generation_before_overlay(
     assert result2.dispatched == ()
 
 
-def test_merged_linear_partial_rest_batch_fails_closed(
+def test_merged_linear_partial_rest_batch_settles_only_proven_nodes(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A partial persisted-PR batch cannot settle even its merged subset."""
+    """A partial persisted-PR batch settles proven-merged nodes and leaves
+    unproven nodes untouched."""
     from kew.config import DispatchConfig, EpicConfig, TrackerConfig
     from kew.graph.driver.tick import REVIEW_EPIC_REF, advance
 
@@ -5666,11 +5667,11 @@ def test_merged_linear_partial_rest_batch_fails_closed(
     )
 
     assert facts.rest_urls == [url1, url2]
-    assert tracker.closed == []
-    assert store.list_epic_holds(EPIC)[0].item_id == "SFD-1"
-    assert len(store.list_epic_reservations(REVIEW_EPIC_REF)) == 1
-    assert store.get("review-1").status == "pending"
-    assert result.done == ()
+    assert tracker.closed == ["SFD-1"]
+    assert store.list_epic_holds(EPIC) == []
+    assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
+    assert store.get("review-1").status == "killed"
+    assert result.done == ("SFD-1",)
 
 
 def test_tick_summary_reflects_own_close_not_stale_in_review(

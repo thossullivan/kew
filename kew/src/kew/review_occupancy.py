@@ -27,7 +27,7 @@ from kew.process_groups import (
     pid_exists,
     process_alive,
 )
-from kew.pseudo_epics import REVIEW_EPIC_REF
+from kew.pseudo_epics import REVIEW_EPIC_REF, external_pr_item_id
 from kew.run_liveness import host_died_under
 from kew.run_store import (
     REVIEW_STAGE_RUN_KIND,
@@ -67,7 +67,8 @@ def review_occupant(
     *items* are the tracker items the PR may belong to. The answer is one clause
     that names the holder and what to do about it.
     """
-    wanted = tuple(dict.fromkeys(item for item in items if item))
+    extra = (external_pr_item_id(pr_number),) if pr_number >= 1 else ()
+    wanted = tuple(dict.fromkeys([*(item for item in items if item), *extra]))
     moment = now or datetime.now(UTC)
     holder = _live_review_holder(store, wanted, config, moment)
     if holder is not None:

@@ -103,6 +103,9 @@ class _Forge:
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.origin)])
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.work)], check=True)
         _commit(self.work, "README.md", "hello\n")
+        if pr_path.startswith("kew/"):
+            _commit(self.work, "kew/scripts/verify.sh", "#!/bin/sh\nexit 0\n")
+            _commit(self.work, "scripts/scan-agent-image.sh", "#!/bin/sh\nexit 0\n")
         _git(self.work, "push", "-q", str(self.origin), "main")
         _git(self.work, "checkout", "-qb", "feature")
         self.head = _commit(self.work, pr_path, "change\n")

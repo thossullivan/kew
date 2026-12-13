@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from kew.ids import LINEAR_ID_RE
@@ -134,7 +135,13 @@ def _comment_nodes(issue: dict[str, Any]) -> list[dict[str, Any]]:
 class LinearTracker:
     """Mutating operations on a single Linear team's issues."""
 
-    def __init__(self, config: DispatchConfig, client: LinearClient) -> None:
+    def __init__(
+        self,
+        config: DispatchConfig,
+        client: LinearClient,
+        *,
+        on_write: Callable[[], None] | None = None,
+    ) -> None:
         if config.tracker.type != "linear":
             raise ValueError(
                 "LinearTracker requires tracker.type == 'linear'; this project "
@@ -143,6 +150,7 @@ class LinearTracker:
         self._team = config.tracker.linear.team
         self._in_review_state = config.tracker.linear.in_review_state
         self._client = client
+        self._on_write = on_write
         self._states: list[dict[str, Any]] | None = None
         self._viewer_id: str | None = None
         self.mutation_outcome_ambiguous = False
@@ -325,4 +333,6 @@ class LinearTracker:
                 f"Linear issueUpdate for {item_id} did not succeed.",
                 ambiguous=self._client.mutation_outcome_ambiguous is True,
             )
+        if self._on_write is not None:
+            self._on_write()
         return result

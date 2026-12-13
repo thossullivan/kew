@@ -1717,6 +1717,7 @@ class RunStore(Protocol):
     def put_epic_graph_cache(
         self, epic_ref: str, source: str, fetched_at: datetime, graph_json: str
     ) -> None: ...
+    def invalidate_epic_graph_cache(self, epic_ref: str | None = None) -> None: ...
     def warm_prefixes(self, provider: str, now: datetime) -> set[str]: ...
     def list_config_overrides(self) -> list[dict[str, Any]]: ...
     def get_config_override(self, field: str) -> dict[str, Any] | None: ...
@@ -6450,6 +6451,21 @@ class SqliteRunStore(
             self._conn.commit()
 
         self._with_busy_retry("put_epic_graph_cache", _do_put)
+
+    def invalidate_epic_graph_cache(self, epic_ref: str | None = None) -> None:
+        """Delete cached provider graph(s) so the next read fetches live state."""
+
+        def _do_invalidate() -> None:
+            if epic_ref is None:
+                self._execute("DELETE FROM epic_graph_cache")
+            else:
+                self._execute(
+                    "DELETE FROM epic_graph_cache WHERE epic_ref = ?",
+                    (epic_ref,),
+                )
+            self._conn.commit()
+
+        self._with_busy_retry("invalidate_epic_graph_cache", _do_invalidate)
 
     def warm_prefixes(self, provider: str, now: datetime) -> set[str]:
         """Distinct prefix_keys with cache hits within the provider's TTL."""

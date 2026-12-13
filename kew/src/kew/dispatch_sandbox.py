@@ -1757,6 +1757,8 @@ def _admit_local_egress(
         runner=runner,
         runtime=config.sandbox.runtime,
         sidecar=transport is not None and transport.sidecar,
+        direct=transport is None or transport.mode != "switchyard",
+        model=transport.model if transport is not None else "",
     )
     if warning:
         _warn(warning)

@@ -80,6 +80,7 @@ class LinearFactsReader:
         self._pr_by_branch: dict[str, list[dict[str, Any]]] = {}
         self._pr_by_number: dict[int, dict[str, Any]] = {}
         self._branch_fallback_attempted: set[str] = set()
+        self._fresh_pr_attempted: set[int] = set()
         self._logged_pr_disagreements: set[tuple[str, tuple[int, ...]]] = set()
 
     def prepare(self, item_ids: list[str]) -> None:
@@ -96,6 +97,7 @@ class LinearFactsReader:
         self._pr_by_branch.clear()
         self._pr_by_number.clear()
         self._branch_fallback_attempted.clear()
+        self._fresh_pr_attempted.clear()
         self._target_branches = self._active_pr_branches(item_ids)
         if not self._target_branches:
             self._batch_succeeded = True
@@ -307,7 +309,13 @@ class LinearFactsReader:
         if prepared is not None:
             return prepared
         if self._prepared:
-            return {}
+            if self._batch_succeeded is False or pr_number in self._fresh_pr_attempted:
+                return {}
+            self._fresh_pr_attempted.add(pr_number)
+            fresh = self._gh.fresh_pr_facts(pr_number)
+            if fresh:
+                self._pr_by_number[pr_number] = fresh
+            return fresh
         return self._gh.pr_facts(pr_number)
 
     def fresh_pr_facts(self, pr_number: int) -> dict[str, Any]:

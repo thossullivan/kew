@@ -375,7 +375,7 @@ def run_pre_review_gate(
     read, so a test red on main is never the head's.
     """
     results: list[_Half] = []
-    halves = _runnable_halves(config, settled, results)
+    halves = _runnable_halves(config, repo_root, settled, results)
     contained = halves - {HELD_OUT_HALF}
     admission = _admission(config, contained, results)
     if admission is None:
@@ -403,16 +403,25 @@ def run_pre_review_gate(
 
 
 def _runnable_halves(
-    config: DispatchConfig, settled: Collection[str], results: list[_Half]
+    config: DispatchConfig,
+    repo_root: Path,
+    settled: Collection[str],
+    results: list[_Half],
 ) -> frozenset[str]:
     """The configured halves still due on the head that may run at all.
 
-    The held-out half never runs on the ``local`` host, whatever else is
-    configured: it is skipped into *results* instead.
+    The held-out half never runs on the ``local`` host or when custom verify
+    commands govern the repository: it is skipped into *results* instead.
     """
+    from kew.merge_verify import uses_custom_verify
+
     halves = configured_halves(config) - set(settled)
     if HELD_OUT_HALF in halves and config.verify.host == "local":
         detail = f"{HELD_OUT_GATE}: {HELD_OUT_CHECK_LOCAL_REFUSAL}"
+        results.append(_Half(HELD_OUT_HALF, "skipped", detail=detail))
+        return halves - {HELD_OUT_HALF}
+    if HELD_OUT_HALF in halves and uses_custom_verify(config, repo_root):
+        detail = f"{HELD_OUT_GATE}: custom verify commands configured"
         results.append(_Half(HELD_OUT_HALF, "skipped", detail=detail))
         return halves - {HELD_OUT_HALF}
     return halves

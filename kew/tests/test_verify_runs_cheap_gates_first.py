@@ -67,13 +67,14 @@ def _project(tmp_path: Path, verify_sh: str | None = None) -> Path:
     (repo / "kew").mkdir(parents=True)
     _run([*_GIT, "init", "--quiet", "-b", "main", "."], repo)
     (repo / "README.md").write_text("base\n", encoding="utf-8")
-    if verify_sh is not None:
-        (repo / "kew" / "scripts").mkdir()
-        (repo / "kew" / "scripts" / "verify.sh").write_text(verify_sh, "utf-8")
-        (repo / "scripts").mkdir()
-        (repo / "scripts" / "scan-agent-image.sh").write_text(
-            "#!/bin/sh\nexit 0\n", encoding="utf-8"
-        )
+    (repo / "kew" / "scripts").mkdir()
+    (repo / "kew" / "scripts" / "verify.sh").write_text(
+        verify_sh if verify_sh is not None else "#!/bin/sh\nexit 0\n", "utf-8"
+    )
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "scan-agent-image.sh").write_text(
+        "#!/bin/sh\nexit 0\n", encoding="utf-8"
+    )
     _commit(repo, "base")
     _run([*_GIT, "checkout", "--quiet", "-b", "candidate"], repo)
     (repo / "kew" / "module.py").write_text("x = 1\n", encoding="utf-8")

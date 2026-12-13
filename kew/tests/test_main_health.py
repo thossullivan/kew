@@ -125,6 +125,14 @@ class Main:
             "logs/\nkew.toml\n", encoding="utf-8"
         )
         (root / "kew" / "tests").mkdir(parents=True, exist_ok=True)
+        (root / "kew" / "scripts").mkdir(parents=True, exist_ok=True)
+        (root / "kew" / "scripts" / "verify.sh").write_text(
+            "#!/bin/sh\nexit 0\n", encoding="utf-8"
+        )
+        (root / "scripts").mkdir(parents=True, exist_ok=True)
+        (root / "scripts" / "scan-agent-image.sh").write_text(
+            "#!/bin/sh\nexit 0\n", encoding="utf-8"
+        )
         (root / "kew" / "tests" / "test_t.py").write_text(_T_PASSES, encoding="utf-8")
         (root / "kew" / "pyproject.toml").write_text(
             "[tool.pytest.ini_options]\n", encoding="utf-8"

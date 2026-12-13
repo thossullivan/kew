@@ -66,6 +66,14 @@ def _project(root: Path) -> tuple[Path, str, str]:
     """A repo whose HEAD is one commit ahead of ``main``: (repo, base, head)."""
     repo = root / "repo"
     (repo / "kew" / "src" / "kew").mkdir(parents=True)
+    (repo / "kew" / "scripts").mkdir(parents=True)
+    (repo / "kew" / "scripts" / "verify.sh").write_text(
+        "#!/usr/bin/env bash\nexit 0\n", encoding="utf-8"
+    )
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "scan-agent-image.sh").write_text(
+        "#!/usr/bin/env bash\nexit 0\n", encoding="utf-8"
+    )
     _git(repo, "init", "--quiet", "-b", "main", ".")
     (repo / "README.md").write_text("base\n", encoding="utf-8")
     _git(repo, "add", "--all")

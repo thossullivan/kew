@@ -450,12 +450,18 @@ class ReconcilingSource(DependencySource):
         reconcile_interval_seconds: int,
         source: str = "linear",
         clock: Callable[[], datetime] = _utcnow,
+        webhook_liveness_seconds: int | None = None,
     ) -> None:
         self._inner = inner
         self._store = store
         self._reconcile_interval_seconds = reconcile_interval_seconds
         self._source = source
         self._clock = clock
+        self._webhook_liveness_seconds = (
+            max(reconcile_interval_seconds * 2, 3600)
+            if webhook_liveness_seconds is None
+            else webhook_liveness_seconds
+        )
         self._graph: Graph | None = None
 
     def list_epic_nodes(self, epic_ref: str) -> list[Node]:
@@ -489,10 +495,12 @@ class ReconcilingSource(DependencySource):
     def _can_reuse(self, fetched_at: datetime) -> bool:
         if self._reconcile_interval_seconds <= 0:
             return False
-        if not self._store.has_tracker_events_since(_EPOCH, source=self._source):
-            return False
-        if self._clock() - fetched_at >= timedelta(
-            seconds=self._reconcile_interval_seconds
+        now = self._clock()
+        liveness_cutoff = now - timedelta(seconds=self._webhook_liveness_seconds)
+        if not self._store.has_tracker_events_since(
+            liveness_cutoff, source=self._source
         ):
+            return False
+        if now - fetched_at >= timedelta(seconds=self._reconcile_interval_seconds):
             return False
         return not self._store.has_tracker_events_since(fetched_at, source=self._source)

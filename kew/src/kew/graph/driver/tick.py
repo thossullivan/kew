@@ -3035,6 +3035,65 @@ def _persisted_linear_pr_urls(
     return url_by_node
 
 
+def _branch_has_merged_pr(lookup: Callable[[str], Any], branch: str) -> bool:
+    """Whether *branch* has at least one merged PR and no open PR."""
+    candidates = lookup(branch)
+    if not isinstance(candidates, list) or not candidates:
+        return False
+    states = {
+        str(pr.get("state", "")).upper() for pr in candidates if isinstance(pr, dict)
+    }
+    return "MERGED" in states and "OPEN" not in states
+
+
+def _branch_merged_linear_nodes(
+    graph: Graph,
+    *,
+    provider: str,
+    facts: GitHubFactsReader,
+    config: DispatchConfig,
+    skip_nodes: set[str],
+) -> list[str]:
+    """Local Linear nodes whose dispatch branch has a merged PR and no open PR."""
+    lookup = getattr(facts, "pr_candidates_for_branch", None)
+    if not callable(lookup):
+        return []
+    merged_nodes: list[str] = []
+    for node in graph.nodes.values():
+        if node.external or node.id in skip_nodes or node.status is NodeStatus.DONE:
+            continue
+        try:
+            item_id = validate_item_id(node.id, provider)
+        except InvalidItemIdError:
+            continue
+        branch = f"{config.branches.prefix}{branch_slug(item_id)}"
+        if _branch_has_merged_pr(lookup, branch):
+            merged_nodes.append(node.id)
+    return merged_nodes
+
+
+def _settle_linear_node_ids(
+    graph: Graph,
+    node_ids: Sequence[str],
+    *,
+    provider: str,
+    store: RunStore,
+    tracker: LinearTracker,
+    config: DispatchConfig,
+    now: datetime,
+) -> list[str]:
+    """Perform terminal bookkeeping for proven-merged Linear nodes."""
+    merged: list[str] = []
+    for node_id in node_ids:
+        item_id = validate_item_id(node_id, provider)
+        _kill_reviewer_reservations(store, item_id, config, now=now)
+        store.clear_epic_hold_item(item_id)
+        if graph.nodes[node_id].status is not NodeStatus.DONE:
+            tracker.close(item_id)
+            merged.append(node_id)
+    return merged
+
+
 def _settle_merged_linear_nodes(
     graph: Graph,
     url_by_node: dict[str, str],
@@ -3047,18 +3106,21 @@ def _settle_merged_linear_nodes(
     now: datetime,
 ) -> list[str]:
     """Perform terminal bookkeeping for merged Linear nodes."""
-    merged: list[str] = []
-    for node_id, url in url_by_node.items():
-        pr = pr_by_url.get(url)
-        if pr is None or str(pr.get("state", "")).upper() != "MERGED":
-            continue
-        item_id = validate_item_id(node_id, provider)
-        _kill_reviewer_reservations(store, item_id, config, now=now)
-        store.clear_epic_hold_item(item_id)
-        if graph.nodes[node_id].status is not NodeStatus.DONE:
-            tracker.close(item_id)
-            merged.append(node_id)
-    return merged
+    proven = [
+        node_id
+        for node_id, url in url_by_node.items()
+        if (pr := pr_by_url.get(url)) is not None
+        and str(pr.get("state", "")).upper() == "MERGED"
+    ]
+    return _settle_linear_node_ids(
+        graph,
+        proven,
+        provider=provider,
+        store=store,
+        tracker=tracker,
+        config=config,
+        now=now,
+    )
 
 
 def _reconcile_merged_linear(
@@ -3071,33 +3133,54 @@ def _reconcile_merged_linear(
     config: DispatchConfig,
     now: datetime,
 ) -> list[str]:
-    """Settle Linear items whose persisted GitHub PR is already merged.
+    """Settle Linear items whose persisted or branch-linked GitHub PR is merged.
 
-    Any unavailable or partial REST facts return an empty action set: no
-    reviewer is killed and no Linear item is closed on an unproven observation.
+    Settles each node whose own PR state is proven ``MERGED``; an unavailable
+    lookup for one node never blocks another proven-merged node, and unproven
+    nodes are left untouched.
     """
     if provider != "linear" or tracker is None:
         return []
 
     url_by_node = _persisted_linear_pr_urls(graph, provider=provider, store=store)
-    if not url_by_node:
-        return []
+    merged: list[str] = []
+    if url_by_node:
+        urls = list(dict.fromkeys(url_by_node.values()))
+        pr_by_url = _persisted_pr_facts(facts, urls)
+        if pr_by_url is not None:
+            merged.extend(
+                _settle_merged_linear_nodes(
+                    graph,
+                    url_by_node,
+                    pr_by_url,
+                    provider=provider,
+                    store=store,
+                    tracker=tracker,
+                    config=config,
+                    now=now,
+                )
+            )
 
-    urls = list(dict.fromkeys(url_by_node.values()))
-    pr_by_url = _persisted_pr_facts(facts, urls)
-    if pr_by_url is None or any(url not in pr_by_url for url in urls):
-        return []
-
-    return _settle_merged_linear_nodes(
+    branch_merged = _branch_merged_linear_nodes(
         graph,
-        url_by_node,
-        pr_by_url,
         provider=provider,
-        store=store,
-        tracker=tracker,
+        facts=facts,
         config=config,
-        now=now,
+        skip_nodes=set(url_by_node) | set(merged),
     )
+    if branch_merged:
+        merged.extend(
+            _settle_linear_node_ids(
+                graph,
+                branch_merged,
+                provider=provider,
+                store=store,
+                tracker=tracker,
+                config=config,
+                now=now,
+            )
+        )
+    return merged
 
 
 def _review_reservation_kinds(store: RunStore) -> dict[str, str]:

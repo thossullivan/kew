@@ -1052,7 +1052,9 @@ class DriveMerger:
         self, candidate: Candidate, pr_number: int, verifier: _CombinedVerify
     ) -> None:
         """Queue the merged PR's mutation report, against what was verified."""
-        if verifier.verified is None:
+        from kew.merge_verify import uses_custom_verify
+
+        if verifier.verified is None or uses_custom_verify(self.config, self.repo_root):
             return
         base_sha, merged_sha = verifier.verified
         self._report_queue().add(
