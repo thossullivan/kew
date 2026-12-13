@@ -112,7 +112,9 @@ def _wire_auth_state(
     app.state.token = token
     app.state.sessions = sessions or SessionStore()
     app.state.expose = expose
-    app.state.allowed_hosts = allowed_hosts(bind_host, bind_port, expose)
+    app.state.allowed_hosts = allowed_hosts(
+        bind_host, bind_port, expose, extra_origins or ()
+    )
     app.state.allowed_origins = allowed_origins(
         bind_host, bind_port, expose, extra_origins or ()
     )

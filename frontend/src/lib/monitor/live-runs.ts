@@ -58,7 +58,7 @@ import type { Run } from '$lib/api';
 import { elapsed } from '$lib/epic/format';
 import { isUnavailable, UNNAMED_STAGE, type Source } from '$lib/monitor/readouts';
 import { isWorkingRun } from '$lib/shell/header-state';
-import { itemRef } from '$lib/utils';
+import { itemRef, runItemId } from '$lib/utils';
 import { modelName, runKindLabel } from '$lib/factory/names';
 
 /**
@@ -276,9 +276,11 @@ export function workHref(itemId: string): string {
  * a positive issue number is that same absence, and the Item cell says so
  * rather than drawing a reference to item zero.
  */
-export function runItemKey(issueNum: number | null | undefined): string {
-  if (issueNum == null || !Number.isInteger(issueNum) || issueNum <= 0) return '';
-  return String(issueNum);
+export function runItemKey(
+  issueNum: number | null | undefined,
+  itemId?: string | null
+): string {
+  return runItemId({ item_id: itemId, issue_num: issueNum });
 }
 
 /**
@@ -305,12 +307,12 @@ function runnerLabel(id: string): string {
  */
 export function liveRunRows(runs: readonly Run[], nowMs: number): LiveRunRow[] {
   return runs.filter(isWorkingRun).map((run) => {
-    const itemId = runItemKey(run.issue_num);
+    const itemId = runItemKey(run.issue_num, run.item_id);
     const runner = runnerId(run);
     return {
       key: run.run_id,
       itemId,
-      ref: itemId ? itemRef(null, run.issue_num) : NO_ITEM,
+      ref: itemId ? itemRef(itemId, run.issue_num > 0 ? run.issue_num : null) : NO_ITEM,
       href: itemId ? workHref(itemId) : '',
       stage: stageWord(run.stage),
       stageDetail: stageDetail(run.stage_detail),

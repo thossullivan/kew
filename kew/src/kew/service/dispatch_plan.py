@@ -275,24 +275,41 @@ class RouteResolver:
 
 
 def _containment(
-    resolved: _Resolved, config: DispatchConfig, runner: str, cache: ProbeCache
+    resolved: _Resolved,
+    config: DispatchConfig,
+    runner: str,
+    cache: ProbeCache,
+    *,
+    model: str = "",
 ) -> dict[str, Any]:
     """The posture this lane would launch under, plus the two host facts."""
+    from kew.sandbox import is_provisionable_credential
+
     probe = resolved.probe
     runtime = config.sandbox.runtime
     image = None if probe is None else probe.image
     if probe is not None:
         runtime = probe.sandbox.runtime or runtime
+    direct = config.inference_transport.mode != "switchyard"
+    required = runner_required_credentials(runner)
+    creds = [{"name": name, "set": cache.env_set(name)} for name in required]
+    if any(
+        is_provisionable_credential(name, direct=direct, model=model)
+        for name in required
+    ):
+        creds.append(
+            {
+                "name": "OPENROUTER_PROVISIONING_KEY",
+                "set": cache.env_set("OPENROUTER_PROVISIONING_KEY"),
+            }
+        )
     return {
         "posture": "refused" if probe is None else probe.sandbox.posture,
         "refusal_reason": resolved.refusal or None,
         "runtime": runtime,
         "image": image,
         "image_present": None if image is None else cache.image_present(runtime, image),
-        "credential_names_present": [
-            {"name": name, "set": cache.env_set(name)}
-            for name in runner_required_credentials(runner)
-        ],
+        "credential_names_present": creds,
         "source": "resolve_effective_sandbox, as dispatch resolves it",
     }
 
@@ -544,7 +561,9 @@ def resolve_dispatch_plan(
             ),
         ),
         "transport": _transport(resolved, config),
-        "containment": _containment(resolved, config, runner, route_cache.cache),
+        "containment": _containment(
+            resolved, config, runner, route_cache.cache, model=resolved_lane.model
+        ),
         "budget": budget,
         "governor": _governor(config, store, resolved_lane, tier, moment),
         "route_fingerprint": _sourced(
@@ -554,7 +573,26 @@ def resolve_dispatch_plan(
         "live_status": _live_status(store, probe, moment),
         "admission": _admission(store, issue, budget),
         "command": _dispatch_command(lane_name, issue),
+        "model_override_allowed": _model_override_allowed(config),
     }
+
+
+def _model_override_allowed(config: DispatchConfig) -> bool:
+    """Whether ``POST /api/run-requests`` accepts a ``--model`` override."""
+    from kew.runners.registry import resolve_runner
+
+    runners: set[str] = set()
+    for tier in (None, *TIERS):
+        try:
+            runners.add(resolve_runner(config, tier).runner.name)
+        except (ValueError, KeyError) as exc:
+            _logger.warning(
+                "dispatch plan: tier %r does not resolve for model override: %s",
+                tier,
+                exc,
+            )
+            return False
+    return len(runners) == 1
 
 
 def _dispatch_command(lane: str, issue: int | None) -> str | None:

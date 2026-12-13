@@ -44,6 +44,15 @@ describe('filterRuns', () => {
   it('matches query on title (case-insensitive)', () => {
     expect(filterRuns(runs, 'LOGIN', 'all').map((r) => r.issue_num)).toEqual([12]);
   });
+  it('matches query on item_id and never matches sentinel 0', () => {
+    const nonGh = [
+      mk({ run_id: 'ext', issue_num: 0, item_id: 'external-pr-412', title: 'External review' }),
+      mk({ run_id: 'lin', issue_num: 0, item_id: 'SFD-12', title: 'Linear task' })
+    ];
+    expect(filterRuns(nonGh, 'external-pr-412', 'all').map((r) => r.run_id)).toEqual(['ext']);
+    expect(filterRuns(nonGh, 'sfd-12', 'all').map((r) => r.run_id)).toEqual(['lin']);
+    expect(filterRuns(nonGh, '0', 'all')).toEqual([]);
+  });
   it('filters active (pending)', () => {
     expect(filterRuns(runs, '', 'active').map((r) => r.status)).toEqual(['pending']);
   });

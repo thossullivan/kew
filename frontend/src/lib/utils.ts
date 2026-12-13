@@ -77,6 +77,21 @@ export function itemRef(
   return GITHUB_ID_RE.test(id) ? `#${id}` : id;
 }
 
+/**
+ * Durable item id for a Run row: prefers `item_id`, falling back to a positive
+ * `issue_num` and returning `''` for sentinel `0` / absent ids.
+ */
+export function runItemId(run: {
+  item_id?: string | null;
+  issue_num?: number | null;
+}): string {
+  const raw = (run.item_id ?? '').trim();
+  if (raw !== '' && raw !== '0') return raw;
+  const num = run.issue_num;
+  if (num != null && Number.isInteger(num) && num > 0) return String(num);
+  return '';
+}
+
 /** Clamp a number into [min, max]. */
 export function clamp(n: number, min = 0, max = 1): number {
   return Math.min(max, Math.max(min, n));

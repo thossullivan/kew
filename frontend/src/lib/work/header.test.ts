@@ -304,6 +304,12 @@ describe('spend', () => {
 
   it('sums the runs in hand for this item, and no other item’s', () => {
     expect(itemSpend(runs, '4242')).toEqual({ total: 3.1, runs: 2, current: null });
+    const extRun = { ...run(0, 0.75, 'ext-1'), item_id: 'external-pr-412' };
+    expect(itemSpend([extRun], 'external-pr-412')).toEqual({
+      total: 0.75,
+      runs: 1,
+      current: null
+    });
   });
 
   it('is absent, not $0.00, when no run in hand belongs to the item', () => {

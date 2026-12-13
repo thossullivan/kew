@@ -26,14 +26,22 @@ def _is_terminal(line: str) -> bool:
 
 
 def _drain(path: Path, pos: int) -> tuple[list[str], int, bool]:
-    """Read new whole lines from `pos`. Returns (frames, new_pos, hit_terminal)."""
+    """Read new newline-terminated lines from `pos`.
+
+    Trailing bytes without a newline are left unread until flushed so a
+    partial JSONL write never splits into corrupted SSE frames.
+    """
     frames: list[str] = []
     terminal = False
-    with path.open() as fh:
+    with path.open("rb") as fh:
         fh.seek(pos)
-        lines = fh.readlines()
-        new_pos = fh.tell()
-    for raw in lines:
+        chunk = fh.read()
+    last_nl = chunk.rfind(b"\n")
+    if last_nl == -1:
+        return frames, pos, False
+    complete = chunk[: last_nl + 1]
+    new_pos = pos + last_nl + 1
+    for raw in complete.decode("utf-8", errors="replace").splitlines():
         line = raw.strip()
         if not line:
             continue
@@ -44,6 +52,54 @@ def _drain(path: Path, pos: int) -> tuple[list[str], int, bool]:
     return frames, new_pos, terminal
 
 
+def _drain_if_grown(path: Path, pos: int) -> tuple[list[str], int, bool]:
+    """Drain complete lines when *path* has bytes beyond *pos*."""
+    if not path.exists() or path.stat().st_size <= pos:
+        return [], pos, False
+    return _drain(path, pos)
+
+
+def _initial_pos(path: Path, replay: bool) -> int:
+    if not replay and path.exists():
+        return path.stat().st_size
+    return 0
+
+
+async def _run_is_settled(run_settled: Callable[[], bool] | None) -> bool:
+    return run_settled is not None and await asyncio.to_thread(run_settled)
+
+
+async def _stream_frames(
+    path: Path,
+    *,
+    replay: bool,
+    poll_s: float,
+    max_seconds: float,
+    is_authorized: Callable[[], bool],
+    run_settled: Callable[[], bool] | None,
+) -> AsyncIterator[str]:
+    pos = _initial_pos(path, replay)
+    waited = 0.0
+    while waited <= max_seconds and is_authorized():
+        frames, new_pos, terminal = _drain_if_grown(path, pos)
+        drained = new_pos > pos
+        pos = new_pos
+        for frame in frames:
+            yield frame
+        if terminal:
+            return
+        if drained:
+            waited = 0.0
+            continue
+        if await _run_is_settled(run_settled):
+            final_frames, pos, _ = _drain_if_grown(path, pos)
+            for frame in final_frames:
+                yield frame
+            return
+        await asyncio.sleep(poll_s)
+        waited += poll_s
+
+
 async def event_stream(
     event_file: Path,
     *,
@@ -51,24 +107,18 @@ async def event_stream(
     poll_s: float = 0.5,
     max_seconds: float = 1800.0,
     is_authorized: Callable[[], bool] = _always_authorized,
+    run_settled: Callable[[], bool] | None = None,
 ) -> AsyncIterator[str]:
-    path = Path(event_file)
-    pos = path.stat().st_size if (not replay and path.exists()) else 0
-    waited = 0.0
     try:
-        while waited <= max_seconds:
-            if not is_authorized():
-                return
-            if path.exists() and path.stat().st_size > pos:
-                frames, pos, terminal = _drain(path, pos)
-                for frame in frames:
-                    yield frame
-                if terminal:
-                    return
-                waited = 0.0
-            else:
-                await asyncio.sleep(poll_s)
-                waited += poll_s
+        async for frame in _stream_frames(
+            Path(event_file),
+            replay=replay,
+            poll_s=poll_s,
+            max_seconds=max_seconds,
+            is_authorized=is_authorized,
+            run_settled=run_settled,
+        ):
+            yield frame
     except asyncio.CancelledError:
         return
 

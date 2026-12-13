@@ -166,9 +166,17 @@ def events(run_id: str, request: Request, replay: bool = True) -> StreamingRespo
     if event_file is None:
         raise HTTPException(status_code=404, detail="run not found")
 
+    def _run_settled() -> bool:
+        with request.app.state.store_factory() as store:
+            row = get_run(store, run_id)
+        return row is None or row.status != "pending"
+
     return StreamingResponse(
         event_stream(
-            event_file, replay=replay, is_authorized=stream_authorization(request)
+            event_file,
+            replay=replay,
+            is_authorized=stream_authorization(request),
+            run_settled=_run_settled,
         ),
         media_type="text/event-stream",
     )

@@ -40,7 +40,7 @@ import { statusWord } from '$lib/epic/render';
 import { statusShape } from '$lib/factory/status';
 import { JUDGMENT_ROW_SOURCES } from '$lib/shell/header-state';
 import { rowSentence } from '$lib/needs-you/summary';
-import { itemRef } from '$lib/utils';
+import { itemRef, runItemId } from '$lib/utils';
 
 /** One row of the list. */
 export type WorkRow = {
@@ -618,7 +618,7 @@ function titleIndex(dashboard: Dashboard | null, runs: Run[] | null): Map<string
     put(done.item_id ?? String(done.issue_num), done.title);
   for (const cand of glance?.queue_candidates ?? [])
     put(cand.item_id ?? String(cand.issue_num), cand.title);
-  for (const run of runs ?? []) put(String(run.issue_num), run.title);
+  for (const run of runs ?? []) put(runItemId(run), run.title);
   return titles;
 }
 

@@ -1,5 +1,6 @@
 import type { Run } from './api';
 import { FAILURE_STATUSES, LIVE_STATUSES } from './run-status';
+import { runItemId } from './utils';
 
 export type RunStatus = 'all' | 'active' | 'merged' | 'failed';
 export const STATUS_LABELS: RunStatus[] = ['all', 'active', 'merged', 'failed'];
@@ -42,7 +43,11 @@ export function toneFor(status: string): Tone {
 export function filterRuns(runs: Run[], query: string, status: RunStatus): Run[] {
   const q = query.trim().toLowerCase();
   return runs.filter((r) => {
-    const matchesQ = !q || r.title.toLowerCase().includes(q) || String(r.issue_num).includes(q);
+    const item = runItemId(r).toLowerCase();
+    const matchesQ =
+      !q ||
+      r.title.toLowerCase().includes(q) ||
+      (item !== '' && (item.includes(q) || `#${item}`.includes(q)));
     const matchesS =
       status === 'all' ||
       (status === 'active' && ACTIVE.has(r.status)) ||

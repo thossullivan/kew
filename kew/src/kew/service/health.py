@@ -41,6 +41,7 @@ from kew.sandbox import (
     REFUSAL_CREDENTIAL_MISSING,
     SandboxImageUnmapped,
     SandboxRuntimeUnavailable,
+    is_provisionable_credential,
     posture_network_boundary,
     resolve_effective_sandbox,
     resolve_runner_image,
@@ -80,6 +81,11 @@ ENV_SURFACE: tuple[tuple[str, str, str], ...] = (
     ),
     ("KEW_CUSTOM_API_KEY", "Custom harness inference credential", "custom runner"),
     ("KEW_FX_API_KEY", "fx runner inference credential", "fx runner"),
+    (
+        "OPENROUTER_PROVISIONING_KEY",
+        "OpenRouter per-run key provisioning",
+        "fx runner (openrouter/* models)",
+    ),
     ("KEW_PROJECT", "which project directory kew resolves against", "every command"),
     ("KEW_REPO", "the delivery repository override", "an operator override"),
     ("KEW_LOG_DIR", "where the ledger lives", "an operator override"),
@@ -193,11 +199,23 @@ class Lane:
 
     name: str
     runner: str
+    model: str = ""
 
 
 def review_lane_runner(config: DispatchConfig) -> str:
     """The runner the reviewer runs as."""
     return config.review.runner or DEFAULT_IMAGE_RUNNER
+
+
+def _review_lane_model(config: DispatchConfig, runner: str) -> str:
+    """The model the reviewer runs on."""
+    if config.review.model:
+        return config.review.model
+    from kew.runners.registry import effective_agent_runner
+
+    if config.agent.model and effective_agent_runner(config) == runner:
+        return config.agent.model
+    return ""
 
 
 def _lanes(config: DispatchConfig) -> list[Lane]:
@@ -210,11 +228,24 @@ def _lanes(config: DispatchConfig) -> list[Lane]:
         tiers += list(ROUTING_TIERS)
     for tier in tiers:
         try:
-            runner = resolve_runner(config, tier).runner.name
+            resolved = resolve_runner(config, tier)
         except (ValueError, KeyError):
             continue
-        lanes.append(Lane(name=tier or "default", runner=runner))
-    lanes.append(Lane(name="review", runner=review_lane_runner(config)))
+        lanes.append(
+            Lane(
+                name=tier or "default",
+                runner=resolved.runner.name,
+                model=resolved.model,
+            )
+        )
+    rev_runner = review_lane_runner(config)
+    lanes.append(
+        Lane(
+            name="review",
+            runner=rev_runner,
+            model=_review_lane_model(config, rev_runner),
+        )
+    )
     return lanes
 
 
@@ -230,7 +261,12 @@ def _image_entry(
         ref: str | None = resolve_runner_image(sandbox, runner)
     except SandboxImageUnmapped:
         return {"runner": runner, "ref": None, "source": "unmapped", "routed": routed}
-    source = f"images.{runner}" if sandbox.images.get(runner) else "image"
+    if sandbox.images.get(runner):
+        source = f"images.{runner}"
+    elif runner == DEFAULT_IMAGE_RUNNER:
+        source = "image"
+    else:
+        source = "default"
     return {"runner": runner, "ref": ref, "source": source, "routed": routed}
 
 
@@ -245,10 +281,20 @@ def _image_entries(sandbox: SandboxConfig, routed: set[str]) -> list[dict[str, A
     ]
 
 
-def _credential_mode(runner: str, cache: ProbeCache) -> str:
+def _credential_mode(
+    runner: str,
+    cache: ProbeCache,
+    *,
+    direct: bool = True,
+    model: str = "",
+) -> str:
     """``real`` when the runner has an in-container credential it can use here."""
     names = runner_required_credentials(runner)
     if any(cache.env_set(name) for name in names):
+        return "real"
+    if cache.env_set("OPENROUTER_PROVISIONING_KEY") and any(
+        is_provisionable_credential(name, direct=direct, model=model) for name in names
+    ):
         return "real"
     return "placeholder"
 
@@ -258,20 +304,25 @@ def _lane_posture(
 ) -> dict[str, Any]:
     """This lane's containment posture, resolved by the dispatch code itself."""
     sandbox = config.sandbox
+    direct = config.inference_transport.mode != "switchyard"
     entry: dict[str, Any] = {
         "lane": lane.name,
         "runner": lane.runner,
         "runtime": sandbox.runtime,
         "contained": False,
         "egress": "unavailable",
-        "credential_mode": _credential_mode(lane.runner, cache),
+        "credential_mode": _credential_mode(
+            lane.runner, cache, direct=direct, model=lane.model
+        ),
         "dangerously_skip_containment": sandbox.dangerously_skip_containment,
         "posture": "refused",
         "refusal": None,
         "console_refusal": None,
     }
     try:
-        decision = resolve_effective_sandbox(sandbox, runner=lane.runner)
+        decision = resolve_effective_sandbox(
+            sandbox, runner=lane.runner, direct=direct, model=lane.model
+        )
     except SandboxRuntimeUnavailable as exc:
         reason = getattr(exc, "reason", None) or "unavailable"
         if reason == REFUSAL_CREDENTIAL_MISSING:
@@ -324,12 +375,38 @@ def _credential_note(credentials: list[dict[str, Any]], succeeded: int) -> str |
     return SERVE_ONLY_CREDENTIAL_NOTE if succeeded > 0 else None
 
 
+def _runner_credentials(
+    runner: str,
+    cache: ProbeCache,
+    *,
+    direct: bool,
+    models: tuple[str, ...],
+) -> list[dict[str, Any]]:
+    names = runner_required_credentials(runner)
+    credentials = [{"name": name, "set": cache.env_set(name)} for name in names]
+    probe_models = models or ("",)
+    if any(
+        is_provisionable_credential(name, direct=direct, model=model)
+        for name in names
+        for model in probe_models
+    ):
+        credentials.append(
+            {
+                "name": "OPENROUTER_PROVISIONING_KEY",
+                "set": cache.env_set("OPENROUTER_PROVISIONING_KEY"),
+            }
+        )
+    return credentials
+
+
 def _runner_row(
     runner: str,
     lane_names: list[str],
     config: DispatchConfig,
     cache: ProbeCache,
     succeeded: int = 0,
+    *,
+    models: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """One ``runners[]`` row: reachability plus the credential names it declares."""
     from kew.subprocess_utils import inspect_runner
@@ -339,10 +416,8 @@ def _runner_row(
     except (ValueError, KeyError, OSError) as exc:
         _logger.warning("health: runner %r could not be inspected: %s", runner, exc)
         reach = None
-    credentials = [
-        {"name": name, "set": cache.env_set(name)}
-        for name in runner_required_credentials(runner)
-    ]
+    direct = config.inference_transport.mode != "switchyard"
+    credentials = _runner_credentials(runner, cache, direct=direct, models=models)
     return {
         "name": runner,
         "binary": None if reach is None else reach.binary,
@@ -364,10 +439,19 @@ def _runners(
 ) -> list[dict[str, Any]]:
     """Per-runner reachability, one row per runner any lane resolves to."""
     lanes_by_runner: dict[str, list[str]] = {}
+    models_by_runner: dict[str, list[str]] = {}
     for lane in _lanes(config):
         lanes_by_runner.setdefault(lane.runner, []).append(lane.name)
+        models_by_runner.setdefault(lane.runner, []).append(lane.model)
     return [
-        _runner_row(runner, lane_names, config, cache, (succeeded or {}).get(runner, 0))
+        _runner_row(
+            runner,
+            lane_names,
+            config,
+            cache,
+            (succeeded or {}).get(runner, 0),
+            models=tuple(dict.fromkeys(models_by_runner.get(runner, ()))),
+        )
         for runner, lane_names in sorted(lanes_by_runner.items())
     ]
 

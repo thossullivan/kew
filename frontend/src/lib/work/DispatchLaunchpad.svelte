@@ -169,14 +169,16 @@
   const modelChoices = $derived(
     plan === null || models === null ? [] : runnerModels(models, plan.runner.value, routeModel)
   );
+  const modelOverrideAllowed = $derived(plan?.model_override_allowed !== false);
   /**
    * The override in force: the choice, while the plan's runner still offers
-   * it. A re-resolve onto another runner drops it rather than sending a model
-   * the server would refuse; so does picking a route's model the catalog does
-   * not route, which is the model that runs untouched anyway.
+   * it and the project allows a model override. A re-resolve onto another
+   * runner drops it rather than sending a model the server would refuse; so
+   * does picking a route's model the catalog does not route, which is the
+   * model that runs untouched anyway.
    */
   const override = $derived(
-    command !== '' && routable.some((m) => m.id === model) ? model : ''
+    command !== '' && modelOverrideAllowed && routable.some((m) => m.id === model) ? model : ''
   );
   /** What Copy hands a terminal: the command, and the override as its flag. */
   const copyText = $derived(override === '' ? command : `${command} --model ${override}`);
@@ -628,13 +630,17 @@
             </div>
             <!-- A sentence, so data-13 text-3, not a label in capitals (#2845). -->
             <p class="m-0 text-13 text-text-3" data-model-note>
-              {runSending
+              {!modelOverrideAllowed
+                ? 'model override is disabled when routing tiers span multiple runners; Copy and pass --model in a terminal if needed'
+                : runSending
                 ? 'held while Run is sending: the model goes with the request'
                 : override === ''
                 ? "untouched: the route's model runs, and no override is sent"
                 : `sent with Run as this dispatch's model; Copy adds --model ${override}`}
             </p>
-            {#if models === null}
+            {#if !modelOverrideAllowed}
+              <!-- ModelPicker hidden when POST /api/run-requests would refuse mixed-runner overrides. -->
+            {:else if models === null}
               <p class="m-0 text-13 text-text-3">{modelsNotice || 'reading the model catalog…'}</p>
             {:else if modelChoices.length === 0}
               <p class="m-0 text-13 text-text-3">

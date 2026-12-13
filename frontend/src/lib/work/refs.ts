@@ -15,6 +15,14 @@
  * segment of the URL the projection already carried.
  */
 
+/** Pseudo-epic refs used for non-driven holds/reservations (no `/epics/<ref>` page). */
+export const NON_NAVIGABLE_EPICS = new Set(['standalone-review', 'review', 'delegation']);
+
+/** Whether *ref* names a synthetic pseudo-epic rather than a driven epic. */
+export function isPseudoEpic(ref: string | null | undefined): boolean {
+  return ref != null && NON_NAVIGABLE_EPICS.has(ref);
+}
+
 /** The epic page for a ref. The ref is opaque — encoded, never parsed. */
 export function epicHref(ref: string): string {
   return `/epics/${encodeURIComponent(ref)}`;

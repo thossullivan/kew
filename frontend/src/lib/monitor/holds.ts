@@ -79,7 +79,7 @@ import { parseInstant } from '$lib/time';
 import { safeAppHref, safeHref } from '$lib/safe-href';
 import { reasonBody, rowSentence, rowSummary, rowWords } from '$lib/needs-you/summary';
 import { itemRef } from '$lib/utils';
-import { epicHref } from '$lib/work/refs';
+import { epicHref, isPseudoEpic } from '$lib/work/refs';
 import { attentionState } from '$lib/work/list';
 
 /** The poll behind the blocked rows. Epic ticks are minutes apart, not seconds. */
@@ -600,7 +600,12 @@ function holdDetail(
   stamp: string
 ): CaptionSegment[] {
   const head: CaptionSegment[] = [];
-  if (place.epic !== '') head.push({ text: place.epic, href: epicHref(place.epic) });
+  if (place.epic !== '') {
+    head.push({
+      text: place.epic,
+      href: isPseudoEpic(place.epic) ? null : epicHref(place.epic)
+    });
+  }
   if (place.item !== '') {
     if (head.length > 0) head.push({ text: ' / ', href: null });
     head.push({ text: itemRef(place.item, null), href: safeHref(row.url) ?? workHref(place.item) });

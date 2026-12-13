@@ -20,7 +20,7 @@
   import { FAILURE_STATUSES } from '$lib/run-status';
   import { groupRunsByDay, cacheHitPct, diffStat } from '$lib/runs-detail';
   import { CLAIM_TITLE, configuredRoute, routeClaims, runLink } from '$lib/run-links';
-  import { timeAgo } from '$lib/utils';
+  import { itemRef, runItemId, timeAgo } from '$lib/utils';
   import { safeHref } from '$lib/safe-href';
   import { errorCategoryLabel, modelName } from '$lib/factory/names';
 
@@ -148,7 +148,12 @@
           {@const cache = cacheHitPct(r)}
           {@const diff = diffStat(r)}
           {@const ds = displayStatus({ status: r.status, startedAt: r.started_at })}
-          {@const link = runLink({ runId: r.run_id, issueNum: r.issue_num })}
+          {@const itemId = runItemId(r)}
+          {@const link = runLink({
+            runId: r.run_id,
+            issueNum: r.issue_num,
+            itemId: itemId || undefined
+          })}
           {@const claims = routeClaims(configuredRoute(r.runner, r.model))}
           <!--
             Six columns from 1024 up; two lines below it, as Monitor's live runs
@@ -171,7 +176,7 @@
             style:grid-template-columns={COLUMNS}
           >
             <span class="order-1 shrink-0 font-mono text-13 text-text-3 lg:order-none"
-              >#{r.issue_num}</span
+              >{itemId ? itemRef(itemId, r.issue_num > 0 ? r.issue_num : null) : '—'}</span
             >
             <span
               class="order-2 min-w-0 flex-1 truncate text-15 lg:order-none"
