@@ -282,6 +282,7 @@ def _advisory_for_entry(model: str, entry: LifecycleEntry | None) -> str | None:
 
 
 _KNOWN_VENDOR_PREFIXES = frozenset({"anthropic", "openai", "google"})
+_DOTTED_VERSION_RE = re.compile(r"(?<=\d)\.(?=\d)")
 
 
 def _lookup_lifecycle_entry(
@@ -297,7 +298,12 @@ def _lookup_lifecycle_entry(
     )
     vendor, sep, bare = rest.partition("/")
     if sep and vendor.lower() in _KNOWN_VENDOR_PREFIXES and bare:
-        return entries.get(bare)
+        entry = entries.get(bare)
+        if entry is not None:
+            return entry
+        dashed = _DOTTED_VERSION_RE.sub("-", bare)
+        if dashed != bare:
+            return entries.get(dashed)
     return None
 
 

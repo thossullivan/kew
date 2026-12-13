@@ -6,15 +6,19 @@ import os
 import stat
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import typer
 
 from kew import (
     approval,
+    budget,
     canary,
     canary_live,
     cli,
     credential_issuer,
+    dispatch_core,
     dispatch_sandbox,
     model_catalog,
     model_eol_snapshot,
@@ -310,3 +314,204 @@ def test_canary_record_enforces_private_dir_and_reduce_run_folds_run_totals(
     assert fields.cache_read_tokens == 400
     assert fields.native_cost_usd == pytest.approx(0.42)
     assert fields.model == "claude-sonnet-4-6"
+
+
+def test_dotted_openrouter_slug_cache_multipliers_and_switchyard_override() -> None:
+    dotted = "openrouter/anthropic/claude-sonnet-4.6"
+    assert (
+        pricing.resolve_pricing_key(dotted, pricing.catalog_pricing())
+        == "claude-sonnet-4-6"
+    )
+    entries = {
+        row.id: model_eol_snapshot.LifecycleEntry(
+            status=row.status,
+            provider=row.provider,
+            shutdown=row.shutdown,
+            replacement=row.replacement,
+        )
+        for row in model_eol_snapshot.catalog_lifecycle_rows()
+    }
+    assert model_eol_snapshot.missing_registry_rows([dotted], entries) == []
+
+    opus_dotted = "openrouter/anthropic/claude-opus-5.5"
+    params = pricing.get_model_cache_params(opus_dotted, "anthropic")
+    assert params.read_mult == pytest.approx(0.05)
+    assert pricing.estimate_cost(
+        opus_dotted,
+        input_tokens=0,
+        output_tokens=0,
+        cache_read_tokens=1_000_000,
+    ) == pytest.approx(0.20)
+
+    override = {"switchyard/general": (1.0, 2.0)}
+    assert (
+        dispatch_sandbox._pricing_model_for_telemetry(
+            "switchyard/general", "claude-sonnet-4-6", override
+        )
+        == "switchyard/general"
+    )
+
+    telemetry = dispatch_sandbox._SandboxTelemetry(
+        input_tokens=100_000,
+        output_tokens=10_000,
+        reported_model="claude-sonnet-4-6",
+        from_result_event=False,
+    )
+    planned = dispatch_sandbox._planned_bound_usd(telemetry, "switchyard/general", None)
+    assert planned is not None and planned > 0.0
+
+
+def test_pr_subject_budget_isolation_force_budget_and_duck_typed_approval(
+    tmp_path: Path,
+) -> None:
+    model = "openrouter/anthropic/claude-sonnet-4-6"
+
+    class _DuckStore:
+        def list_all(self) -> list[SimpleNamespace]:
+            return [
+                SimpleNamespace(
+                    complexity="medium",
+                    model=model,
+                    status="success",
+                    estimated_cost_usd=2.0 + i,
+                )
+                for i in range(3)
+            ]
+
+    config = DispatchConfig()
+    config.budget.per_issue_usd = 15.0
+    duck_est = approval.estimate_dispatch_cost(
+        _DuckStore(),  # type: ignore[arg-type]
+        complexity="medium",
+        model=model,
+        budget=config.budget,
+    )
+    assert duck_est.usd == pytest.approx(3.0)
+
+    assert dispatch_core._credential_budget_scope("adversarial_review", 42, "42") == (
+        None,
+        None,
+    )
+    assert dispatch_sandbox._sandbox_credential_scope(
+        "review_remediation", 42, "42"
+    ) == (None, None)
+    assert dispatch_sandbox._sandbox_credential_scope("dispatch", 42, "42") == (
+        42,
+        "42",
+    )
+
+    store = SqliteRunStore(tmp_path / "runs.db", project_root=tmp_path)
+    try:
+        store.save(
+            _run_record(
+                "run-disp-1",
+                issue_num=0,
+                item_id="SFD-9",
+                estimated_cost_usd=1.4,
+            )
+        )
+        review_row = _run_record(
+            "run-rev-1",
+            issue_num=0,
+            item_id="SFD-9",
+            estimated_cost_usd=5.0,
+        )
+        review_row.run_kind = "adversarial_review"
+        store.save(review_row)
+
+        view = budget.effective_budget_view(config, store, None, item_id="SFD-9")
+        assert view.issue_spent_usd == pytest.approx(1.4)
+        assert view.daily_spent_usd == pytest.approx(6.4)
+
+        config.agent.max_budget_usd = 25.0
+        config.budget.per_issue_usd = 1.0
+        config.budget.daily_usd = 5.0
+        config.budget.weekly_usd = 20.0
+        with pytest.raises(credential_issuer.IssuerRefused):
+            run_credentials._clamped_credential_limit(
+                config,
+                store,
+                limit_usd=None,
+                issue_num=None,
+                item_id="SFD-9",
+                force_budget=False,
+            )
+        forced = run_credentials._clamped_credential_limit(
+            config,
+            store,
+            limit_usd=None,
+            issue_num=None,
+            item_id="SFD-9",
+            force_budget=True,
+        )
+        assert forced == pytest.approx(1.0)
+    finally:
+        store.close()
+
+
+def test_canary_upfront_record_validation_fx_stdin_cleanup_and_switchyard_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world_dir = tmp_path / "open-dir"
+    world_dir.mkdir(mode=0o755)
+    os.chmod(world_dir, 0o755)
+
+    with pytest.raises(typer.Exit) as exc_info:
+        cli.canary(
+            runners=["fx"],
+            json_output=False,
+            record=str(world_dir),
+            model="",
+            exercise_resume=False,
+        )
+    assert exc_info.value.exit_code == 2
+
+    resume_outcome = canary_live.run_codex_resume_canary(
+        "gpt-5", DispatchConfig(), record_dir=str(world_dir)
+    )
+    assert resume_outcome.ran is False
+    assert "0700" in resume_outcome.reason
+
+    sw_config = DispatchConfig()
+    sw_config.inference_transport.mode = "switchyard"
+    sw_outcome = cli._run_requested_canary(
+        "fx",
+        sw_config,
+        model_override="",
+        exercise_resume=False,
+        record_dir=None,
+    )
+    assert sw_outcome.ran is False
+    assert "resume" in sw_outcome.reason.lower()
+
+    stdin_capture = tmp_path / "stdin.txt"
+    fx_home_capture = tmp_path / "fx_home.txt"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_fx = bin_dir / "fx"
+    fake_fx.write_text(
+        "#!/bin/sh\n"
+        f'cat > "{stdin_capture}"\n'
+        f'printf "%s" "$FX_HOME" > "{fx_home_capture}"\n'
+        'printf \'{"type":"run_done","usage":{"input_tokens":12,'
+        '"output_tokens":4},"model":"claude-sonnet-4-6"}\\n\'\n'
+    )
+    fake_fx.chmod(0o755)
+    monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "fx", str(fake_fx))
+    monkeypatch.setenv("KEW_FX_API_KEY", "fx-key-" + "k" * 24)
+
+    fx_runner = cli._canary_runner("fx")
+    outcome, couldnt = cli._run_one_canary(
+        fx_runner,
+        "openrouter/anthropic/claude-sonnet-4-6",
+        DispatchConfig(),
+        record_dir=None,
+    )
+    assert couldnt is False
+    assert outcome.ran is True
+    assert stdin_capture.read_text().strip() == cli._CANARY_PROMPT
+    recorded_fx_home = Path(fx_home_capture.read_text())
+    assert recorded_fx_home.name.startswith("kew-fx-home-") or recorded_fx_home != Path(
+        ""
+    )
+    assert not recorded_fx_home.exists()

@@ -406,6 +406,11 @@ def run_codex_resume_canary(
     config: DispatchConfig, model: str, *, record_dir: str | None
 ) -> RunnerOutcome:
     """Exercise a bounded fresh-thread interruption and official resume."""
+    if record_dir is not None:
+        try:
+            validate_canary_record_directory(record_dir)
+        except CanaryRecordError as exc:
+            return RunnerOutcome("codex", False, [], str(exc))
     runner = CodexRunner()
     session_id: str | None = None
     raw_lines: list[str] = []

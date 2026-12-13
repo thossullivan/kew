@@ -3333,6 +3333,33 @@ def _canary_runner(name: str) -> AgentRunner:
     return factories[name]()
 
 
+def _canary_cleanup_paths(tmp: str, env: dict[str, str]) -> None:
+    import shutil
+
+    shutil.rmtree(tmp, ignore_errors=True)
+    fx_home = env.get("FX_HOME")
+    if fx_home:
+        shutil.rmtree(fx_home, ignore_errors=True)
+
+
+def _prepare_canary_env(
+    runner: AgentRunner, config: DispatchConfig
+) -> tuple[dict[str, str], RunnerOutcome | None]:
+    import os
+
+    if runner.name != "codex":
+        return dict(os.environ), None
+    from kew.canary_live import codex_reachability_reason
+
+    reach = inspect_runner(config, runner_name="codex")
+    reason = codex_reachability_reason(reach)
+    if reason is not None:
+        return {}, RunnerOutcome("codex", False, [], reason)
+    from kew.runners.codex import codex_process_env
+
+    return codex_process_env(), None
+
+
 def _run_one_canary(
     runner: AgentRunner,
     model: str,
@@ -3343,27 +3370,18 @@ def _run_one_canary(
     """One live attempt. Returns (outcome, couldnt_run)."""
     import contextlib
     import os
-    import shutil
     import signal
     import subprocess
 
-    if runner.name == "codex":
-        from kew.canary_live import codex_reachability_reason
-
-        reach = inspect_runner(config, runner_name="codex")
-        reason = codex_reachability_reason(reach)
-        if reason is not None:
-            return RunnerOutcome("codex", False, [], reason), True
-        from kew.runners.codex import codex_process_env
-
-        env = codex_process_env()
-    else:
-        env = dict(os.environ)
+    env, blocked = _prepare_canary_env(runner, config)
+    if blocked is not None:
+        return blocked, True
     try:
         cmd = runner.build_command(
             prompt=_CANARY_PROMPT, config=config, env=env, model=model
         )
     except (ValueError, KeyError, OSError) as exc:
+        _canary_cleanup_paths("", env)
         return RunnerOutcome(
             runner.name, False, [], f"build_command failed: {exception_text(exc)}"
         ), True
@@ -3377,8 +3395,15 @@ def _run_one_canary(
             from kew.runners.codex import validate_codex_project_tree
 
             validate_codex_project_tree(Path(tmp))
+        use_stdin = runner.name == "fx"
         try:
-            proc = popen(cmd, cwd=tmp, env=env, start_new_session=True)
+            proc = popen(
+                cmd,
+                cwd=tmp,
+                env=env,
+                start_new_session=True,
+                stdin=subprocess.PIPE if use_stdin else subprocess.DEVNULL,
+            )
         except (ValueError, OSError) as exc:
             return (
                 RunnerOutcome(
@@ -3388,7 +3413,10 @@ def _run_one_canary(
             )
 
         try:
-            stdout, _ = proc.communicate(timeout=_CANARY_TIMEOUT_SECS)
+            stdout, _ = proc.communicate(
+                input=_CANARY_PROMPT if use_stdin else None,
+                timeout=_CANARY_TIMEOUT_SECS,
+            )
         except subprocess.TimeoutExpired:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
@@ -3408,7 +3436,7 @@ def _run_one_canary(
             runner, model, config, proc.returncode, stdout, record_dir=record_dir
         )
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        _canary_cleanup_paths(tmp, env)
 
 
 def _canary_evaluate(
@@ -3537,6 +3565,14 @@ def canary(
     config = load_config()
     preflight_tools()
     record_dir = record or None
+    if record_dir is not None:
+        from kew.canary_live import CanaryRecordError, validate_canary_record_directory
+
+        try:
+            validate_canary_record_directory(record_dir)
+        except CanaryRecordError as exc:
+            _error(f"kew canary: {exc}")
+            raise typer.Exit(2) from None
     outcomes = [
         _run_requested_canary(
             name,
@@ -3605,6 +3641,14 @@ def _run_requested_canary(
         from kew.canary_live import run_switchyard_passthrough_canary
 
         selected_runner = _canary_runner(name)
+        if not selected_runner.supports_resume():
+            return RunnerOutcome(
+                selected_runner.name,
+                False,
+                [],
+                f"{selected_runner.name} does not support session resume "
+                "for Switchyard passthrough canary",
+            )
         requested_model = (
             model_override
             or config.agent.model

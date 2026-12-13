@@ -285,6 +285,7 @@ def bounded_run_credentials(
     retry: RetryConfig | None = None,
     issue_num: int | None = None,
     item_id: str | None = None,
+    force_budget: bool = False,
 ) -> Iterator[BoundedRunKey | None]:
     """Own one key across retries and revoke it on every unwinding path.
 
@@ -339,6 +340,7 @@ def bounded_run_credentials(
         retry=retry,
         issue_num=issue_num,
         item_id=item_id,
+        force_budget=force_budget,
     )
     try:
         _record(store, run_id, key, phase="issuance")
@@ -349,16 +351,18 @@ def bounded_run_credentials(
         _finalize_run_key(store, run_id, key)
 
 
-def _dimension_bound(cap: float | None, remaining: float | None) -> float | None:
+def _dimension_bound(
+    cap: float | None, remaining: float | None, *, force_budget: bool = False
+) -> float | None:
     if cap is None:
         if remaining is None:
             return None
-        if remaining <= 0:
+        if remaining <= 0 and not force_budget:
             raise credential_issuer.IssuerRefused()
-        return remaining
+        return remaining if remaining > 0 else None
     if cap <= 0:
         return None
-    bound = cap if remaining is None else remaining
+    bound = cap if (remaining is None or force_budget) else remaining
     if bound <= 0:
         raise credential_issuer.IssuerRefused()
     return bound
@@ -371,6 +375,7 @@ def _clamped_credential_limit(
     limit_usd: float | None,
     issue_num: int | None,
     item_id: str | None,
+    force_budget: bool = False,
 ) -> float:
     """Return the strictest active spend cap across run, item, daily, and weekly."""
     view = (
@@ -379,20 +384,26 @@ def _clamped_credential_limit(
         else effective_budget_view(config, store, issue_num, item_id=item_id)
     )
     runtime_cap = getattr(view, "runtime_cap_usd", None)
+    include_item = issue_num is not None or item_id is not None
     raw_bounds = (
         limit_usd,
         runtime_cap if runtime_cap is not None and runtime_cap > 0 else None,
         _dimension_bound(
             getattr(view, "per_issue_cap_usd", None),
             getattr(view, "per_issue_remaining_usd", None),
-        ),
+            force_budget=force_budget,
+        )
+        if include_item
+        else None,
         _dimension_bound(
             getattr(view, "daily_cap_usd", None),
             getattr(view, "daily_remaining_usd", None),
+            force_budget=force_budget,
         ),
         _dimension_bound(
             getattr(view, "weekly_cap_usd", None),
             getattr(view, "weekly_remaining_usd", None),
+            force_budget=force_budget,
         ),
     )
     candidates = [value for value in raw_bounds if value is not None]
@@ -411,10 +422,16 @@ def mint_run_credential(
     retry: RetryConfig | None = None,
     issue_num: int | None = None,
     item_id: str | None = None,
+    force_budget: bool = False,
 ) -> BoundedRunKey:
     """Apply the shared spend cap and complete retry lifetime before issuance."""
     limit = _clamped_credential_limit(
-        config, store, limit_usd=limit_usd, issue_num=issue_num, item_id=item_id
+        config,
+        store,
+        limit_usd=limit_usd,
+        issue_num=issue_num,
+        item_id=item_id,
+        force_budget=force_budget,
     )
     duration = (
         timeout_seconds

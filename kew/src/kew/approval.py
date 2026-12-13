@@ -38,7 +38,8 @@ def _is_reconciled_history_match(
 ) -> bool:
     return (
         record.status in ("success", "failure")
-        and (record.accounting_status or "") not in ("unreconciled", "not-run")
+        and (getattr(record, "accounting_status", None) or "")
+        not in ("unreconciled", "not-run")
         and record.estimated_cost_usd >= 0.01
         and record.model == model
         and (not complexity or record.complexity == complexity)

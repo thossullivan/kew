@@ -1174,10 +1174,11 @@ def _planned_bound_usd(
     """
     from kew.pricing import is_priced_model
 
-    if not model or not is_priced_model(model, overrides):
+    effective = _pricing_model_for_telemetry(model, tokens.reported_model, overrides)
+    if not effective or not is_priced_model(effective, overrides):
         return None
     return _priced_tokens_usd(
-        model,
+        effective,
         overrides,
         input_tokens=tokens.input_tokens,
         output_tokens=tokens.output_tokens,
@@ -1221,9 +1222,11 @@ def _pricing_model_for_telemetry(
     reported_model: str | None,
     overrides: dict[str, tuple[float, float]] | None,
 ) -> str:
-    """Prefer *model* when priced, else fall back to Switchyard's *reported_model*."""
+    """Prefer explicit override or priced *model*, else Switchyard *reported_model*."""
     from kew.pricing import is_priced_model
 
+    if overrides and model in overrides:
+        return model
     if (
         model
         and not model.startswith("switchyard/")
@@ -1977,6 +1980,7 @@ def _run_sandboxed(
     expected_reservation_run_id: str | None = None,
     expected_reservation_generation: str | None = None,
     cost_governor: ContainedCostGovernor | None = None,
+    force_budget: bool = False,
 ) -> DispatchResult:
     """Run dispatch inside a container; broker git push + gh pr create from the host.
 
@@ -2040,6 +2044,7 @@ def _run_sandboxed(
             on_admitted=on_admitted,
             on_launch=on_launch,
             cost_governor=cost_governor,
+            force_budget=force_budget,
         )
         return result
     except Exception as exc:
@@ -4085,12 +4090,14 @@ def _finalize_sandbox_with_pricing(
     )
 
 
-def _positive_issue(issue_num: int) -> int | None:
-    return issue_num if issue_num > 0 else None
+def _sandbox_credential_scope(
+    run_kind: str, issue_num: int, item_id: str | None
+) -> tuple[int | None, str | None]:
+    from kew.run_store import PR_SUBJECT_RUN_KINDS
 
-
-def _nonempty_item(item_id: str | None) -> str | None:
-    return item_id or None
+    if run_kind in PR_SUBJECT_RUN_KINDS:
+        return None, None
+    return (issue_num if issue_num > 0 else None), (item_id or None)
 
 
 def _run_sandboxed_container(
@@ -4122,6 +4129,7 @@ def _run_sandboxed_container(
     expected_reservation_run_id: str | None = None,
     expected_reservation_generation: str | None = None,
     cost_governor: ContainedCostGovernor | None = None,
+    force_budget: bool = False,
 ) -> DispatchResult:
     """Record the start row, run the shared container primitive, and broker
     push+PR on exit 0.
@@ -4172,6 +4180,7 @@ def _run_sandboxed_container(
         execution_cancellation(admission),
     ):
         placed = placed_remotely(held.placement)
+        cred_issue, cred_item = _sandbox_credential_scope(run_kind, issue_num, item_id)
         with bounded_run_credentials(
             run_id=run_id,
             config=config,
@@ -4181,8 +4190,9 @@ def _run_sandboxed_container(
             timeout_seconds=WALL_CLOCK_LIMIT_SECONDS,
             direct=resolved_transport.mode == "direct",
             contained=True,
-            issue_num=_positive_issue(issue_num),
-            item_id=_nonempty_item(item_id),
+            issue_num=cred_issue,
+            item_id=cred_item,
+            force_budget=force_budget,
         ) as credential:
             broker_provider = None
             run_id = _record_sandbox_start(
@@ -4592,7 +4602,6 @@ def _run_issued_container(
         limit_usd=limit,
         direct=transport.mode == "direct",
         contained=True,
-        issue_num=result.issue_num if result.issue_num > 0 else None,
     ) as credential:
         if credential is not None and store is not None:
             profile = _sandbox_route_profile(

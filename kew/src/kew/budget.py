@@ -127,6 +127,20 @@ def _runtime_cap_source(config: DispatchConfig, store: RunStore | None) -> str:
     return "default"
 
 
+def _item_spend_for_budget(
+    store: RunStore, issue: int | None, item_id: str | None
+) -> float | None:
+    if item_id is not None:
+        rows = store.list_by_item(item_id)
+    elif issue is not None:
+        rows = store.list_by_issue(issue)
+    else:
+        return None
+    return sum(
+        r.estimated_cost_usd for r in rows if r.run_kind not in PR_SUBJECT_RUN_KINDS
+    )
+
+
 def effective_budget_view(
     config: DispatchConfig,
     store: RunStore | None,
@@ -147,10 +161,7 @@ def effective_budget_view(
     daily_spent: float | None = None
     weekly_spent: float | None = None
     if store is not None:
-        if item_id is not None:
-            issue_spent = sum(r.estimated_cost_usd for r in store.list_by_item(item_id))
-        elif issue is not None:
-            issue_spent = sum(r.estimated_cost_usd for r in store.list_by_issue(issue))
+        issue_spent = _item_spend_for_budget(store, issue, item_id)
         daily_records, weekly_records = _spend_windows(store, now)
         daily_spent = sum(r.estimated_cost_usd for r in daily_records)
         weekly_spent = sum(r.estimated_cost_usd for r in weekly_records)
