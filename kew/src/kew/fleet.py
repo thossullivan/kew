@@ -87,6 +87,7 @@ from kew.stop_recovery import (
     contained_stop_reason,
     container_target,
     inspected_container_state,
+    is_foreign_run,
     record_placed_remotely,
 )
 from kew.subprocess_utils import TOOL_PATHS, run
@@ -619,6 +620,21 @@ def _emit_fleet_stop_event(
     )
 
 
+def _stop_pending_target(
+    record: RunRecord,
+    config: DispatchConfig,
+    retained_members: dict[int, dict[int, str]],
+    store: RunStore,
+) -> tuple[list[int], str]:
+    """Signal local host/container targets for one pending run."""
+    if is_foreign_run(record):
+        return [], "remote or another-machine run; local signalling skipped"
+    targets, note = _stop_host_attempts(record, retained_members, store)
+    if record.container_name is not None:
+        _container_is_stopped(record, config)
+    return targets, note
+
+
 def stop_fleet(
     store: RunStore,
     config: DispatchConfig,
@@ -668,7 +684,7 @@ def stop_fleet(
         )
         record = store.get(record.run_id) or record
 
-        targets, note = _stop_host_attempts(record, retained_members, store)
+        targets, note = _stop_pending_target(record, config, retained_members, store)
         signalled.extend(targets)
         for pgid in targets:
             if pgid == record.pgid:
@@ -686,7 +702,6 @@ def stop_fleet(
         )
         if record.container_name is not None:
             contained_records.append(record)
-            _container_is_stopped(record, config)
         else:
             host_records.append(record)
 
@@ -710,6 +725,7 @@ def stop_fleet(
 def resume_fleet(store: RunStore, config: DispatchConfig) -> bool:
     """Clear the fleet-stop latch. Returns False when it was not set."""
     store.reconcile_host_stops()
+    _reconcile_keys_best_effort(store)
     if store.get_fleet_stopped() is None:
         return False
     store.clear_fleet_stopped()

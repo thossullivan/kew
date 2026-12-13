@@ -25,6 +25,7 @@ from kew.process_groups import (
     OwnerSnapshot,
     attempt_groups,
     attempt_identities_from_events,
+    from_another_machine,
     from_earlier_boot,
     group_alive,
     host_stop_is_dead,
@@ -245,9 +246,14 @@ def container_missing(stderr: str, identity: str, name: str) -> bool:
     return any(re.fullmatch(pattern, line.strip()) for line in stderr.splitlines())
 
 
+def is_foreign_run(record: RunRecord) -> bool:
+    """Whether *record* belongs to a remote host or another machine's ledger."""
+    return record_placed_remotely(record) or from_another_machine(record.owner_boot_id)
+
+
 def _owner_from_earlier_boot(record: RunRecord) -> bool:
     return (
-        not record_placed_remotely(record)
+        not is_foreign_run(record)
         and OPENSHELL_RUNTIME not in (record.container_runtime, record.cleanup_runtime)
         and from_earlier_boot(record.owner_boot_id)
     )
@@ -255,6 +261,8 @@ def _owner_from_earlier_boot(record: RunRecord) -> bool:
 
 def contained_client_is_dead(record: RunRecord) -> bool:
     """An empty registered client group can no longer create a container."""
+    if is_foreign_run(record):
+        return False
     if _owner_from_earlier_boot(record):
         return True
     groups = attempt_groups(record.attempt_pgid, record.log_file)
@@ -276,7 +284,7 @@ def pending_owner_is_dead(
     removes anything. Without one, a stopped container keeps its run.
     Absence counts only from *daemon*, the one the run's launch recorded.
     """
-    if record_placed_remotely(record):
+    if is_foreign_run(record):
         return False
     if not record.container_name:
         return host_stop_is_dead(
@@ -333,10 +341,27 @@ def _container_gone_or_removed(
     return state == "absent" and absence_refusal(runtime, daemon) is None
 
 
+def _legacy_contained_stop_reason(
+    record: RunRecord, now: datetime, probe: Callable[[], str]
+) -> str:
+    if attempt_identities_from_events(record.log_file) is None:
+        return ""
+    if now - record.started_at <= timedelta(seconds=STARTUP_GRACE_SECONDS):
+        return ""
+    if probe() == "absent":
+        return (
+            "Legacy container confirmed absent past startup grace; "
+            "client registration unavailable"
+        )
+    return ""
+
+
 def contained_stop_reason(
     record: RunRecord, now: datetime, probe: Callable[[], str]
 ) -> str:
     """Return finalization evidence only after both independent owners are gone."""
+    if is_foreign_run(record):
+        return ""
     if _owner_from_earlier_boot(record):
         if probe() in {"absent", "stopped"}:
             return "Owner from earlier boot; container absent or terminated"
@@ -349,16 +374,7 @@ def contained_stop_reason(
         }:
             return "Registered runtime client dead; container absent or terminated"
         return ""
-    if attempt_identities_from_events(record.log_file) is None:
-        return ""
-    if now - record.started_at <= timedelta(seconds=STARTUP_GRACE_SECONDS):
-        return ""
-    if probe() == "absent":
-        return (
-            "Legacy container confirmed absent past startup grace; "
-            "client registration unavailable"
-        )
-    return ""
+    return _legacy_contained_stop_reason(record, now, probe)
 
 
 @dataclass(frozen=True)

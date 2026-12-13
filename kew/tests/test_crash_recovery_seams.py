@@ -555,3 +555,114 @@ def test_stop_label_outbox_skips_non_issue_and_pr_runs_and_settles_legacy_rows(
         assert _contained_stop_ready(store, contained_ext) is True
     finally:
         store.close()
+
+
+def test_foreign_contained_runs_are_never_killed_or_revoked_by_local_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SqliteRunStore(tmp_path / "runs.db")
+    try:
+        _, other_machine = _earlier_and_other_boot()
+        cid = "f" * 64
+        docker_log = tmp_path / "docker.log"
+        _install_fake_tool(
+            tmp_path,
+            monkeypatch,
+            "docker",
+            f'#!/bin/sh\necho "$*" >> "{docker_log}"\n'
+            f'echo "Error response from daemon: No such container: {cid}" >&2\n'
+            "exit 1\n",
+        )
+        revoked_urls = _install_fake_openrouter_https(monkeypatch)
+        remote = _run_record(
+            "run-remote-live",
+            status="pending",
+            container_name="kew-remote-1",
+            container_id=cid,
+            container_runtime="docker",
+            attempt_pgid=999999,
+            run_host="gcp",
+        )
+        other_box = _run_record(
+            "run-other-box",
+            status="pending",
+            container_name="kew-other-2",
+            container_id=cid,
+            container_runtime="docker",
+            attempt_pgid=999998,
+            owner_boot_id=other_machine,
+        )
+        store.save(remote)
+        store.save(other_box)
+        key = BoundedRunKey(
+            secret="sk-or-v1-" + "e" * 24,
+            key_hash="5" * 64,
+            limit_usd=5.0,
+            expires_at=(datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            name="kew-run-remote",
+        )
+        _record_issuance(store, remote.run_id, key)
+
+        config = DispatchConfig()
+        report = fleet.stop_fleet(store, config, reason="test", grace_seconds=0.0)
+        assert report.killed == []
+        assert len(report.retained) == 2
+        assert store.get(remote.run_id).status == "pending"
+        assert store.get(other_box.run_id).status == "pending"
+        assert not docker_log.exists()
+        assert revoked_urls == []
+
+        single = fleet_service.stop_run(store, remote.run_id, config)
+        assert single.outcome == "unverifiable"
+        assert store.get(remote.run_id).status == "pending"
+        assert not docker_log.exists()
+        assert revoked_urls == []
+    finally:
+        store.close()
+
+
+def test_resume_fleet_reconciles_label_free_contained_stops_and_revokes_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SqliteRunStore(tmp_path / "runs.db", project_root=tmp_path)
+    try:
+        earlier, _ = _earlier_and_other_boot()
+        cid = "9" * 64
+        _install_fake_tool(
+            tmp_path,
+            monkeypatch,
+            "docker",
+            "#!/bin/sh\n"
+            f'echo "Error response from daemon: No such container: {cid}" >&2\n'
+            "exit 1\n",
+        )
+        revoked_urls = _install_fake_openrouter_https(monkeypatch)
+        contained = _run_record(
+            "run-linear-contained",
+            issue_num=0,
+            item_id="SFD-19",
+            run_kind="dispatch",
+            status="pending",
+            error_category="killed",
+            container_name="kew-sfd-19",
+            container_id=cid,
+            container_runtime="docker",
+            owner_boot_id=earlier,
+        )
+        store.save(contained)
+        key = BoundedRunKey(
+            secret="sk-or-v1-" + "f" * 24,
+            key_hash="6" * 64,
+            limit_usd=5.0,
+            expires_at=(datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            name="kew-run-linear",
+        )
+        _record_issuance(store, contained.run_id, key)
+        store.set_fleet_stopped("maintenance")
+
+        assert fleet.resume_fleet(store, DispatchConfig()) is True
+        updated = store.get(contained.run_id)
+        assert updated is not None and updated.status == "killed"
+        assert any(u.endswith(f"/{'6' * 64}") for u in revoked_urls)
+    finally:
+        store.close()

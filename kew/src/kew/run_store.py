@@ -6103,6 +6103,30 @@ class SqliteRunStore(
             )
         return reconciled
 
+    def _remove_stopped_container_on_reconcile(
+        self, runtime: str, record: RunRecord
+    ) -> None:
+        from kew.run_store_liveness import stopped_container_remover
+
+        try:
+            stopped_container_remover(self)(runtime, record)
+        except Exception as exc:  # noqa: BLE001 — removal failure never blocks reconcile
+            _logger.warning(
+                "Run %s: stopped container removal during reconcile skipped: %s",
+                record.run_id,
+                exc,
+            )
+
+    def _contained_stop_runtime(self, record: RunRecord) -> str:
+        with self._txn_lock:
+            tasks = self.list_audit_events(
+                event="stop_label_reset_requested", run_id=record.run_id
+            )
+        payload = (tasks[0].payload or {}) if tasks else {}
+        return str(payload.get("runtime", "")) or (
+            record.cleanup_runtime or record.container_runtime or ""
+        )
+
     def _reconcile_contained_stops(self) -> int:
         """Recover stopped containers using the runtime persisted by fleet stop."""
         reconciled = 0
@@ -6111,20 +6135,17 @@ class SqliteRunStore(
         for record in pending:
             if not record.container_name or record.error_category != "killed":
                 continue
-            with self._txn_lock:
-                tasks = self.list_audit_events(
-                    event="stop_label_reset_requested", run_id=record.run_id
-                )
-            if not tasks:
+            runtime = self._contained_stop_runtime(record)
+            if not runtime:
                 continue
-            payload = tasks[0].payload or {}
-            runtime = str(payload.get("runtime", ""))
             now = datetime.now(UTC)
             reason = stop_recovery.contained_stop_reason(
                 record,
                 now,
                 partial(stop_recovery.record_container_state, runtime, record),
             )
+            if reason:
+                self._remove_stopped_container_on_reconcile(runtime, record)
             if reason and self.finalize_orphaned_pending(
                 record.run_id,
                 error_category="killed",

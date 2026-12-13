@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any, Literal
 
-from kew import fleet
+from kew import fleet, stop_recovery
 from kew.config import DispatchConfig
 from kew.fleet import stop_fleet
 from kew.run_store import RunRecord, RunStore
@@ -22,6 +22,29 @@ class RunStopResult:
 
     outcome: Literal["signalled", "exited", "unverifiable", "not_pending", "not_found"]
     message: str
+
+
+def _stop_run_result(
+    record: RunRecord, run_id: str, targets: list[int], note: str
+) -> RunStopResult:
+    if targets:
+        return RunStopResult(
+            "signalled",
+            f"Run {run_id}: authenticated and signalled; stop intent recorded",
+        )
+    if not stop_recovery.is_foreign_run(record) and fleet.attempt_is_dead(record):
+        return RunStopResult(
+            "exited", f"Run {run_id}: attempt already exited; nothing signalled; {note}"
+        )
+    settle_hint = (
+        f"; if its container never started, `kew settle {run_id}` reaps it"
+        if record.container_name and record.attempt_pgid is None
+        else ""
+    )
+    return RunStopResult(
+        "unverifiable",
+        f"Run {run_id}: identity unverifiable; nothing signalled; {note}{settle_hint}",
+    )
 
 
 def stop_run(store: RunStore, run_id: str, config: DispatchConfig) -> RunStopResult:
@@ -40,27 +63,14 @@ def stop_run(store: RunStore, run_id: str, config: DispatchConfig) -> RunStopRes
     if record is None or record.status != "pending":
         fleet._reconcile_keys_best_effort(store)
         return RunStopResult("not_pending", f"Run {run_id} is no longer pending")
-    targets, note = _stop_run_groups(store, record)
+    targets: list[int]
+    if stop_recovery.is_foreign_run(record):
+        targets, note = [], "remote or another-machine run; local signalling skipped"
+    else:
+        targets, note = _stop_run_groups(store, record)
     _finish_run_stop(store, record, config)
     fleet._reconcile_keys_best_effort(store)
-    if targets:
-        return RunStopResult(
-            "signalled",
-            f"Run {run_id}: authenticated and signalled; stop intent recorded",
-        )
-    if fleet.attempt_is_dead(record):
-        return RunStopResult(
-            "exited", f"Run {run_id}: attempt already exited; nothing signalled; {note}"
-        )
-    return RunStopResult(
-        "unverifiable",
-        f"Run {run_id}: identity unverifiable; nothing signalled; {note}"
-        + (
-            f"; if its container never started, `kew settle {run_id}` reaps it"
-            if record.container_name and record.attempt_pgid is None
-            else ""
-        ),
-    )
+    return _stop_run_result(record, run_id, targets, note)
 
 
 @dataclass(frozen=True)
@@ -150,7 +160,8 @@ def _finish_run_stop(
     ]
     now = datetime.now(UTC)
     if record.container_name:
-        fleet._container_is_stopped(record, config)
+        if not stop_recovery.is_foreign_run(record):
+            fleet._container_is_stopped(record, config)
         fleet._finish_contained_stops(store, config, [record], killed, now)
     else:
         fleet._finish_host_stops(store, [record], killed, now)
