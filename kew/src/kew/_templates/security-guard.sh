@@ -586,9 +586,10 @@ check_segment() {
             actual_root=$(realpath "$actual_root" 2>/dev/null || printf '%s' "$actual_root")
         fi
         ALLOWED_BRANCH_PREFIX="agent/issue-"
+        PROTECTED_BASE_BRANCH="main"
         assigned_branch=""
         case "${AGENT_ASSIGNED_BRANCH:-}" in
-            ""|main|master|refs/heads/main|refs/heads/master) ;;
+            ""|main|master|refs/heads/main|refs/heads/master|"$PROTECTED_BASE_BRANCH"|"refs/heads/$PROTECTED_BASE_BRANCH") ;;
             *) assigned_branch="$AGENT_ASSIGNED_BRANCH" ;;
         esac
         if [ -z "$current_branch" ]; then

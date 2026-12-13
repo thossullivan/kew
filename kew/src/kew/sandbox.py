@@ -407,29 +407,67 @@ AGENT_BRANCH_ENV = "AGENT_ASSIGNED_BRANCH"
 WORK_MOUNT_PATH = "/work"
 
 
-def checked_out_branch(checkout_dir: Path) -> str | None:
-    """Read the checked-out short branch name without running git."""
-    dot_git = Path(checkout_dir) / ".git"
+_GIT_HEAD_MAX_BYTES = 4096
+
+
+def _read_regular_git_text(path: Path) -> str | None:
+    """Read a regular non-symlink git metadata file without blocking on FIFOs."""
+    flags = (
+        os.O_RDONLY
+        | os.O_NONBLOCK
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NOCTTY", 0)
+    )
     try:
-        if dot_git.is_file():
-            raw = dot_git.read_text(encoding="utf-8", errors="replace").strip()
-            if not raw.startswith("gitdir:"):
-                return None
-            git_dir = Path(raw.removeprefix("gitdir:").strip())
-            if not git_dir.is_absolute():
-                git_dir = (dot_git.parent / git_dir).resolve()
-            head_path = git_dir / "HEAD"
-        elif dot_git.is_dir():
-            head_path = dot_git / "HEAD"
-        else:
-            return None
-        head = head_path.read_text(encoding="utf-8", errors="replace").strip()
+        fd = os.open(path, flags)
     except OSError as exc:
         logging.getLogger(__name__).warning(
-            "Cannot read checked-out branch for %s: %s", checkout_dir, exc
+            "Cannot open git metadata %s: %s", path, exc
         )
         return None
-    if not head.startswith("ref: refs/heads/"):
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        raw = os.read(fd, _GIT_HEAD_MAX_BYTES)
+    except OSError as exc:
+        logging.getLogger(__name__).warning(
+            "Cannot read git metadata %s: %s", path, exc
+        )
+        return None
+    finally:
+        os.close(fd)
+    return raw.decode("utf-8", errors="replace").strip()
+
+
+def _resolve_verified_git_dir(checkout_dir: Path) -> Path | None:
+    """Return a validated git directory without following symlinks."""
+    from kew.policy import _git_dir_refusal
+
+    dot_git = Path(checkout_dir) / ".git"
+    if dot_git.is_symlink() or not dot_git.exists():
+        return None
+    if dot_git.is_dir():
+        git_dir = dot_git
+    else:
+        pointer = _read_regular_git_text(dot_git)
+        if not pointer or not pointer.startswith("gitdir:"):
+            return None
+        target = Path(pointer.removeprefix("gitdir:").strip())
+        git_dir = target if target.is_absolute() else (dot_git.parent / target)
+        if git_dir.is_symlink():
+            return None
+    if _git_dir_refusal(git_dir) is not None:
+        return None
+    return git_dir
+
+
+def checked_out_branch(checkout_dir: Path) -> str | None:
+    """Read the checked-out short branch name without running git."""
+    git_dir = _resolve_verified_git_dir(checkout_dir)
+    if git_dir is None:
+        return None
+    head = _read_regular_git_text(git_dir / "HEAD")
+    if not head or not head.startswith("ref: refs/heads/"):
         return None
     branch = head.removeprefix("ref: refs/heads/").strip()
     if not branch or "\n" in branch or "\r" in branch:

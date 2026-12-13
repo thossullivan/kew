@@ -251,7 +251,7 @@ def extract_failed_logs(
     lines = result.stdout.splitlines()
     if len(lines) > max_lines:
         lines = lines[-max_lines:]
-    return "\n".join(lines) + "\n" if lines else ""
+    return _redact_ci_log("\n".join(lines) + "\n") if lines else ""
 
 
 _URL_USERINFO_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@]+@")

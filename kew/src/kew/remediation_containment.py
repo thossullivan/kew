@@ -24,6 +24,7 @@ from kew.sandbox import (
     POSTURE_SANDBOXED,
     SandboxImageUnmapped,
     SandboxRuntimeUnavailable,
+    _injected_credentials,
     detect_runtime_cached,
     emit_resolved_posture,
     require_certified_boundary,
@@ -97,7 +98,11 @@ def resolve_remediation_containment(
             image=containment.image,
             direct=inference_transport is None
             or inference_transport.mode != "switchyard",
-            model=inference_transport.model if inference_transport is not None else "",
+            model=(
+                inference_transport.requested_model
+                if inference_transport is not None
+                else ""
+            ),
         )
         if warning:
             _warn(warning)
@@ -129,15 +134,25 @@ def _resolve_remediation_route(
             store=store,
             direct=direct_route(inference_transport),
             gateway_launch=False,
-            model=inference_transport.model if inference_transport is not None else "",
+            model=(
+                inference_transport.requested_model
+                if inference_transport is not None
+                else ""
+            ),
         )
         return RemediationContainment(posture=decision.posture, image=decision.image)
 
-    return _resolve_permitted_host_fallback(config, runner, store)
+    return _resolve_permitted_host_fallback(
+        config, runner, store, inference_transport=inference_transport
+    )
 
 
 def _resolve_permitted_host_fallback(
-    config: DispatchConfig, runner: str, store: object | None
+    config: DispatchConfig,
+    runner: str,
+    store: object | None,
+    *,
+    inference_transport: ResolvedInferenceTransport | None = None,
 ) -> RemediationContainment:
     """Contain this run if every prerequisite is there, else name the one missing.
 
@@ -171,11 +186,18 @@ def _resolve_permitted_host_fallback(
             reason=f"no [sandbox.images] mapping for runner {runner!r}",
         )
 
-    return _resolve_remediation_credential(config, runner, image, store)
+    return _resolve_remediation_credential(
+        config, runner, image, store, inference_transport=inference_transport
+    )
 
 
 def _resolve_remediation_credential(
-    config: DispatchConfig, runner: str, image: str, store: object | None
+    config: DispatchConfig,
+    runner: str,
+    image: str,
+    store: object | None,
+    *,
+    inference_transport: ResolvedInferenceTransport | None = None,
 ) -> RemediationContainment:
     required = runner_credential_env_vars(runner)
     if not required:
@@ -183,7 +205,12 @@ def _resolve_remediation_credential(
             posture="uncontained_flow",
             reason=f"runner {runner!r} declares no in-container credential",
         )
-    if not _any_env_set(required):
+    model = (
+        inference_transport.requested_model if inference_transport is not None else ""
+    )
+    if not _injected_credentials(
+        required, direct=direct_route(inference_transport), model=model
+    ):
         resolve_transport_sandbox(
             config.sandbox, runner=runner, store=store, gateway_launch=False
         )

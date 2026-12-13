@@ -164,6 +164,10 @@ def test_ci_fix_resolves_custom_github_prefix_and_redacts_ci_logs(
     assert "x" * 32 not in extracted
     assert "s" * 24 not in extracted
 
+    failed_logs = ci_fix.extract_failed_logs(run_id="12345", repo="owner/repo")
+    assert "x" * 32 not in failed_logs
+    assert "s" * 24 not in failed_logs
+
     prompt = ci_fix.build_ci_fix_prompt(
         pr_number=12,
         issue_number=42,
@@ -303,3 +307,64 @@ def test_security_guard_admits_custom_prefix_and_assigned_branch_but_blocks_main
         },
     )
     assert "deny" in main_denied
+
+    custom_base_config = DispatchConfig()
+    custom_base_config.branches.prefix = "kew/"
+    custom_base_config.branches.base = "develop"
+    custom_base_hook = tmp_path / "security-guard-develop.sh"
+    security.generate_security_hook(custom_base_hook, custom_base_config)
+    develop_repo = _init_repo_with_branch(tmp_path / "dev-box", "develop")
+    dev_res = subprocess.run(
+        ["bash", str(custom_base_hook)],
+        input=payload,
+        text=True,
+        capture_output=True,
+        cwd=str(develop_repo),
+        env={
+            **os.environ,
+            "AGENT_ASSIGNED_WORKTREE": str(develop_repo.resolve()),
+            "AGENT_ASSIGNED_BRANCH": "develop",
+        },
+        check=False,
+    )
+    assert "deny" in dev_res.stdout
+
+
+def test_checked_out_branch_refuses_symlinks_and_forged_gitdir(tmp_path: Path) -> None:
+    real_repo = _init_repo_with_branch(tmp_path / "real", "feature/real")
+    sym_dir = tmp_path / "sym-checkout"
+    sym_dir.mkdir()
+    (sym_dir / ".git").symlink_to(real_repo / ".git")
+    assert sandbox.checked_out_branch(sym_dir) is None
+
+    forged = tmp_path / "forged-checkout"
+    forged.mkdir()
+    fake_gitdir = tmp_path / "fake-gitdir"
+    fake_gitdir.mkdir()
+    (fake_gitdir / "HEAD").write_text("ref: refs/heads/feature/spoofed\n")
+    (forged / ".git").write_text(f"gitdir: {fake_gitdir}\n")
+    assert sandbox.checked_out_branch(forged) is None
+
+
+def test_remediation_auto_fallback_admits_openrouter_provisioning_key_for_fx(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kew.inference_transport import resolve_inference_transport
+    from kew.remediation_containment import _resolve_remediation_credential
+    from kew.runners.fx import FxRunner
+
+    monkeypatch.delenv("KEW_FX_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "or-prov-" + "p" * 24)
+    config = DispatchConfig()
+    config.sandbox.enabled = "auto"
+    transport = resolve_inference_transport(
+        config, FxRunner(), "openrouter/anthropic/claude-sonnet-4-6"
+    )
+    result = _resolve_remediation_credential(
+        config,
+        "fx",
+        "kew-agent-fx:latest",
+        store=None,
+        inference_transport=transport,
+    )
+    assert "no fx credential" not in (result.reason or "")

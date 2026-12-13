@@ -901,6 +901,7 @@ def _resolve_containment_for_run(
     issue_number: int,
     branch_name: str,
     inference_transport: ResolvedInferenceTransport,
+    item_id: str | None = None,
 ) -> RemediationContainment:
     """Record containment refusals before the command handles their exit."""
     try:
@@ -920,6 +921,7 @@ def _resolve_containment_for_run(
                 run_id=run_id,
                 run_kind="resolve",
                 issue_num=issue_number,
+                item_id=item_id or None,
                 branch=branch_name,
             )
         except Exception as audit_exc:
@@ -970,6 +972,7 @@ def _run_resolve(
         issue_number=issue_number,
         branch_name=branch_name,
         inference_transport=inference_transport,
+        item_id=item_id,
     )
     _log(f"Checking out worktree for PR #{pr_number} (branch: {branch_name})...")
     worktree_dir, conflict_info = checkout_existing_worktree(

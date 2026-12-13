@@ -43,11 +43,16 @@ def render_security_hook(config: DispatchConfig) -> str:
     )
 
     branch_prefix = _shell_escape(config.branches.prefix or "agent/issue-")
+    base_branch = _shell_escape(config.branches.base or "main")
     content = template.replace("# EXTRA_PREFIX_PATTERNS", extra_prefix)
     content = content.replace("# EXTRA_EXACT_PATTERNS", extra_exact)
-    return content.replace(
+    content = content.replace(
         'ALLOWED_BRANCH_PREFIX="agent/issue-"',
         f'ALLOWED_BRANCH_PREFIX="{branch_prefix}"',
+    )
+    return content.replace(
+        'PROTECTED_BASE_BRANCH="main"',
+        f'PROTECTED_BASE_BRANCH="{base_branch}"',
     )
 
 
