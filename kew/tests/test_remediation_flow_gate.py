@@ -690,7 +690,9 @@ def _round17_linear_child(scene, monkeypatch, tracker):
 
     monkeypatch.setenv("LINEAR_API_KEY", "test-key")
     monkeypatch.setattr("kew.linear.client.LinearClient", lambda *_: object())
-    monkeypatch.setattr("kew.linear.tracker.LinearTracker", lambda *_: tracker)
+    monkeypatch.setattr(
+        "kew.linear.tracker.LinearTracker", lambda *_args, **_kwargs: tracker
+    )
     tracker.claim_state.return_value = {"id": "started", "name": "In Progress"}
     tracker.claim_assignee.return_value = "viewer"
     monkeypatch.setattr(epic, "_require_dispatch_child_runner", lambda *_: None)

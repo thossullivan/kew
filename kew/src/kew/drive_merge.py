@@ -1052,7 +1052,11 @@ class DriveMerger:
         self, candidate: Candidate, pr_number: int, verifier: _CombinedVerify
     ) -> None:
         """Queue the merged PR's mutation report, against what was verified."""
-        if verifier.verified is None:
+        from kew.merge_verify import uses_monorepo_verify
+
+        if verifier.verified is None or not uses_monorepo_verify(
+            self.config, self.repo_root
+        ):
             return
         base_sha, merged_sha = verifier.verified
         self._report_queue().add(
@@ -1083,6 +1087,10 @@ class ReportQueue:
 
     def add(self, pending: PendingReport) -> None:
         """Queue *pending*'s report: the store holds the queue."""
+        from kew.merge_verify import uses_monorepo_verify
+
+        if not uses_monorepo_verify(self.config, self.repo_root):
+            return
         self._record(REPORT_QUEUED_EVENT, pending, strict=True)
 
     def _record(
@@ -1126,6 +1134,16 @@ class ReportQueue:
         if pending is None:
             return False
         ran.add(pending.merged_sha)
+        from kew.merge_verify import uses_monorepo_verify
+
+        if not uses_monorepo_verify(self.config, self.repo_root):
+            reason = (
+                "custom verify commands configured"
+                if self.config.verify.commands
+                else "not a kew monorepo"
+            )
+            self._record(REPORT_DROPPED_EVENT, pending, reason=reason)
+            return True
         try:
             report = self.report(
                 self.config,

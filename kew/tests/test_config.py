@@ -477,9 +477,12 @@ class TestReviewConfig:
             load_config(config_path=toml_file)
         assert exc_info.value.key == "[review].runner"
         message = str(exc_info.value)
-        assert "'claude-code' or empty" in message
+        assert "'claude-code, fx' or empty" in message
         assert f"got {runner!r}" in message
         assert "terminal stream event" in message
+
+    def test_fx_is_accepted_as_review_runner(self):
+        assert ReviewConfig.model_validate({"runner": "fx"}).runner == "fx"
 
     def test_runner_typo_rejected(self):
         with pytest.raises(ValidationError) as exc_info:

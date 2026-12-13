@@ -82,6 +82,7 @@ if TYPE_CHECKING:
     from kew.config import DispatchConfig
     from kew.graph.driver.review_stage import RemediationContext, Remediator
     from kew.run_store import RunStore
+    from kew.runners.protocol import AgentRunner
     from kew.worktree import ConflictInfo
 
 _logger = logging.getLogger(__name__)
@@ -100,10 +101,17 @@ def review_runner(config: DispatchConfig) -> str:
 def review_model(config: DispatchConfig) -> str:
     """The model the reviewer actually runs on.
 
-    The ``[review] model`` pin when set, else ``[agent] model``, else nothing
-    and the runner's own default.
+    The ``[review] model`` pin when set, else ``[agent] model`` only when
+    ``[agent]``'s effective runner matches the reviewer runner, else nothing so
+    the review runner uses its own default.
     """
-    return config.review.model or config.agent.model or ""
+    if config.review.model:
+        return config.review.model
+    from kew.runners.registry import effective_agent_runner
+
+    if config.agent.model and effective_agent_runner(config) == review_runner(config):
+        return config.agent.model
+    return ""
 
 
 REVIEW_POSTURE_FLOW = "adversarial review"
@@ -155,6 +163,8 @@ def _review_egress_refusal(
             runner=runner,
             runtime=config.sandbox.runtime,
             image=image,
+            direct=config.inference_transport.mode != "switchyard",
+            model=model,
         )
     except SandboxRuntimeUnavailable as exc:
         _logger.error("review: %s (for %s)", exc, ctx.item_id)
@@ -621,22 +631,43 @@ def _load_sidecar_findings(
 
 
 def _remediation_preflight_failure(
-    config: DispatchConfig, *, runner: str, store: RunStore
+    config: DispatchConfig,
+    *,
+    runner: str,
+    store: RunStore,
+    runner_obj: AgentRunner | None = None,
+    model: str = "",
 ) -> str | None:
     """Defer containment refusals to review's terminal record before credentials."""
+    from kew.inference_transport import (
+        TransportResolutionError,
+        resolve_inference_transport,
+    )
     from kew.remediation_containment import resolve_remediation_containment
     from kew.runner_preflight import runner_preflight_failure
     from kew.sandbox import SandboxRuntimeUnavailable
 
     try:
-        resolve_remediation_containment(config, runner=runner, store=store)
-    except SandboxRuntimeUnavailable as exc:
+        transport = (
+            resolve_inference_transport(config, runner_obj, model)
+            if runner_obj is not None
+            else None
+        )
+        containment = resolve_remediation_containment(
+            config,
+            runner=runner,
+            store=store,
+            inference_transport=transport,
+        )
+    except (SandboxRuntimeUnavailable, TransportResolutionError) as exc:
         _logger.warning(
             "review remediation: containment refusal for runner %r deferred to "
             "review dispatch; its outcome will hold the node (%s)",
             runner,
             exc,
         )
+        return None
+    if containment.posture == POSTURE_SANDBOXED:
         return None
     return runner_preflight_failure(config, runner_name=runner)
 
@@ -701,7 +732,11 @@ def _remediator(
 
             resolved = resolve_runner(config)
             failure = _remediation_preflight_failure(
-                config, runner=resolved.runner.name, store=store
+                config,
+                runner=resolved.runner.name,
+                store=store,
+                runner_obj=resolved.runner,
+                model=resolved.model,
             )
             if failure is not None:
                 reason = admission_refused_hold_reason(failure, ctx.item_id)

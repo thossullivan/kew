@@ -501,6 +501,7 @@ _SOURCE_READ_TEST = "frontend/src/lib/source-read.test.ts"
 
 _PROJECT = {
     "kew/scripts/verify.sh": 'echo "fixture verify.sh ran"\n',
+    "scripts/scan-agent-image.sh": "#!/bin/sh\nexit 0\n",
     "kew/src/kew/__init__.py": "",
     "kew/src/kew/models.json": "{}\n",
     "frontend/package.json": "{}\n",

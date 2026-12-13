@@ -1224,10 +1224,10 @@ class GitHubFactsReader:
     ) -> dict[str, dict[str, Any]] | None:
         """Resolve persisted PR URLs through bounded GitHub REST reads.
 
-        The complete batch fails closed when a URL is malformed, targets a
-        different repository, GitHub is unavailable, or a response has no
-        usable state.  Callers must not infer ``MERGED`` from a partial batch.
-        An empty input is a successful empty resolution and performs no call.
+        Each URL fails closed independently: malformed, foreign-repo, or failed
+        REST lookups are omitted rather than aborting proven results for other
+        URLs.  Oversized batches above ``_PERSISTED_PR_BATCH_LIMIT`` return
+        ``None``; an empty input returns ``{}`` and performs no call.
         """
         unique_urls = list(dict.fromkeys(pr_urls))
         if not unique_urls:
@@ -1235,18 +1235,14 @@ class GitHubFactsReader:
         if len(unique_urls) > _PERSISTED_PR_BATCH_LIMIT:
             return None
 
-        refs: list[tuple[str, int]] = []
+        resolved: dict[str, dict[str, Any]] = {}
         for url in unique_urls:
             number = self._persisted_pr_number(url)
             if number is None:
-                return None
-            refs.append((url, number))
-
-        resolved: dict[str, dict[str, Any]] = {}
-        for url, number in refs:
+                continue
             payload = self._persisted_pr_fact(url, number)
             if payload is None:
-                return None
+                continue
             resolved[url] = payload
         return resolved
 

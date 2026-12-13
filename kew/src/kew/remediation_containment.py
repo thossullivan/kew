@@ -95,6 +95,9 @@ def resolve_remediation_containment(
             runtime=config.sandbox.runtime,
             sidecar=inference_transport is not None and inference_transport.sidecar,
             image=containment.image,
+            direct=inference_transport is None
+            or inference_transport.mode != "switchyard",
+            model=inference_transport.model if inference_transport is not None else "",
         )
         if warning:
             _warn(warning)

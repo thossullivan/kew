@@ -24,7 +24,7 @@ import json
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -55,7 +55,7 @@ from kew.ids import (
     provider_from_config,
     validate_item_id,
 )
-from kew.pseudo_epics import REVIEW_EPIC_REF
+from kew.pseudo_epics import REVIEW_EPIC_REF, external_pr_item_id
 from kew.publication_canonical import PublicationHeld
 from kew.publication_credentials import (
     CredentialPublicationRefused,
@@ -224,16 +224,56 @@ def _standing_verdict(latest: ReviewRound | None, head: str) -> str | None:
     return latest.accepted_verdict
 
 
-def external_pr_item_id(pr_number: int) -> str:
-    """Synthetic ledger key for an external PR reviewed with ``--external``."""
-    if pr_number < 1:
-        raise ValueError(f"PR number must be positive, got {pr_number!r}")
-    return f"external-pr-{pr_number}"
-
-
 def _review_command_hint(pr_number: int, *, external: bool) -> str:
     flag = "--governed --external" if external else "--governed"
     return f"`kew review {flag} {pr_number}`"
+
+
+def _item_has_kew_ownership(store: RunStore, item_id: str) -> bool:
+    """Whether the ledger already tracks runs, holds, or reservations for *item_id*."""
+    if store.list_by_item(item_id):
+        return True
+    if any(hold.item_id == item_id for hold in store.list_all_epic_holds()):
+        return True
+    return any(
+        res.item_id == item_id for res in store.list_epic_reservations(REVIEW_EPIC_REF)
+    )
+
+
+def _external_ownership_refusal(
+    store: RunStore,
+    pr_number: int,
+    *,
+    branch: str,
+    head: str,
+    config: DispatchConfig,
+    repo: str,
+    labels_reader: LabelsReader,
+    force: bool,
+) -> StandaloneReviewResult | None:
+    """Refuse ``--external`` when kew already owns the PR, unless ``--force``."""
+    if force:
+        return None
+    try:
+        producer = recorded_head_producer(store, branch=branch, head_sha=head)
+    except (CredentialPublicationRefused, PublicationHeld):
+        producer = "recorded"
+    if producer is not None:
+        return _refused(
+            f"PR #{pr_number}: {branch} at {head[:12]} is already owned by kew; "
+            f"run `kew review --governed {pr_number}` without --external "
+            "(or pass --force)."
+        )
+    owned = _branch_refusal(branch, pr_number, config)
+    if not isinstance(owned, str):
+        return None
+    if _item_has_kew_ownership(store, owned):
+        return _refused(
+            f"PR #{pr_number}: {item_ref(owned)} is already tracked by kew; "
+            f"run `kew review --governed {pr_number}` without --external "
+            "(or pass --force)."
+        )
+    return _epic_refusal(store, pr_number, owned, labels_reader(owned, repo))
 
 
 def _preconditions(
@@ -497,6 +537,7 @@ def _post_precondition_refusal(
     item_id: str,
     head: str,
     *,
+    branch: str,
     config: DispatchConfig,
     repo: str,
     labels_reader: LabelsReader,
@@ -504,6 +545,19 @@ def _post_precondition_refusal(
     external: bool,
 ) -> StandaloneReviewResult | None:
     """Ledger, epic-ownership, and budget checks after PR preconditions pass."""
+    if external:
+        refusal = _external_ownership_refusal(
+            store,
+            pr_number,
+            branch=branch,
+            head=head,
+            config=config,
+            repo=repo,
+            labels_reader=labels_reader,
+            force=force,
+        )
+        if refusal is not None:
+            return refusal
     refusal = _item_refusal(store, pr_number, item_id, head, external=external)
     if refusal is not None:
         return refusal
@@ -536,6 +590,11 @@ def run_standalone_review(
     *external* reviews any open PR (regardless of branch naming or kew
     publication evidence) in read-only mode with remediation disabled.
     """
+    from kew.graph.driver.tick import reconcile_epic_reservations
+
+    reconcile_epic_reservations(
+        REVIEW_EPIC_REF, store, config, now=now or datetime.now(UTC)
+    )
     pr = pr_reader(pr_number, repo)
     checked = _preconditions(
         pr, pr_number, config=config, store=store, external=external
@@ -550,6 +609,7 @@ def run_standalone_review(
         pr_number,
         item_id,
         facts.head_oid,
+        branch=str(pr.get("headRefName") or ""),
         config=config,
         repo=repo,
         labels_reader=labels_reader,

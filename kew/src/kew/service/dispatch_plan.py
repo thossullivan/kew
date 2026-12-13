@@ -112,7 +112,9 @@ def _review_model(config: DispatchConfig, runner_name: str) -> tuple[str, str, s
     """``(model, source, field)`` for the review lane, as the launcher resolves it."""
     if config.review.model:
         return config.review.model, "kew.toml [review].model", "review.model"
-    if config.agent.model:
+    from kew.runners.registry import effective_agent_runner
+
+    if config.agent.model and effective_agent_runner(config) == runner_name:
         return config.agent.model, "kew.toml [agent].model", "agent.model"
     return "", f"{runner_name}'s own default", ""
 

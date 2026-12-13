@@ -820,6 +820,10 @@ def test_a_merge_that_fails_with_no_conflict_loses_only_the_held_out_check(
     half, which runs on the head alone, still runs and stands; the held-out
     half sits this try out and is not remembered for the head."""
     _, work, head = _repo(tmp_path, {"src/app/run.py": "VALUE = 1\n"})
+    (work / "kew" / "scripts").mkdir(parents=True, exist_ok=True)
+    (work / "kew" / "scripts" / "verify.sh").write_text("#!/bin/sh\nexit 0\n")
+    (work / "scripts").mkdir(parents=True, exist_ok=True)
+    (work / "scripts" / "scan-agent-image.sh").write_text("#!/bin/sh\nexit 0\n")
     config = _config(tmp_path, static=BANDIT)
     config.verify.held_out_before_review = True
     config.verify.host = "gcp"

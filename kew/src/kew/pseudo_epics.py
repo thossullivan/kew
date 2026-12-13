@@ -24,3 +24,10 @@ REVIEW_EPIC_REF = "review"
 PSEUDO_EPIC_REFS: tuple[str, ...] = (DELEGATION_EPIC_REF, REVIEW_EPIC_REF)
 """Every pseudo-epic ref — iterate this in reconcile/doctor sweeps so no
 pseudo-epic's stranded reservations become invisible."""
+
+
+def external_pr_item_id(pr_number: int) -> str:
+    """Synthetic ledger key for an external PR reviewed with ``--external``."""
+    if pr_number < 1:
+        raise ValueError(f"PR number must be positive, got {pr_number!r}")
+    return f"external-pr-{pr_number}"

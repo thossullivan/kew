@@ -113,6 +113,8 @@ def _repo(tmp_path: Path, extra: dict[str, str] | None = None) -> tuple[Path, st
     _git("config", "user.email", "t@t.t", cwd=work)
     _git("config", "user.name", "t", cwd=work)
     _write(work, "kew/src/app/__init__.py", "GREETING = 'hi'\n")
+    _write(work, "kew/scripts/verify.sh", "#!/usr/bin/env bash\nexit 0\n")
+    _write(work, "scripts/scan-agent-image.sh", "#!/usr/bin/env bash\nexit 0\n")
     _write(
         work,
         "kew/tests/test_pinned.py",

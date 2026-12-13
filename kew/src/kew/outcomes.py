@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1050,7 +1051,10 @@ def _github_adapter(
 
 
 def _linear_adapter(
-    config: DispatchConfig, judgment: NoChangeJudgment
+    config: DispatchConfig,
+    judgment: NoChangeJudgment,
+    *,
+    on_write: Callable[[], None] | None = None,
 ) -> _ItemAdapter | None:
     api_key = os.environ.get("LINEAR_API_KEY", "")
     if not api_key or config.tracker.type != "linear":
@@ -1059,19 +1063,23 @@ def _linear_adapter(
     from kew.linear.tracker import LinearTracker
 
     return _LinearItemAdapter(
-        judgment.source_id, LinearTracker(config, LinearClient(api_key))
+        judgment.source_id,
+        LinearTracker(config, LinearClient(api_key), on_write=on_write),
     )
 
 
 def no_change_item_adapter(
-    config: DispatchConfig, judgment: NoChangeJudgment
+    config: DispatchConfig,
+    judgment: NoChangeJudgment,
+    *,
+    on_write: Callable[[], None] | None = None,
 ) -> _ItemAdapter | None:
     """The adapter for the authority that owns this item, or None.
 
     None is an outage, not an error.
     """
     if judgment.source_kind == "linear":
-        return _linear_adapter(config, judgment)
+        return _linear_adapter(config, judgment, on_write=on_write)
     if judgment.source_kind == "github":
         return _github_adapter(config, judgment)
     return None
@@ -1516,8 +1524,13 @@ def synchronize_no_change(
     if judgment is None:
         raise ValueError(f"no no-change judgment {judgment_id!r}")
     stamp = now or datetime.now(UTC)
+    on_write = getattr(store, "invalidate_epic_graph_cache", None)
     resolved = (
-        adapter if adapter is not None else no_change_item_adapter(config, judgment)
+        adapter
+        if adapter is not None
+        else no_change_item_adapter(
+            config, judgment, on_write=on_write if callable(on_write) else None
+        )
     )
     results = []
     for job in store.list_outcome_sync_jobs(judgment_id):

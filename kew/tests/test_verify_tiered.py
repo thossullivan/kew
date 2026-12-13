@@ -69,6 +69,7 @@ _PROJECT = {
     "kew/scripts/verify.sh": (
         'echo "fixture verify.sh ran: KEW_VERIFY_SUITE=${KEW_VERIFY_SUITE:-all}"\n'
     ),
+    "scripts/scan-agent-image.sh": "#!/bin/sh\nexit 0\n",
     "kew/src/kew/__init__.py": "",
     "kew/src/kew/leaf.py": "VALUE = 1\n",
     "kew/src/kew/core.py": "VALUE = 2\n",

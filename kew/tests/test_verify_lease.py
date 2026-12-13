@@ -376,6 +376,14 @@ def _project(tmp_path: Path, *, here: bool = False) -> Path:
     where the CLI's project root points in tests."""
     repo = tmp_path if here else tmp_path / "project"
     (repo / "kew").mkdir(parents=True)
+    (repo / "kew" / "scripts").mkdir(parents=True)
+    (repo / "kew" / "scripts" / "verify.sh").write_text(
+        "#!/bin/sh\nexit 0\n", encoding="utf-8"
+    )
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "scan-agent-image.sh").write_text(
+        "#!/bin/sh\nexit 0\n", encoding="utf-8"
+    )
     for args in (
         ["init", "--quiet", "-b", "main", "."],
         ["commit", "--quiet", "--allow-empty", "-m", "base"],

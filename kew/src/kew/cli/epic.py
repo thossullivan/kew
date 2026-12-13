@@ -955,7 +955,11 @@ def _epic_driver_sources(
             branch_prefix=config.branches.prefix,
             host=resolved_host,
         )
-        return deps, facts, _LinearTracker(config, client)
+        return (
+            deps,
+            facts,
+            _LinearTracker(config, client, on_write=store.invalidate_epic_graph_cache),
+        )
     return (
         _c.make_github_source(repo=repo, epic_prefix=epic_prefix),
         _c.GitHubFactsReader(
@@ -3892,7 +3896,9 @@ def _prepare_linear_dispatch(
         )
         raise typer.Exit(2)
 
-    tracker = _LinearTracker(config, LinearClient(api_key))
+    tracker = _LinearTracker(
+        config, LinearClient(api_key), on_write=store.invalidate_epic_graph_cache
+    )
     try:
         issue_dict = tracker.fetch_issue(item_id)
     except LinearApiError as exc:

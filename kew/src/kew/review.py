@@ -72,6 +72,7 @@ from kew.prompt_addendum import (
     profile_version_id,
 )
 from kew.prompt_refusals import record_prompt_refusal
+from kew.pseudo_epics import external_pr_item_id
 from kew.publication import (
     PUBLICATION_CONFIGURATION_REFUSAL,
     PublicationError,
@@ -1039,6 +1040,7 @@ class _ReviewDispatch:
         self.pr_title: str = self.meta.get("title", "") or f"PR #{self.pr_number}"
 
         issue_number: int | None = _resolve_issue_number(pr_body, self.branch_name)
+        self._explicit_issue_number: int | None = issue_number
         if issue_number is None:
             issue_number = self.pr_number
         self.issue_number = issue_number
@@ -1157,14 +1159,20 @@ class _ReviewDispatch:
         if self.item_id is not None:
             return None
         owner = _branch_owner_item(self.store, self.branch_name)
+        explicit = (
+            str(self._explicit_issue_number)
+            if self._explicit_issue_number is not None
+            else None
+        )
+        external_key = external_pr_item_id(self.pr_number)
         occupant = review_occupant(
             self.pr_number,
-            items=(owner, str(self.issue_number)),
+            items=(owner, explicit, external_key),
             config=self.config,
             store=self.store,
         )
         if occupant is None:
-            occupant = self._reserve_standalone(owner or str(self.issue_number))
+            occupant = self._reserve_standalone(owner or explicit or external_key)
         if occupant is None:
             return None
         message = f"Review of PR #{self.pr_number} refused: {occupant}"
