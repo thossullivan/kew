@@ -288,6 +288,8 @@ _DOTTED_VERSION_RE = re.compile(r"(?<=\d)\.(?=\d)")
 def _lookup_lifecycle_entry(
     model: str, entries: Mapping[str, LifecycleEntry]
 ) -> LifecycleEntry | None:
+    if not isinstance(model, str):
+        return None
     entry = entries.get(model)
     if entry is not None:
         return entry

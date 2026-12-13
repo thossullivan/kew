@@ -3413,9 +3413,10 @@ def _run_one_canary(
             )
 
         try:
-            stdout, _ = proc.communicate(
-                input=_CANARY_PROMPT if use_stdin else None,
-                timeout=_CANARY_TIMEOUT_SECS,
+            stdout, _ = (
+                proc.communicate(input=_CANARY_PROMPT, timeout=_CANARY_TIMEOUT_SECS)
+                if use_stdin
+                else proc.communicate(timeout=_CANARY_TIMEOUT_SECS)
             )
         except subprocess.TimeoutExpired:
             with contextlib.suppress(ProcessLookupError, PermissionError):

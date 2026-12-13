@@ -137,7 +137,9 @@ def _item_spend_for_budget(
     else:
         return None
     return sum(
-        r.estimated_cost_usd for r in rows if r.run_kind not in PR_SUBJECT_RUN_KINDS
+        r.estimated_cost_usd
+        for r in rows
+        if getattr(r, "run_kind", None) not in PR_SUBJECT_RUN_KINDS
     )
 
 
@@ -260,6 +262,11 @@ def _dimension_spend(
     return recorded, worst_case, pending
 
 
+def _in_day_window(record: RunRecord, day_start: datetime) -> bool:
+    started_at = getattr(record, "started_at", None)
+    return started_at is None or started_at >= day_start
+
+
 def _spend_windows(
     store: RunStore, now: datetime
 ) -> tuple[list[RunRecord], list[RunRecord]]:
@@ -267,7 +274,10 @@ def _spend_windows(
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     week_start = day_start - timedelta(days=6)
     recent_records = store.list_since(week_start)
-    return [r for r in recent_records if r.started_at >= day_start], recent_records
+    return (
+        [r for r in recent_records if _in_day_window(r, day_start)],
+        recent_records,
+    )
 
 
 def _over_budget(recorded: float, worst_case: float, pending: int, cap: float) -> bool:

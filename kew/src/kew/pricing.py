@@ -135,6 +135,8 @@ _DOTTED_VERSION_RE = re.compile(r"(?<=\d)\.(?=\d)")
 
 def strip_vendor_model_prefix(model: str) -> tuple[str, str]:
     """Return ``(vendor, bare_model)`` for ``openrouter/<v>/<id>`` or ``<v>/<id>``."""
+    if not isinstance(model, str):
+        return "", ""
     trimmed = model.strip()
     lower = trimmed.lower()
     if lower.startswith("openrouter/"):
