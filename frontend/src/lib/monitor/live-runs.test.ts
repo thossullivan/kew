@@ -88,6 +88,7 @@ function run(over: Partial<Run> = {}): Run {
     ...FIXTURE[0],
     run_id: 'r1',
     issue_num: 2055,
+    item_id: null,
     status: 'running',
     started_at: null,
     finished_at: null,
