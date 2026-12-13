@@ -97,6 +97,8 @@ class _Origin:
         )
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.work)], check=True)
         _commit(self.work, "README.md", "hello\n")
+        _commit(self.work, "kew/scripts/verify.sh", "#!/bin/sh\nexit 0\n")
+        _commit(self.work, "scripts/scan-agent-image.sh", "#!/bin/sh\nexit 0\n")
         _git(self.work, "push", "-q", str(self.origin), "main")
         subprocess.run(
             ["git", "clone", "-q", str(self.origin), str(self.clone)], check=True

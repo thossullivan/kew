@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from support.kew_published import published_by_kew
 
 from kew.config import DispatchConfig
@@ -48,6 +49,24 @@ def test_mixed_runner_review_model_and_fx_verdict_stream() -> None:
     assert review_model(mixed) == ""
     assert _review_model(mixed, "claude-code")[0] == ""
 
+    inferred_codex = DispatchConfig.model_validate(
+        {
+            "agent": {"model": "gpt-5"},
+            "review": {"adversarial": True},
+        }
+    )
+    assert review_model(inferred_codex) == ""
+    assert _review_model(inferred_codex, "claude-code")[0] == ""
+
+    inferred_claude = DispatchConfig.model_validate(
+        {
+            "agent": {"model": "claude-opus-4-6"},
+            "review": {"adversarial": True, "runner": "fx"},
+        }
+    )
+    assert review_model(inferred_claude) == ""
+    assert _review_model(inferred_claude, "fx")[0] == ""
+
     matched = DispatchConfig.model_validate(
         {
             "agent": {"runner": "fx", "model": "openrouter/openai/gpt-5"},
@@ -83,6 +102,42 @@ def test_mixed_runner_review_model_and_fx_verdict_stream() -> None:
     assert err_payload["is_error"] is True
     assert err_payload["subtype"] == "error"
     assert _result_event_refusal(err_payload) is not None
+
+
+def test_sandboxed_remediation_preflight_skips_host_binary_and_threads_transport(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kew.graph.driver.review_launcher import _remediation_preflight_failure
+    from kew.runners import resolve_runner
+
+    cfg = DispatchConfig.model_validate(
+        {
+            "agent": {"runner": "fx", "model": "openrouter/openai/gpt-5"},
+            "inference_transport": {
+                "mode": "switchyard",
+                "switchyard": {
+                    "endpoint": "http://127.0.0.1:8790",
+                    "route": "default",
+                    "expected_version": "0.1.0",
+                },
+            },
+            "sandbox": {"enabled": True, "runtime": "docker"},
+        }
+    )
+    resolved = resolve_runner(cfg)
+    monkeypatch.setattr("shutil.which", lambda _cmd: None)
+    monkeypatch.setattr("kew.sandbox.detect_runtime_cached", lambda _sb: "docker")
+    with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
+        assert (
+            _remediation_preflight_failure(
+                cfg,
+                runner=resolved.runner.name,
+                store=store,
+                runner_obj=resolved.runner,
+                model=resolved.model,
+            )
+            is None
+        )
 
 
 def test_standalone_review_reconciles_dead_reservations_and_guards_external_ownership(
@@ -194,6 +249,12 @@ def test_external_repo_verify_skips_monorepo_mutation_and_held_out(
     assert any(h.name == HELD_OUT_HALF and h.kind == "skipped" for h in results)
 
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
+        gh_calls: list[list[str]] = []
+
+        def record_gh(cmd: list[str], **_kwargs: Any) -> Any:
+            gh_calls.append(cmd)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
         merger = DriveMerger(
             config=cfg,
             store=store,
@@ -201,17 +262,45 @@ def test_external_repo_verify_skips_monorepo_mutation_and_held_out(
             repo_root=tmp_path,
             reader=lambda: None,  # type: ignore[arg-type, return-value]
             provider="github",
+            run=record_gh,
         )
         verifier = _CombinedVerify(
             rule=cfg.drive.merge,
-            run=lambda *_args, **_kwargs: SimpleNamespace(
-                returncode=0, stdout="", stderr=""
-            ),
+            run=record_gh,
             verify=lambda *_args, **_kwargs: None,
             verified=("b" * 40, "a" * 40),
         )
         merger._queue_report(Candidate("1", "e", "a" * 40), 12, verifier)
         assert merger.reports == []
+
+        from kew.drive_merge import (
+            REPORT_DROPPED_EVENT,
+            REPORT_QUEUED_EVENT,
+            PendingReport,
+        )
+
+        queue = merger._report_queue()
+        queue.add(PendingReport("1", 12, "b" * 40, "a" * 40))
+        assert queue.owed() == []
+
+        queue._record(
+            REPORT_QUEUED_EVENT,
+            PendingReport("1", 12, "b" * 40, "a" * 40),
+            strict=True,
+        )
+        assert len(queue.owed()) == 1
+        queue.run_owed()
+        assert queue.owed() == []
+        assert gh_calls == []
+        assert len(store.list_audit_events(event=REPORT_DROPPED_EVENT)) == 1
+
+    bare_ext = DispatchConfig.model_validate(
+        {"commands": {"ci": ""}, "verify": {"held_out_before_review": True}}
+    )
+    bare_ext.verify.host = "gcp"
+    bare_results: list[_Half] = []
+    assert HELD_OUT_HALF not in _runnable_halves(bare_ext, tmp_path, (), bare_results)
+    assert any(h.name == HELD_OUT_HALF and h.kind == "skipped" for h in bare_results)
 
 
 class _FakeLinearClient:
@@ -313,6 +402,35 @@ def test_linear_facts_fallback_merge_settlement_and_reconciling_source_liveness(
         missed = reader.pr_facts(77)
         assert missed["state"] == "MERGED"
         assert fresh_calls == [77]
+
+        def partial_rest_gh(cmd: list[str], **_kwargs: Any) -> Any:
+            if cmd[:4] == ["gh", "api", "--method", "GET"]:
+                if cmd[4].endswith("/pulls/101"):
+                    return SimpleNamespace(
+                        returncode=0,
+                        stdout=json.dumps(
+                            {
+                                "number": 101,
+                                "state": "closed",
+                                "merged_at": "2026-12-12T12:00:00Z",
+                            }
+                        ),
+                        stderr="",
+                    )
+                return SimpleNamespace(returncode=1, stdout="", stderr="not found")
+            return SimpleNamespace(returncode=0, stdout="[]", stderr="")
+
+        real_gh_reader = GitHubFactsReader("o/r", run=partial_rest_gh)
+        partial_resolved = real_gh_reader.pr_facts_for_urls(
+            [
+                "https://github.com/o/r/pull/101",
+                "https://github.com/o/r/pull/404",
+                "https://github.com/other/repo/pull/999",
+            ]
+        )
+        assert partial_resolved is not None
+        assert list(partial_resolved) == ["https://github.com/o/r/pull/101"]
+        assert partial_resolved["https://github.com/o/r/pull/101"]["state"] == "MERGED"
 
         closed_items: list[str] = []
 

@@ -3020,7 +3020,9 @@ def _persisted_pr_facts(
 def _persisted_linear_pr_urls(
     graph: Graph, *, provider: str, store: RunStore
 ) -> dict[str, str]:
-    """Map local Linear nodes to their persisted GitHub PR URLs."""
+    """Map active or unreleased local Linear nodes to their persisted PR URLs."""
+    active_review = {r.item_id for r in store.list_epic_reservations(REVIEW_EPIC_REF)}
+    held_items = {h.item_id for h in store.list_all_epic_holds()}
     url_by_node: dict[str, str] = {}
     for node in graph.nodes.values():
         if node.external:
@@ -3028,6 +3030,12 @@ def _persisted_linear_pr_urls(
         try:
             item_id = validate_item_id(node.id, provider)
         except InvalidItemIdError:
+            continue
+        if (
+            node.status is NodeStatus.DONE
+            and item_id not in active_review
+            and item_id not in held_items
+        ):
             continue
         url = _persisted_pr_url(store, item_id)
         if url is not None:
@@ -3144,10 +3152,17 @@ def _reconcile_merged_linear(
 
     url_by_node = _persisted_linear_pr_urls(graph, provider=provider, store=store)
     merged: list[str] = []
+    open_url_nodes: set[str] = set()
     if url_by_node:
         urls = list(dict.fromkeys(url_by_node.values()))
         pr_by_url = _persisted_pr_facts(facts, urls)
         if pr_by_url is not None:
+            open_url_nodes = {
+                node_id
+                for node_id, url in url_by_node.items()
+                if (pr := pr_by_url.get(url)) is not None
+                and str(pr.get("state", "")).upper() == "OPEN"
+            }
             merged.extend(
                 _settle_merged_linear_nodes(
                     graph,
@@ -3166,7 +3181,7 @@ def _reconcile_merged_linear(
         provider=provider,
         facts=facts,
         config=config,
-        skip_nodes=set(url_by_node) | set(merged),
+        skip_nodes=set(merged) | open_url_nodes,
     )
     if branch_merged:
         merged.extend(
@@ -3688,6 +3703,13 @@ def _closed_unmerged_stuck(
     )
 
 
+def _prepare_facts(graph: Graph, facts: GitHubFactsReader) -> None:
+    """Prepare the facts reader once for all local nodes in *graph*."""
+    prepare = getattr(facts, "prepare", None)
+    if callable(prepare):
+        prepare([node.id for node in graph.nodes.values() if not node.external])
+
+
 def _build_overlays(
     graph: Graph,
     *,
@@ -3701,6 +3723,7 @@ def _build_overlays(
     config: DispatchConfig,
     reconciled_merged_items: set[str] | None = None,
     reconcile_links: bool = False,
+    facts_prepared: bool = False,
 ) -> _Overlays:
     """Compute each epic-member node's `DriverStatus` + raw `NodeFacts`.
 
@@ -3712,9 +3735,8 @@ def _build_overlays(
     node_facts: dict[str, NodeFacts] = {}
     stuck: list[StuckNode] = []
     reconciled_merged_items = reconciled_merged_items or set()
-    prepare = getattr(facts, "prepare", None)
-    if callable(prepare):
-        prepare([node.id for node in graph.nodes.values() if not node.external])
+    if not facts_prepared:
+        _prepare_facts(graph, facts)
     prepared_node_facts = _materialize_node_facts(graph, provider, facts)
     if reconcile_links:
         _reconcile_github_links(
@@ -7154,6 +7176,7 @@ def _run_tick(
     retry_resource_failures(graph, epic_ref=name, store=store, config=config)
     _log_admission_refusals(store, name)
     _reconcile_no_change_effects(graph, store=store, provider=provider, now=now)
+    _prepare_facts(graph, facts)
     merged_linear = _reconcile_merged_linear(
         graph,
         provider=provider,
@@ -7177,6 +7200,7 @@ def _run_tick(
             validate_item_id(node_id, provider) for node_id in merged_linear
         },
         reconcile_links=True,
+        facts_prepared=True,
     )
     if provider == "github":
         _repair_closes_markers(overlays.node_facts, facts=facts, repo=repo)

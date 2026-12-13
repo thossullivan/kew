@@ -913,13 +913,9 @@ def is_kew_monorepo(repo_root: Path) -> bool:
     ).is_file()
 
 
-def uses_custom_verify(config: DispatchConfig, repo_root: Path) -> bool:
-    """Whether *repo_root* resolves to non-empty custom verify commands."""
-    if config.verify.commands:
-        return True
-    if is_kew_monorepo(repo_root):
-        return False
-    return bool(config.commands.ci.strip())
+def uses_monorepo_verify(config: DispatchConfig, repo_root: Path) -> bool:
+    """Whether *repo_root* uses kew's built-in monorepo verify & mutation pipeline."""
+    return not config.verify.commands and is_kew_monorepo(repo_root)
 
 
 def effective_verify_commands(
@@ -3700,10 +3696,13 @@ def run_mutation_report(
     :data:`MUTATION_EVENT`. ``None`` — nothing run, nothing recorded — while
     another job holds the host.
     """
-    if uses_custom_verify(config, repo_root):
-        return MutationReport(
-            outcome="skipped", reason="custom verify commands configured"
+    if not uses_monorepo_verify(config, repo_root):
+        reason = (
+            "custom verify commands configured"
+            if config.verify.commands
+            else "not a kew monorepo"
         )
+        return MutationReport(outcome="skipped", reason=reason)
     candidate = VerifyCandidate(
         ref=merged_sha,
         ref_sha=merged_sha,

@@ -188,6 +188,10 @@ def _candidate_repo(repo: Path, facts: Path) -> tuple[str, str]:
         encoding="utf-8",
     )
     (repo / "kew").mkdir()
+    (repo / "kew" / "scripts").mkdir()
+    (repo / "kew" / "scripts" / "verify.sh").write_text(
+        "#!/bin/sh\nexit 0\n", encoding="utf-8"
+    )
     (repo / "kew" / ".keep").write_text("", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "--quiet", "-m", "base")

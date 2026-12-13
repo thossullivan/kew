@@ -255,6 +255,18 @@ def get_runner(name: str) -> AgentRunner:
     return runner_classes[name]()
 
 
+def _match_runner_name_from_model(
+    model: str, runner_classes: dict[str, Callable[[], AgentRunner]]
+) -> str | None:
+    """Return the inferred runner name for *model*, or ``None`` if unmappable."""
+    for prefix, mapped_runner in _MODEL_PATTERNS:
+        if model.startswith(prefix):
+            return mapped_runner if mapped_runner in runner_classes else None
+    if "/" in model and "opencode" in runner_classes:
+        return "opencode"
+    return None
+
+
 def _infer_runner_name_from_model(
     model: str, runner_classes: dict[str, Callable[[], AgentRunner]]
 ) -> str:
@@ -324,6 +336,22 @@ def _resolve_route_entry(
         raise ValueError(f"Unknown runner {runner_name!r}. Available: {available}")
 
     return ResolvedRoute(runner=runner_classes[runner_name](), model=model)
+
+
+def effective_agent_runner(config: DispatchConfig) -> str | None:
+    """The runner ``[agent]`` resolves to when ``[routing]`` is not active.
+
+    Returns ``None`` when ``[agent] runner`` is omitted and ``[agent] model``
+    does not map to any known runner, so a reviewer never inherits an
+    unrecognized cross-runner model.
+    """
+    if config.agent.runner:
+        return config.agent.runner
+    if config.agent.model:
+        return _match_runner_name_from_model(
+            config.agent.model, _get_runner_factories()
+        )
+    return "claude-code"
 
 
 def resolve_runner(

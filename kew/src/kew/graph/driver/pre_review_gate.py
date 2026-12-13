@@ -410,18 +410,23 @@ def _runnable_halves(
 ) -> frozenset[str]:
     """The configured halves still due on the head that may run at all.
 
-    The held-out half never runs on the ``local`` host or when custom verify
-    commands govern the repository: it is skipped into *results* instead.
+    The held-out half never runs on the ``local`` host or outside kew's
+    built-in monorepo verify pipeline: it is skipped into *results* instead.
     """
-    from kew.merge_verify import uses_custom_verify
+    from kew.merge_verify import uses_monorepo_verify
 
     halves = configured_halves(config) - set(settled)
     if HELD_OUT_HALF in halves and config.verify.host == "local":
         detail = f"{HELD_OUT_GATE}: {HELD_OUT_CHECK_LOCAL_REFUSAL}"
         results.append(_Half(HELD_OUT_HALF, "skipped", detail=detail))
         return halves - {HELD_OUT_HALF}
-    if HELD_OUT_HALF in halves and uses_custom_verify(config, repo_root):
-        detail = f"{HELD_OUT_GATE}: custom verify commands configured"
+    if HELD_OUT_HALF in halves and not uses_monorepo_verify(config, repo_root):
+        reason = (
+            "custom verify commands configured"
+            if config.verify.commands
+            else "not a kew monorepo"
+        )
+        detail = f"{HELD_OUT_GATE}: {reason}"
         results.append(_Half(HELD_OUT_HALF, "skipped", detail=detail))
         return halves - {HELD_OUT_HALF}
     return halves
