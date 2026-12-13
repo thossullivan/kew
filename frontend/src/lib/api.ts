@@ -537,6 +537,8 @@ export type DispatchPlan = {
    * predates the field omits it, and that reads as "no command".
    */
   command?: string | null;
+  /** Whether `POST /api/run-requests` accepts a `--model` override for this project. */
+  model_override_allowed?: boolean;
 };
 
 /** One config field's effective value and the layer that won it. */

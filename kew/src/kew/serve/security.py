@@ -8,6 +8,7 @@ from __future__ import annotations
 import ipaddress
 import secrets
 from collections.abc import Callable, Iterable
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -50,12 +51,33 @@ def _normalize_host(host: str) -> str:
     return host
 
 
-def allowed_hosts(bind_host: str, port: int, expose: bool) -> set[str]:
+def _origin_hosts(origin: str) -> set[str]:
+    """Host header values admitted by one declared browser origin."""
+    parsed = urlsplit(origin.strip())
+    netloc = parsed.netloc.lower()
+    if not netloc:
+        return set()
+    admitted = {netloc}
+    if parsed.scheme == "https" and netloc.endswith(":443"):
+        admitted.add(netloc.removesuffix(":443"))
+    elif parsed.scheme == "http" and netloc.endswith(":80"):
+        admitted.add(netloc.removesuffix(":80"))
+    return admitted
+
+
+def allowed_hosts(
+    bind_host: str,
+    port: int,
+    expose: bool,
+    extra_origins: Iterable[str] = (),
+) -> set[str]:
     base = {"localhost", "127.0.0.1", "[::1]"}
     hosts: set[str] = set()
     for h in base:
         hosts |= _host_variants(h, port)
     hosts |= _host_variants(_normalize_host(bind_host), port)
+    for origin in extra_origins:
+        hosts |= _origin_hosts(origin)
     return hosts
 
 

@@ -46,7 +46,7 @@ import { reasonBody, rowSummary, rowWords, type RowWords } from '$lib/needs-you/
 import { parseInstant } from '$lib/time';
 import { itemRef } from '$lib/utils';
 import { attentionState, type WorkRow } from '$lib/work/list';
-import { epicHref } from '$lib/work/refs';
+import { epicHref, isPseudoEpic } from '$lib/work/refs';
 import { safeAppHref, safeHref } from '$lib/safe-href';
 
 /**
@@ -97,7 +97,7 @@ function linksFor(
   const links: DetailLink[] = [];
   const external: DetailLink[] = [];
   const place = placeOf(entry);
-  if (place.epic !== '') {
+  if (place.epic !== '' && !isPseudoEpic(place.epic)) {
     const node = place.item === '' ? '' : `?node=${encodeURIComponent(place.item)}`;
     links.push({
       key: 'epic',

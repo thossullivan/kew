@@ -40,6 +40,7 @@ import { rowSentence } from '$lib/needs-you/summary';
 import type { EpicNodeAttention } from '$lib/api';
 import { statusShape } from '$lib/factory/status';
 import { JUDGMENT_ROW_SOURCES } from '$lib/shell/header-state';
+import { isPseudoEpic } from '$lib/work/refs';
 import { armAction } from './waiting';
 import { labelTone, statusWord } from './render';
 
@@ -428,7 +429,8 @@ export function noEpicNeedsYou(
 ): NeedsYouReading {
   if (dashboard == null) return reading(0, false);
   const count =
-    dashboard.needs_you_no_epic ?? (dashboard.rows ?? []).filter((row) => !row.epic_ref).length;
+    dashboard.needs_you_no_epic ??
+    (dashboard.rows ?? []).filter((row) => !row.epic_ref || isPseudoEpic(row.epic_ref)).length;
   return reading(count, bucketUnavailable(dashboard.unavailable ?? []).length === 0);
 }
 

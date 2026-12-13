@@ -1242,7 +1242,7 @@ _PROVISIONABLE_CREDENTIAL_NAMES = frozenset({"OPENROUTER_API_KEY", "KEW_FX_API_K
 _SCANNABLE_PREFLIGHT_RUNNERS = frozenset({"fx", "custom"})
 
 
-def _is_provisionable_credential(
+def is_provisionable_credential(
     name: str, *, direct: bool = True, model: str = ""
 ) -> bool:
     """Whether *name* can be satisfied by ``OPENROUTER_PROVISIONING_KEY``."""
@@ -1251,6 +1251,9 @@ def _is_provisionable_credential(
     if name == "KEW_FX_API_KEY":
         return model.startswith("openrouter/")
     return True
+
+
+_is_provisionable_credential = is_provisionable_credential
 
 
 def _injected_credentials(

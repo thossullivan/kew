@@ -33,8 +33,9 @@ import { fmtUSD } from '$lib/epic/format';
 import { needsYouBlock } from '$lib/needs-you/block';
 import { runLink } from '$lib/run-links';
 import { safeHref } from '$lib/safe-href';
+import { runItemId } from '$lib/utils';
 import { stateWord, type WorkRow } from './list';
-import { epicHref, prRef } from './refs';
+import { epicHref, isPseudoEpic, prRef } from './refs';
 
 /** One breadcrumb segment. `href` is null for the segment you are already on. */
 export type Crumb = { key: string; text: string; href: string | null };
@@ -171,8 +172,13 @@ export type ItemHeaderModel = {
 export function headerCrumbs(row: WorkRow): Crumb[] {
   const crumbs: Crumb[] = [{ key: 'item', text: row.ref, href: null }];
   const epic = row.view?.identity.epic_ref ?? row.entry?.epic_ref;
-  if (epic != null && epic !== '')
-    crumbs.push({ key: 'epic', text: `epic ${epic}`, href: epicHref(epic) });
+  if (epic != null && epic !== '') {
+    crumbs.push({
+      key: 'epic',
+      text: isPseudoEpic(epic) ? epic : `epic ${epic}`,
+      href: isPseudoEpic(epic) ? null : epicHref(epic)
+    });
+  }
   return crumbs;
 }
 
@@ -193,7 +199,7 @@ export function itemSpend(
   let matched = 0;
   let current: number | null = null;
   for (const run of runs ?? []) {
-    if (String(run.issue_num) !== itemId) continue;
+    if (runItemId(run) !== itemId) continue;
     total += run.cost_usd ?? 0;
     matched += 1;
     if (runId !== null && run.run_id === runId) current = run.cost_usd ?? 0;

@@ -88,6 +88,7 @@ function run(over: Partial<Run> = {}): Run {
     ...FIXTURE[0],
     run_id: 'r1',
     issue_num: 2055,
+    item_id: null,
     status: 'running',
     started_at: null,
     finished_at: null,
@@ -296,13 +297,20 @@ describe('the item link', () => {
     expect(row.state).toBe(LIVE_RUN_STATE);
   });
 
-  it('keys a positive issue number and nothing else', () => {
+  it('keys a positive issue number or explicit item_id and nothing else', () => {
     expect(runItemKey(2055)).toBe('2055');
+    expect(runItemKey(0, 'external-pr-412')).toBe('external-pr-412');
+    expect(runItemKey(0, 'SFD-12')).toBe('SFD-12');
     expect(runItemKey(0)).toBe('');
     expect(runItemKey(-1)).toBe('');
     expect(runItemKey(null)).toBe('');
     expect(runItemKey(undefined)).toBe('');
     expect(runItemKey(Number.NaN)).toBe('');
+
+    const [extRow] = liveRunRows([run({ issue_num: 0, item_id: 'external-pr-412' })], NOW);
+    expect(extRow.ref).toBe('external-pr-412');
+    expect(extRow.itemId).toBe('external-pr-412');
+    expect(extRow.href).toBe('/work?item=external-pr-412');
   });
 });
 

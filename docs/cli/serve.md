@@ -168,15 +168,13 @@ kew does not terminate TLS itself. For HTTPS, front `kew serve` with a reverse p
 
 2. **Keep reads authenticated.** kew decides whether a read needs a session from the TCP **peer** address. A proxy that connects to kew over loopback looks like a loopback peer. kew asks for a session on any loopback read that carries a forwarding header (`Forwarded`, `Via`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Forwarded-Proto`, `X-Forwarded-Server`, `X-Real-IP`). That detection fails open: a proxy that adds none of them (nginx's default `proxy_pass`, HAProxy without `option forwardfor`, `stunnel`, `socat`, an `ssh -L` tunnel) gets every read served session-free to anyone who can reach it. Set `expose = true` (or pass `--expose`) so reads require a valid session regardless of peer or headers; it is the control for any proxy.
 
-3. **Forward the Host header.** kew rejects any request whose `Host` is not in its allowlist (DNS-rebinding defense). The allowlist is derived from the bind address, so configure the proxy to bind kew to the concrete address it connects to, and pass the client's `Host` through.
+3. **Forward the Host header.** kew rejects any request whose `Host` is not in its allowlist (DNS-rebinding defense). The allowlist includes the bind address and every host declared in `[flight_recorder].extra_origins`, so standard reverse proxies (Caddy, Traefik, nginx with `proxy_set_header Host $host`) can pass the client's `Host` through directly without rewriting it.
 
-Minimal Caddy example (Caddy auto-provisions TLS):
+Minimal Caddy example (Caddy auto-provisions TLS and forwards the client `Host` by default):
 
 ```caddyfile
 kew.example.com {
-    reverse_proxy 127.0.0.1:8765 {
-        header_up Host {upstream_hostport}
-    }
+    reverse_proxy 127.0.0.1:8765
 }
 ```
 

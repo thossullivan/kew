@@ -220,22 +220,33 @@ def epic_entries(
     return [e for e in entries if (e.epic_ref or "") == epic_ref]
 
 
-def needs_you_by_epic(entries: Iterable[DashboardRowDTO]) -> dict[str, int]:
-    """How many of the set each epic owns — one number per epic, from the set.
+NON_EPIC_REFS: frozenset[str] = frozenset({"standalone-review", "review", "delegation"})
+"""Synthetic hold/reservation refs that do not correspond to driven epics."""
 
-    An entry naming no epic is in no bucket.
+
+def _driven_epic_ref(epic_ref: str | None) -> str:
+    """Return *epic_ref* when it names a driven epic, else empty string."""
+    ref = epic_ref or ""
+    return "" if ref in NON_EPIC_REFS else ref
+
+
+def needs_you_by_epic(entries: Iterable[DashboardRowDTO]) -> dict[str, int]:
+    """How many of the set each driven epic owns — one number per epic, from the set.
+
+    An entry naming no epic or a non-driven pseudo-epic is counted in the
+    without-epic bucket instead.
     """
     counts: dict[str, int] = {}
     for entry in entries:
-        ref = entry.epic_ref or ""
+        ref = _driven_epic_ref(entry.epic_ref)
         if ref:
             counts[ref] = counts.get(ref, 0) + 1
     return counts
 
 
 def needs_you_without_epic(entries: Iterable[DashboardRowDTO]) -> int:
-    """How many of the set name no epic — the "no epic" bucket's size."""
-    return sum(1 for entry in entries if not entry.epic_ref)
+    """How many of the set belong to no driven epic — the "no epic" bucket's size."""
+    return sum(1 for entry in entries if not _driven_epic_ref(entry.epic_ref))
 
 
 def _without_executing(

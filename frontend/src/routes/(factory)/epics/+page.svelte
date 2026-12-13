@@ -594,6 +594,9 @@
         No epics driven yet — <span class="font-mono text-text-2">kew epic run &lt;name&gt;</span>
         records the first drain.
       </p>
+      {#if factoryPulse.dashboard && (!noEpic.known || noEpic.count > 0)}
+        <div class="border-t border-hair">{@render noEpicRow()}</div>
+      {/if}
     {:else}
       {#if roster.active.length === 0}
         <p class="py-10 text-center text-13 text-text-3">
