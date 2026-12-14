@@ -249,3 +249,24 @@ merge_context_ttl_minutes = 60
 # Best-effort by contract: a report failure never fails a run. See
 # docs/run-reports.md.
 enabled = true
+
+[verify.security_gate]
+receipt_path = ".kew/security-receipt.json"
+required_suites = [
+  "secret_redaction_and_gate",
+  "seam_contracts",
+  "gitleaks_hygiene",
+  "static_seam_invariants",
+]
+max_security_age_days = 14
+min_attacks_executed = 1
+max_reproduced_escapes = 0
+max_unlogged_blocks = 0
+max_p0 = 0
+max_p1 = 0
+require_tree_match = true
+expected_target_repo = "thossullivan/kew"
+require_signature = true
+
+[verify.security_gate.verifying_keys]
+"boundary-check-local-ed25519-v1" = "fb0c837ce6a21b775b7b8b866a2805ceee29048254aeddbae1bd5a03068ebfcc"
