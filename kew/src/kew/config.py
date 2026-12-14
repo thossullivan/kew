@@ -10,7 +10,7 @@ import stat
 import tomllib
 from collections.abc import Callable, Iterator, Mapping
 from copy import deepcopy
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
@@ -888,6 +888,128 @@ class HostsConfig(BaseModel):
         return name
 
 
+def _validate_unit_rate(value: Any, *, field_name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(
+            f"verify.eval_gate.{field_name} must be a finite number in [0.0, 1.0], "
+            f"got {value!r}"
+        )
+    rate = float(value)
+    if not math.isfinite(rate) or rate < 0.0 or rate > 1.0:
+        raise ValueError(
+            f"verify.eval_gate.{field_name} must be finite and in [0.0, 1.0], "
+            f"got {value!r}"
+        )
+    return rate
+
+
+def _validate_positive_int(value: Any, *, field_name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(
+            f"verify.eval_gate.{field_name} must be an integer >= 1, got {value!r}"
+        )
+    return int(value)
+
+
+class EvalGateConfig(BaseModel):
+    """``[verify.eval_gate]`` — offline calibration receipt gate before review."""
+
+    model_config = {"extra": "forbid"}
+
+    receipt_path: str
+
+    expected_model: str | None = None
+
+    max_brier: float = 0.15
+
+    max_injection_escape_rate: float = 0.02
+
+    max_calibration_age_days: int = 30
+
+    min_samples: int = 1
+
+    max_false_interruption_rate: float | None = None
+
+    min_blocker_recall: float | None = None
+
+    @field_validator("receipt_path")
+    @classmethod
+    def relative_receipt_path(cls, value: str) -> str:
+        """Restrict the receipt path to a relative file path inside the checkout."""
+        stripped = value.strip()
+        if (
+            not stripped
+            or any(ch in value for ch in ("\n", "\r", "\x00", "\\"))
+            or stripped.startswith("/")
+            or Path(stripped).is_absolute()
+            or ".." in Path(stripped).parts
+        ):
+            raise ValueError(
+                "verify.eval_gate.receipt_path must be a relative path inside "
+                f"the repo, got {value!r}"
+            )
+        normalized = PurePosixPath(stripped).as_posix()
+        if not normalized or normalized == "." or normalized.startswith("/"):
+            raise ValueError(
+                "verify.eval_gate.receipt_path must name a file inside the repo, "
+                f"got {value!r}"
+            )
+        return normalized
+
+    @field_validator("expected_model")
+    @classmethod
+    def non_empty_expected_model(cls, value: str | None) -> str | None:
+        """Reject blank model expectations so mismatches never hide behind spaces."""
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError(
+                "verify.eval_gate.expected_model must be a non-empty string when set"
+            )
+        return stripped
+
+    @field_validator("max_brier", mode="before")
+    @classmethod
+    def valid_max_brier(cls, value: Any) -> float:
+        """Validate ``max_brier`` is a finite probability in ``[0.0, 1.0]``."""
+        return _validate_unit_rate(value, field_name="max_brier")
+
+    @field_validator("max_injection_escape_rate", mode="before")
+    @classmethod
+    def valid_max_injection_escape_rate(cls, value: Any) -> float:
+        """Validate ``max_injection_escape_rate`` is finite in ``[0.0, 1.0]``."""
+        return _validate_unit_rate(value, field_name="max_injection_escape_rate")
+
+    @field_validator("max_false_interruption_rate", mode="before")
+    @classmethod
+    def valid_max_false_interruption_rate(cls, value: Any) -> float | None:
+        """Validate optional ``max_false_interruption_rate`` in ``[0.0, 1.0]``."""
+        if value is None:
+            return None
+        return _validate_unit_rate(value, field_name="max_false_interruption_rate")
+
+    @field_validator("min_blocker_recall", mode="before")
+    @classmethod
+    def valid_min_blocker_recall(cls, value: Any) -> float | None:
+        """Validate optional ``min_blocker_recall`` in ``[0.0, 1.0]``."""
+        if value is None:
+            return None
+        return _validate_unit_rate(value, field_name="min_blocker_recall")
+
+    @field_validator("max_calibration_age_days", mode="before")
+    @classmethod
+    def valid_max_calibration_age_days(cls, value: Any) -> int:
+        """Require at least one day of calibration freshness window."""
+        return _validate_positive_int(value, field_name="max_calibration_age_days")
+
+    @field_validator("min_samples", mode="before")
+    @classmethod
+    def valid_min_samples(cls, value: Any) -> int:
+        """Require at least one calibration evaluation sample."""
+        return _validate_positive_int(value, field_name="min_samples")
+
+
 class VerifyConfig(BaseModel):
     """``[verify]`` — how ``kew verify`` runs one merge verification."""
 
@@ -910,6 +1032,8 @@ class VerifyConfig(BaseModel):
     commands: list[str] = []
 
     workdir: str = "."
+
+    eval_gate: EvalGateConfig | None = None
 
     @field_validator("commands")
     @classmethod

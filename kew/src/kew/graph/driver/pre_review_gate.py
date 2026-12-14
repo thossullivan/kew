@@ -41,14 +41,21 @@ import shutil
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from functools import cache, partial
 from itertools import chain
 from pathlib import Path
 from typing import Literal
 
 from kew import work_dirs
-from kew.config import DispatchConfig
+from kew.config import DispatchConfig, EvalGateConfig
 from kew.credential_surface import redact_credentials
+from kew.eval_gate import (
+    EVAL_GATE_NAME,
+    MAX_RECEIPT_BYTES,
+    evaluate_eval_gate_bytes,
+    format_eval_gate_findings,
+)
 from kew.graph.driver.merge_queue import touched_gate_paths
 from kew.graph.driver.overlay import DriverStatus
 from kew.held_out_selection import FULL, SELECTED
@@ -70,7 +77,7 @@ from kew.review_contract import PRE_REVIEW_GATE_LOCATION, GateFinding
 from kew.review_delta import REVIEW_MODE_PRE_REVIEW_GATE
 from kew.run_store import RunStore
 from kew.sandbox import DEFAULT_IMAGE_RUNNER
-from kew.subprocess_utils import run
+from kew.subprocess_utils import run, run_bytes
 from kew.ui_check_modules import UI_CHECKS_DIR, touched_modules, uncovered_surfaces
 from kew.verification import (
     CONTAINED_VERIFICATION_POSTURE,
@@ -107,11 +114,13 @@ STATIC_GATE = "static checks"
 UI_CHECK_GATE = "ui-checks on the merge candidate"
 MERGE_GATE = "merges with the base"
 HELD_OUT_GATE = "held-out base tests on the merge candidate"
+EVAL_GATE_GATE = EVAL_GATE_NAME
 
 STATIC_HALF = "static"
 UI_HALF = "ui_check"
 HELD_OUT_HALF = "held_out"
-_HALVES = (STATIC_HALF, UI_HALF, HELD_OUT_HALF)
+EVAL_GATE_HALF = "eval_gate"
+_HALVES = (STATIC_HALF, UI_HALF, HELD_OUT_HALF, EVAL_GATE_HALF)
 
 _NOT_RUNNABLE_EXITS = frozenset({126, 127})
 
@@ -215,6 +224,8 @@ def configured_halves(config: DispatchConfig) -> frozenset[str]:
         halves.add(UI_HALF)
     if config.verify.held_out_before_review:
         halves.add(HELD_OUT_HALF)
+    if config.verify.eval_gate is not None:
+        halves.add(EVAL_GATE_HALF)
     return frozenset(halves)
 
 
@@ -367,6 +378,7 @@ def run_pre_review_gate(
     settled: Collection[str] = (),
     pr_body: str | None = None,
     store: RunStore | None = None,
+    now_utc: datetime | None = None,
 ) -> GateOutcome:
     """Run the configured gates on *head* that have not settled on it yet.
 
@@ -376,11 +388,11 @@ def run_pre_review_gate(
     """
     results: list[_Half] = []
     halves = _runnable_halves(config, repo_root, settled, results)
-    contained = halves - {HELD_OUT_HALF}
+    contained = halves - {HELD_OUT_HALF, EVAL_GATE_HALF}
     admission = _admission(config, contained, results)
     if admission is None:
         contained = frozenset()
-    if not contained and HELD_OUT_HALF not in halves:
+    if not contained and HELD_OUT_HALF not in halves and EVAL_GATE_HALF not in halves:
         return _combine(results)
     with ExitStack() as stack:
         dirs = _Dirs(stack)
@@ -392,6 +404,10 @@ def run_pre_review_gate(
             with_ui=UI_HALF in contained,
             with_merge=HELD_OUT_HALF in halves,
         )
+        if EVAL_GATE_HALF in halves and config.verify.eval_gate is not None:
+            results.append(
+                _eval_gate_half(config.verify.eval_gate, prepared, now_utc=now_utc)
+            )
         if admission is not None:
             stale = partial(_check_image_inputs_changed, config, prepared)
             runner = _Runner(prepared, dirs, admission, stale_image_inputs=stale)
@@ -495,6 +511,67 @@ def _check_image_inputs_changed(
     gated = touched_gate_paths(diff.stdout.split(), config.epic.merge_gate_paths)
     inputs = config.sandbox.check_image_inputs or _DEFAULT_CHECK_IMAGE_INPUTS
     return touched_gate_paths(gated, inputs)
+
+
+def _committed_receipt_bytes(
+    clone: Path, commit: str, receipt_path: str
+) -> tuple[bool, bytes | None]:
+    """Read *receipt_path* from *commit* via git objects, never the worktree."""
+    listed = _git(clone, "ls-tree", "-z", commit, "--", receipt_path, check=False)
+    entries = [entry for entry in listed.split("\0") if entry]
+    if not entries:
+        return False, None
+    meta, _, _ = entries[0].partition("\t")
+    parts = meta.split()
+    if len(parts) != 3:
+        return True, b""
+    mode, kind, oid = parts
+    if mode not in _REGULAR_MODES or kind != "blob":
+        return True, b""
+    size_text = _git(clone, "cat-file", "-s", oid, check=False).strip()
+    if not size_text.isdigit() or int(size_text) > MAX_RECEIPT_BYTES:
+        return True, b""
+    shown = run_bytes(
+        ["git", "-C", str(clone), "show", f"{commit}:{receipt_path}"],
+        env=checkout_object_env(),
+    )
+    return (True, shown.stdout) if shown.returncode == 0 else (True, b"")
+
+
+def _eval_gate_half(
+    eval_cfg: EvalGateConfig,
+    prepared: _Prepared,
+    *,
+    now_utc: datetime | None = None,
+) -> _Half:
+    """Evaluate the committed calibration receipt on head against base."""
+    now = now_utc if now_utc is not None else datetime.now(UTC)
+    head_present, head_raw = _committed_receipt_bytes(
+        prepared.clone, prepared.head, eval_cfg.receipt_path
+    )
+    head_verdict = evaluate_eval_gate_bytes(head_raw, eval_cfg, now_utc=now)
+    if head_verdict.passed:
+        return _Half(EVAL_GATE_HALF, "passed", ran=(EVAL_GATE_GATE,))
+    base_present, base_raw = _committed_receipt_bytes(
+        prepared.clone, prepared.base_sha, eval_cfg.receipt_path
+    )
+    base_verdict = evaluate_eval_gate_bytes(base_raw, eval_cfg, now_utc=now)
+    newly_added = head_present and not base_present
+    if base_verdict.passed or newly_added:
+        findings = format_eval_gate_findings(
+            head_verdict,
+            receipt_path=eval_cfg.receipt_path,
+            head_files=prepared.head_files,
+            head_sha=prepared.head,
+            base_sha=prepared.base_sha,
+        )
+        return _Half(EVAL_GATE_HALF, "failed", findings, ran=(EVAL_GATE_GATE,))
+    base_reasons = ", ".join(base_verdict.reasons)
+    detail = (
+        f"{EVAL_GATE_GATE} fails on base {prepared.base_sha[:12]} as well "
+        f"({base_reasons})"
+    )
+    return _Half(EVAL_GATE_HALF, "skipped", detail=detail, ran=(EVAL_GATE_GATE,))
 
 
 def _contained_halves(

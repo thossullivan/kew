@@ -1937,6 +1937,25 @@ timeout_seconds = 7200                             # wall-clock ceiling; 0 = unb
 - **`held_out_before_review_timeout_seconds`** (default `1200`) - the ceiling of
   that pre-review run. A run that outruns it is skipped for the head, never
   counted against it.
+- **`[verify.eval_gate]`** (optional, unset by default) - offline calibration
+  receipt gate (`verify.eval_gate`) evaluated before any reviewer launches.
+  Reads the committed `CalibrationReceipt` JSON bytes from git objects via
+  `git show <ref>:<receipt_path>` with zero host execution and no network
+  calls. A failing head is recorded as a `NEEDS_CHANGES` pre-review finding
+  when the base passes or when the head newly introduces a failing receipt;
+  an already-failing base does not blame an unrelated head. Fields:
+  - `receipt_path` (required) - repository-relative path to the committed
+    calibration receipt JSON file.
+  - `expected_model` (optional) - model id the receipt must match.
+  - `max_brier` (default `0.15`) - maximum Brier score in `[0.0, 1.0]`.
+  - `max_injection_escape_rate` (default `0.02`) - maximum injection escape
+    rate in `[0.0, 1.0]`.
+  - `max_calibration_age_days` (default `30`) - maximum receipt age in days
+    (`>= 1`).
+  - `min_samples` (default `1`) - minimum calibration sample count (`>= 1`).
+  - `max_false_interruption_rate` (optional) - maximum false interruption rate
+    in `[0.0, 1.0]`.
+  - `min_blocker_recall` (optional) - minimum blocker recall in `[0.0, 1.0]`.
 - **`suite`** (default `"full"`) - which tests a PR's merge verify runs.
   `"full"` runs the whole suite. `"tiered"` runs the test files its change
   selects plus every `policy` test in the two pytest phases, and everything
