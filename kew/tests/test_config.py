@@ -1704,7 +1704,7 @@ class TestAgentConfigRunnerField:
         toml_file = tmp_path / "kew.toml"
         toml_file.write_text(
             "[agent]\n"
-            'model = "claude-sonnet-4"\n'
+            'model = "claude-sonnet-5-5"\n'
             "[agent.claude_code]\n"
             "skip_permissions = false\n"
             "autocompact_pct = 50\n"
@@ -1855,15 +1855,15 @@ class TestRoutingConfigFromToml:
         toml_file = tmp_path / "kew.toml"
         toml_file.write_text("""\
 [routing]
-default = { runner = "claude-code", model = "claude-sonnet-4" }
+default = { runner = "claude-code", model = "claude-sonnet-5-5" }
 simple = { runner = "opencode", model = "ollama/deepseek-coder" }
-complex = { runner = "claude-code", model = "claude-opus-4" }
+complex = { runner = "claude-code", model = "claude-opus-5-5" }
 """)
         config = load_config(toml_file)
         assert config.routing is not None
         assert config.routing.default.runner == "claude-code"
         assert config.routing.simple.runner == "opencode"
-        assert config.routing.complex.model == "claude-opus-4"
+        assert config.routing.complex.model == "claude-opus-5-5"
         assert config.routing.medium is None
 
     def test_parse_mixed_shorthand(self, tmp_path):
@@ -1873,7 +1873,7 @@ complex = { runner = "claude-code", model = "claude-opus-4" }
         toml_file.write_text("""\
 [routing]
 default = "claude-code"
-complex = { runner = "claude-code", model = "claude-opus-4" }
+complex = { runner = "claude-code", model = "claude-opus-5-5" }
 """)
         config = load_config(toml_file)
         assert config.routing is not None
@@ -2612,15 +2612,15 @@ class TestRoutingModelOverrideResolution:
         toml = tmp_path / "kew.toml"
         toml.write_text(
             "[routing]\n"
-            'default = { runner = "claude-code", model = "claude-sonnet-4" }\n'
-            'medium = { runner = "claude-code", model = "claude-sonnet-4" }\n'
+            'default = { runner = "claude-code", model = "claude-sonnet-5-5" }\n'
+            'medium = { runner = "claude-code", model = "claude-sonnet-5-5" }\n'
         )
         with SqliteRunStore(str(tmp_path / "d.db")) as store:
             store.set_config_override(
                 field="routing.medium",
                 value_json='{"runner": "claude-code", "model": "claude-opus-4-8"}',
                 file_value_json=(
-                    '{"runner": "claude-code", "model": "claude-sonnet-4"}'
+                    '{"runner": "claude-code", "model": "claude-sonnet-5-5"}'
                 ),
                 set_at="2026-07-16T00:00:00+00:00",
                 set_by="tom",

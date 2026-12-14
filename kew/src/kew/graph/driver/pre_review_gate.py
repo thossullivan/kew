@@ -515,27 +515,27 @@ def _check_image_inputs_changed(
 
 def _committed_receipt_bytes(
     clone: Path, commit: str, receipt_path: str
-) -> tuple[bool, bytes | None]:
-    """Read *receipt_path* from *commit* via git objects, never the worktree."""
+) -> tuple[str | None, bytes | None]:
+    """Read *receipt_path* metadata and bytes from *commit* via git objects only."""
     listed = _git(clone, "ls-tree", "-z", commit, "--", receipt_path, check=False)
     entries = [entry for entry in listed.split("\0") if entry]
     if not entries:
-        return False, None
+        return None, None
     meta, _, _ = entries[0].partition("\t")
     parts = meta.split()
     if len(parts) != 3:
-        return True, b""
+        return meta, b""
     mode, kind, oid = parts
     if mode not in _REGULAR_MODES or kind != "blob":
-        return True, b""
+        return meta, b""
     size_text = _git(clone, "cat-file", "-s", oid, check=False).strip()
     if not size_text.isdigit() or int(size_text) > MAX_RECEIPT_BYTES:
-        return True, b""
+        return meta, b""
     shown = run_bytes(
         ["git", "-C", str(clone), "show", f"{commit}:{receipt_path}"],
         env=checkout_object_env(),
     )
-    return (True, shown.stdout) if shown.returncode == 0 else (True, b"")
+    return (meta, shown.stdout) if shown.returncode == 0 else (meta, b"")
 
 
 def _eval_gate_half(
@@ -546,18 +546,19 @@ def _eval_gate_half(
 ) -> _Half:
     """Evaluate the committed calibration receipt on head against base."""
     now = now_utc if now_utc is not None else datetime.now(UTC)
-    head_present, head_raw = _committed_receipt_bytes(
+    head_meta, head_raw = _committed_receipt_bytes(
         prepared.clone, prepared.head, eval_cfg.receipt_path
     )
     head_verdict = evaluate_eval_gate_bytes(head_raw, eval_cfg, now_utc=now)
     if head_verdict.passed:
         return _Half(EVAL_GATE_HALF, "passed", ran=(EVAL_GATE_GATE,))
-    base_present, base_raw = _committed_receipt_bytes(
+    base_meta, base_raw = _committed_receipt_bytes(
         prepared.clone, prepared.base_sha, eval_cfg.receipt_path
     )
     base_verdict = evaluate_eval_gate_bytes(base_raw, eval_cfg, now_utc=now)
-    newly_added = head_present and not base_present
-    if base_verdict.passed or newly_added:
+    receipt_modified = head_meta != base_meta or head_raw != base_raw
+    new_reasons = bool(set(head_verdict.reasons) - set(base_verdict.reasons))
+    if base_verdict.passed or receipt_modified or new_reasons:
         findings = format_eval_gate_findings(
             head_verdict,
             receipt_path=eval_cfg.receipt_path,

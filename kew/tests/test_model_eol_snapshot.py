@@ -153,7 +153,9 @@ def test_registry_loading_has_no_network_or_write_path(tmp_path: Path) -> None:
         config = load_config(config_path)
 
     assert rows
-    assert config.model_eol.snapshot_models[MODEL].status == "ok"
+    assert config.model_eol.snapshot_models[MODEL].status == "scheduled"
+    assert config.model_eol.snapshot_models[MODEL].date_precision == "tentative"
+    assert config.model_eol.snapshot_models["gpt-5.6-sol"].status == "ok"
     assert sorted(path.name for path in tmp_path.iterdir()) == before
 
 
@@ -166,7 +168,8 @@ def test_packaged_registry_is_the_default(tmp_path: Path) -> None:
     config = load_config(config_path)
 
     assert tuple(config.model_eol.snapshot_models) == _catalog_ids()
-    assert config.model_eol.snapshot_models[MODEL].status == "ok"
+    assert config.model_eol.snapshot_models[MODEL].status == "scheduled"
+    assert config.model_eol.snapshot_models["gpt-5.6-sol"].status == "ok"
 
 
 def test_explicit_snapshot_path_overrides_the_packaged_registry(
@@ -410,3 +413,143 @@ def test_untracked_registry_row_is_unverified_not_a_lifecycle_claim() -> None:
         "vendor/untracked-model: lifecycle unverified (untracked in the "
         "curated registry)"
     ]
+
+
+def test_snapshot_path_accepts_model_eol_feed_file_and_directory(
+    tmp_path: Path,
+) -> None:
+    feed_payload = {
+        "spec": "model-eol/0.1",
+        "publisher": "Anthropic",
+        "generated": "2026-12-14T12:00:00Z",
+        "source": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+        "models": [
+            {
+                "id": "claude-haiku-4-5-20251001",
+                "aliases": ["claude-haiku-4-5"],
+                "shutdown": "2026-10-15",
+                "date_precision": "tentative",
+            },
+            {
+                "id": "claude-sonnet-4-5-20250929",
+                "aliases": ["claude-sonnet-4-5"],
+                "announced": "2026-09-30",
+                "shutdown": "2026-11-30",
+                "replacement": "claude-sonnet-5-5",
+            },
+            {
+                "id": "claude-sonnet-5-5",
+            },
+        ],
+    }
+    feed_file = tmp_path / "anthropic.json"
+    feed_file.write_text(json.dumps(feed_payload), encoding="utf-8")
+    config_path = tmp_path / "kew.toml"
+    config_path.write_text(
+        '[agent]\nmodel = "claude-haiku-4-5"\n'
+        '[model_eol]\nsnapshot_path = "anthropic.json"\n',
+        encoding="utf-8",
+    )
+
+    config = load_config(config_path)
+
+    haiku = config.model_eol.snapshot_models["claude-haiku-4-5"]
+    assert haiku.status == "scheduled"
+    assert haiku.date_precision == "tentative"
+    retired = config.model_eol.snapshot_models["claude-sonnet-4-5"]
+    assert retired.status == "retired"
+    assert retired.shutdown == "2026-11-30"
+
+    feeds_dir = tmp_path / "feeds"
+    feeds_dir.mkdir()
+    (feeds_dir / "anthropic.json").write_text(
+        json.dumps(feed_payload), encoding="utf-8"
+    )
+    config_path.write_text(
+        '[agent]\nmodel = "claude-sonnet-5-5"\n[model_eol]\nsnapshot_path = "feeds"\n',
+        encoding="utf-8",
+    )
+    dir_config = load_config(config_path)
+    assert dir_config.model_eol.snapshot_models["claude-sonnet-5-5"].status == "ok"
+
+
+def test_snapshot_path_error_names_both_supported_formats(tmp_path: Path) -> None:
+    (tmp_path / "bad.json").write_text('{"oops": true}', encoding="utf-8")
+    config_path = tmp_path / "kew.toml"
+    config_path.write_text(
+        '[model_eol]\nsnapshot_path = "bad.json"\n', encoding="utf-8"
+    )
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(config_path)
+    assert "kew/model-lifecycle-registry@1" in excinfo.value.expectation
+    assert "model-eol/0.1" in excinfo.value.expectation
+    assert "written by kew model-eol" not in excinfo.value.expectation
+
+
+def test_retired_route_refuses_unless_explicitly_waived_and_tentative_never_refuses(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "kew.toml"
+    config_path.write_text(
+        "[routing]\n"
+        'default = { runner = "claude-code", model = "claude-sonnet-4-5" }\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(config_path)
+    assert excinfo.value.key == "routing.default.model"
+    assert "retired" in excinfo.value.fix
+    assert "allow_retired_models" in excinfo.value.fix
+
+    config_path.write_text(
+        "[routing]\n"
+        'default = { runner = "claude-code", model = "claude-sonnet-4-5" }\n'
+        "[model_eol]\n"
+        'allow_retired_models = ["claude-sonnet-4-5"]\n',
+        encoding="utf-8",
+    )
+    waived = load_config(config_path)
+    assert waived.routing is not None
+    assert waived.routing.default.model == "claude-sonnet-4-5"
+
+    config_path.write_text(
+        '[routing]\ndefault = { runner = "claude-code", model = "claude-haiku-4-5" }\n',
+        encoding="utf-8",
+    )
+    tentative = load_config(config_path)
+    assert tentative.model_eol.snapshot_models["claude-haiku-4-5"].status == "scheduled"
+    assert (
+        tentative.model_eol.snapshot_models["claude-haiku-4-5"].date_precision
+        == "tentative"
+    )
+
+
+def test_dispatch_preflight_refuses_retired_model_unless_waived() -> None:
+    from types import SimpleNamespace
+
+    from kew.config import DispatchConfig
+    from kew.dispatch_core import _preflight_pricing
+    from kew.model_eol_snapshot import RetiredModelError
+
+    config = DispatchConfig()
+    config.model_eol.snapshot_models = {
+        "claude-sonnet-4-5": LifecycleEntry(
+            status="retired",
+            provider="anthropic",
+            shutdown="2026-11-30",
+            replacement="claude-sonnet-5-5",
+        )
+    }
+    ctx = SimpleNamespace(config=config, model_override="claude-sonnet-4-5")
+    resolved = SimpleNamespace(
+        runner=SimpleNamespace(name="claude-code"),
+        model="claude-sonnet-5-5",
+    )
+
+    with pytest.raises(RetiredModelError, match="retired"):
+        _preflight_pricing(ctx, resolved)  # type: ignore[arg-type]
+
+    config.model_eol.allow_retired_models = ["claude-sonnet-4-5"]
+    _preflight_pricing(ctx, resolved)  # type: ignore[arg-type]

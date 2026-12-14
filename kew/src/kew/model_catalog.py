@@ -56,6 +56,8 @@ _PRICE_OPTIONAL_KEYS = frozenset(
 )
 _TIER_KEYS = frozenset({"above_prompt_tokens", "input_per_mtok", "output_per_mtok"})
 _LIFECYCLE_KEYS = frozenset({"status", "shutdown", "replacement", "evidence"})
+_LIFECYCLE_OPTIONAL_KEYS = frozenset({"date_precision"})
+_DATE_PRECISIONS = frozenset({"exact", "earliest", "tentative"})
 
 
 class CatalogError(ValueError):
@@ -100,6 +102,7 @@ class Lifecycle:
     shutdown: str | None
     replacement: str | None
     evidence: tuple[Evidence, ...]
+    date_precision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -273,9 +276,15 @@ def _evidence(value: Any, row: str) -> Evidence:
 
 
 def _lifecycle(value: Any, row: str) -> Lifecycle:
-    fields = _object(value, row, "lifecycle", _LIFECYCLE_KEYS)
+    fields = _object(value, row, "lifecycle", _LIFECYCLE_KEYS, _LIFECYCLE_OPTIONAL_KEYS)
     shutdown, replacement = fields["shutdown"], fields["replacement"]
     evidence = _list(fields["evidence"], row, "lifecycle.evidence")
+    raw_precision = fields.get("date_precision")
+    precision = (
+        None
+        if raw_precision is None
+        else _choice(raw_precision, row, "lifecycle.date_precision", _DATE_PRECISIONS)
+    )
     return Lifecycle(
         status=_choice(fields["status"], row, "lifecycle.status", _KNOWN_STATUSES),
         shutdown=None
@@ -285,6 +294,7 @@ def _lifecycle(value: Any, row: str) -> Lifecycle:
         if replacement is None
         else _text(replacement, row, "lifecycle.replacement"),
         evidence=tuple(_evidence(item, row) for item in evidence),
+        date_precision=precision,
     )
 
 

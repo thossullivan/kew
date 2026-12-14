@@ -47,6 +47,12 @@ def _new_row(payload: dict[str, Any]) -> dict[str, Any]:
         id=NEW_MODEL,
         display_name="Claude Opus 5.9",
         price={"input_per_mtok": 6.0, "output_per_mtok": 30.0, "tiers": []},
+        lifecycle={
+            "status": "ok",
+            "shutdown": None,
+            "replacement": None,
+            "evidence": base["lifecycle"]["evidence"],
+        },
         default_lanes=["default"],
         aliases=["claude-opus-5-9-20261101"],
     )

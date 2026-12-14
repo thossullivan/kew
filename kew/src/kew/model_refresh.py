@@ -4,10 +4,9 @@ Two sources feed the packaged model catalog (``models.json``):
 
 - prices from the OpenRouter models API (``$/token`` strings, stored as
   ``$/MTok``);
-- lifecycle from model-eol feeds (spec ``model-eol/0.1``: a JSON object
-  ``{"spec": "model-eol/0.1", "models": [...]}`` whose rows have the curated
-  registry row shape — ``id``, ``provider``, ``status``, ``shutdown``,
-  ``replacement``, ``evidence``).
+- lifecycle from ``model-eol/0.1`` feeds (HTTPS feed URLs, SHA-256-verified
+  ``model-eol/publication@0.1`` manifests, or local offline feed files and
+  directories).
 
 Fetched data is untrusted: it sets cost figures and routing facts. A source sets
 only a row's price and lifecycle. It never sets an id, display name, runner,
@@ -25,6 +24,7 @@ so a dispatch is priced the same way on every machine.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -33,40 +33,56 @@ import tempfile
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from kew.model_catalog import CatalogError, parse_catalog
-from kew.model_eol_snapshot import RegistryError, RegistryRow, _parse_row
+from kew.model_eol_feed import (
+    EOL_FEED_SPEC as EOL_FEED_SPEC,
+)
+from kew.model_eol_feed import (
+    EvaluatedLifecycle,
+    FeedError,
+    evaluate_feed_entry,
+    parse_model_eol_feed,
+)
 
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 OPENROUTER_PREFIX = "openrouter/"
-EOL_FEED_SPEC = "model-eol/0.1"
+EOL_PUBLICATION_SCHEMA = "model-eol/publication@0.1"
 PRICE_CEILING_PER_MTOK = 1000.0
 LARGE_CHANGE_RATIO = 2.0
 _FETCH_TIMEOUT_SECONDS = 30
 _MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 _PRICE_FIELDS = (("input_per_mtok", "prompt"), ("output_per_mtok", "completion"))
 _VERSION_DASH = re.compile(r"(?<=\d)-(?=\d)")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 Fetch = Callable[[str], Any]
+FetchBytes = Callable[[str], bytes]
 
 
 class RefreshError(ValueError):
     """Fetched data failed a check; nothing was written."""
 
 
-def fetch_json(url: str) -> Any:
-    """GET *url* over HTTPS and decode its JSON body."""
+def fetch_bytes(url: str) -> bytes:
+    """GET *url* over HTTPS and return raw response bytes within size limits."""
     if not url.startswith("https://"):
         raise RefreshError(f"refusing non-https source URL: {url!r}")
     with urllib.request.urlopen(url, timeout=_FETCH_TIMEOUT_SECONDS) as resp:  # nosec B310
         if not str(resp.geturl()).startswith("https://"):
             raise RefreshError(f"{url!r} redirected off https to {resp.geturl()!r}")
-        body = resp.read(_MAX_RESPONSE_BYTES + 1)
+        body: bytes = resp.read(_MAX_RESPONSE_BYTES + 1)
     if len(body) > _MAX_RESPONSE_BYTES:
         raise RefreshError(f"{url!r} answered more than {_MAX_RESPONSE_BYTES} bytes")
-    return json.loads(body)
+    return body
+
+
+def fetch_json(url: str) -> Any:
+    """GET *url* over HTTPS and decode its JSON body."""
+    return json.loads(fetch_bytes(url))
 
 
 @dataclass(frozen=True)
@@ -236,33 +252,55 @@ def _merge_prices(
     return errors
 
 
-def _feed_rows(payload: Any, url: str) -> tuple[list[RegistryRow], list[str]]:
-    if not isinstance(payload, Mapping) or payload.get("spec") != EOL_FEED_SPEC:
-        return [], [f"{url}: not a {EOL_FEED_SPEC} feed"]
-    models = payload.get("models")
-    if not isinstance(models, list):
-        return [], [f"{url}: feed 'models' must be a JSON array"]
-    rows: list[RegistryRow] = []
+def _feed_rows(
+    payload: Any,
+    source_label: str,
+    *,
+    now_utc: datetime | None = None,
+) -> tuple[list[EvaluatedLifecycle], list[str]]:
+    try:
+        feed = parse_model_eol_feed(
+            payload, now_utc=now_utc, check_future_generated=True
+        )
+    except FeedError as exc:
+        return [], [f"{source_label}: {exc}"]
+    rows: list[EvaluatedLifecycle] = []
     errors: list[str] = []
-    for index, item in enumerate(models):
+    for entry in feed.models:
         try:
-            rows.append(_parse_row(item))
-        except RegistryError as exc:
-            label = item.get("id") if isinstance(item, Mapping) else None
-            errors.append(f"{url}: row {label or f'#{index}'!r}: {exc}")
+            rows.append(
+                evaluate_feed_entry(
+                    entry,
+                    feed,
+                    now_utc=now_utc,
+                    require_https_evidence=True,
+                )
+            )
+        except FeedError as exc:
+            errors.append(f"{source_label}: row {entry.id!r}: {exc}")
     return rows, errors
 
 
-def _lifecycle_of(feed_row: RegistryRow) -> dict[str, Any]:
-    return {
+def _lifecycle_of(
+    feed_row: EvaluatedLifecycle, existing_evidence: list[dict[str, Any]]
+) -> dict[str, Any]:
+    evidence = (
+        [
+            {"kind": e.kind, "url": e.url, "checkedAt": e.checked_at}
+            for e in feed_row.evidence
+        ]
+        if feed_row.evidence
+        else existing_evidence
+    )
+    lifecycle: dict[str, Any] = {
         "status": feed_row.status,
         "shutdown": feed_row.shutdown,
         "replacement": feed_row.replacement,
-        "evidence": [
-            {"kind": e.kind, "url": e.url, "checkedAt": e.checked_at}
-            for e in feed_row.evidence
-        ],
+        "evidence": evidence,
     }
+    if feed_row.date_precision is not None:
+        lifecycle["date_precision"] = feed_row.date_precision
+    return lifecycle
 
 
 def _lifecycle_text(key: str, value: Any) -> str:
@@ -271,31 +309,165 @@ def _lifecycle_text(key: str, value: Any) -> str:
     return "null" if value is None else str(value)
 
 
+def _record_lifecycle_diff(
+    row: dict[str, Any], new: dict[str, Any], source_label: str, result: RefreshResult
+) -> None:
+    old = row["lifecycle"]
+    keys = ("status", "shutdown", "date_precision", "replacement", "evidence")
+    for key in keys:
+        old_val = old.get(key)
+        new_val = new.get(key)
+        if old_val != new_val:
+            result.lifecycle_changes.append(
+                Change(
+                    str(row["id"]),
+                    f"lifecycle.{key}",
+                    _lifecycle_text(key, old_val),
+                    _lifecycle_text(key, new_val),
+                    source_label,
+                )
+            )
+
+
 def _merge_lifecycle(
     rows: list[dict[str, Any]],
-    feed_rows: list[RegistryRow],
-    url: str,
+    feed_rows: list[EvaluatedLifecycle],
+    source_label: str,
     result: RefreshResult,
 ) -> None:
     by_name = {name: row for row in rows for name in (row["id"], *row["aliases"])}
     for feed_row in feed_rows:
-        row = by_name.get(feed_row.id)
+        candidates = (feed_row.id, *feed_row.aliases)
+        row = next((by_name[name] for name in candidates if name in by_name), None)
         if row is None:
-            result.new_ids.append((feed_row.id, url))
+            result.new_ids.append((feed_row.id, source_label))
             continue
-        new = _lifecycle_of(feed_row)
-        for key, value in new.items():
-            if row["lifecycle"][key] != value:
-                result.lifecycle_changes.append(
-                    Change(
-                        str(row["id"]),
-                        f"lifecycle.{key}",
-                        _lifecycle_text(key, row["lifecycle"][key]),
-                        _lifecycle_text(key, value),
-                        url,
-                    )
-                )
+        new = _lifecycle_of(feed_row, list(row["lifecycle"]["evidence"]))
+        _record_lifecycle_diff(row, new, source_label, result)
         row["lifecycle"] = new
+
+
+def _is_url(source: str) -> bool:
+    return source.startswith(("https://", "http://"))
+
+
+def _read_local_json(path: Path) -> tuple[bytes, Any]:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise RefreshError(f"unable to read local feed {path}: {exc}") from exc
+    try:
+        return raw, json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RefreshError(f"invalid JSON in local feed {path}: {exc}") from exc
+
+
+def _verify_sha256(raw: bytes, expected: str, label: str) -> None:
+    actual = hashlib.sha256(raw).hexdigest()
+    if actual != expected:
+        raise RefreshError(
+            f"{label}: SHA-256 mismatch (expected {expected}, got {actual})"
+        )
+
+
+def _validate_manifest_entry(item: Any, manifest_label: str) -> tuple[str, str]:
+    if not isinstance(item, Mapping):
+        raise RefreshError(f"{manifest_label}: feed entry must be a JSON object")
+    feed_url = item.get("url")
+    digest = item.get("sha256")
+    if not isinstance(feed_url, str) or not feed_url.startswith("https://"):
+        raise RefreshError(
+            f"{manifest_label}: feed entry url must be https: {feed_url!r}"
+        )
+    if not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest):
+        raise RefreshError(
+            f"{manifest_label}: feed entry {feed_url!r} has invalid sha256: {digest!r}"
+        )
+    return feed_url, digest
+
+
+def _resolve_manifest_feeds(
+    manifest: Mapping[str, Any],
+    manifest_label: str,
+    *,
+    local_dir: Path | None,
+    get_bytes: FetchBytes,
+) -> list[tuple[str, Any]]:
+    feeds = manifest.get("feeds")
+    if not isinstance(feeds, list) or not feeds:
+        raise RefreshError(
+            f"{manifest_label}: publication manifest has no 'feeds' array"
+        )
+    resolved: list[tuple[str, Any]] = []
+    for item in feeds:
+        feed_url, expected_sha = _validate_manifest_entry(item, manifest_label)
+        if local_dir is not None:
+            local_file = local_dir / "feeds" / Path(feed_url).name
+            raw, payload = _read_local_json(local_file)
+            _verify_sha256(raw, expected_sha, str(local_file))
+            resolved.append((str(local_file), payload))
+        else:
+            raw = get_bytes(feed_url)
+            _verify_sha256(raw, expected_sha, feed_url)
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise RefreshError(f"{feed_url}: invalid JSON: {exc}") from exc
+            resolved.append((feed_url, payload))
+    return resolved
+
+
+def _is_publication_manifest(payload: Any) -> bool:
+    return (
+        isinstance(payload, Mapping) and payload.get("schema") == EOL_PUBLICATION_SCHEMA
+    )
+
+
+def _load_local_eol_source(
+    path: Path, *, get_bytes: FetchBytes
+) -> list[tuple[str, Any]]:
+    if path.is_dir():
+        files = sorted(p for p in path.iterdir() if p.suffix == ".json")
+        if not files:
+            raise RefreshError(f"no .json feed files found in directory {path}")
+        return [(str(f), _read_local_json(f)[1]) for f in files]
+    _, payload = _read_local_json(path)
+    if _is_publication_manifest(payload):
+        return _resolve_manifest_feeds(
+            payload, str(path), local_dir=path.parent, get_bytes=get_bytes
+        )
+    return [(str(path), payload)]
+
+
+def _load_eol_source(
+    source: str,
+    *,
+    get_json: Fetch,
+    get_bytes: FetchBytes,
+) -> list[tuple[str, Any]]:
+    if source.startswith("http://"):
+        raise RefreshError(f"refusing non-https source URL: {source!r}")
+    if not source.startswith("https://"):
+        return _load_local_eol_source(Path(source), get_bytes=get_bytes)
+    payload = get_json(source)
+    if _is_publication_manifest(payload):
+        return _resolve_manifest_feeds(
+            payload, source, local_dir=None, get_bytes=get_bytes
+        )
+    return [(source, payload)]
+
+
+def _collect_eol_sources(
+    eol_feeds: Sequence[str],
+    eol_feeds_dir: Path | None,
+    eol_index: str | None,
+) -> list[str]:
+    sources = list(eol_feeds)
+    if eol_feeds_dir is not None:
+        sources.append(str(eol_feeds_dir))
+    if eol_index is not None:
+        sources.append(eol_index)
+    return sources
 
 
 _PROTECTED_KEYS = (
@@ -321,8 +493,13 @@ def refresh_catalog(
     catalog: Mapping[str, Any],
     *,
     eol_feeds: Sequence[str] = (),
+    eol_feeds_dir: Path | None = None,
+    eol_index: str | None = None,
+    include_openrouter: bool = True,
     accept_large_change: bool = False,
     fetch: Fetch | None = None,
+    fetch_raw: FetchBytes | None = None,
+    now_utc: datetime | None = None,
 ) -> RefreshResult:
     """Fetch every source and merge it into a copy of *catalog*.
 
@@ -330,20 +507,31 @@ def refresh_catalog(
     fails a check; the caller writes nothing in that case.
     """
     get = fetch_json if fetch is None else fetch
+    get_bytes = fetch_bytes if fetch_raw is None else fetch_raw
     try:
         parse_catalog(catalog)
     except CatalogError as exc:
         raise RefreshError(f"the committed catalog does not validate: {exc}") from exc
     payload: dict[str, Any] = json.loads(json.dumps(catalog))
     rows: list[dict[str, Any]] = payload["models"]
-    result = RefreshResult(payload=payload, sources=[OPENROUTER_MODELS_URL, *eol_feeds])
-    errors = _merge_prices(
-        rows, _openrouter_index(get(OPENROUTER_MODELS_URL)), result, accept_large_change
-    )
-    for url in eol_feeds:
-        feed_rows, feed_errors = _feed_rows(get(url), url)
-        errors += feed_errors
-        _merge_lifecycle(rows, feed_rows, url, result)
+    initial_sources = [OPENROUTER_MODELS_URL] if include_openrouter else []
+    result = RefreshResult(payload=payload, sources=initial_sources)
+    errors: list[str] = []
+    if include_openrouter:
+        errors += _merge_prices(
+            rows,
+            _openrouter_index(get(OPENROUTER_MODELS_URL)),
+            result,
+            accept_large_change,
+        )
+    for source in _collect_eol_sources(eol_feeds, eol_feeds_dir, eol_index):
+        for label, feed_payload in _load_eol_source(
+            source, get_json=get, get_bytes=get_bytes
+        ):
+            result.sources.append(label)
+            feed_rows, feed_errors = _feed_rows(feed_payload, label, now_utc=now_utc)
+            errors += feed_errors
+            _merge_lifecycle(rows, feed_rows, label, result)
     if errors:
         raise RefreshError("refresh refused; nothing written:\n" + "\n".join(errors))
     _require_identity_kept(list(catalog["models"]), rows)

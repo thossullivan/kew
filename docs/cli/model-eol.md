@@ -165,22 +165,22 @@ The catalog lists 17 models, last reviewed 2026-10-08.
 
 | Model | Aliases | Provider | Status | Shutdown | Replacement |
 | --- | --- | --- | --- | --- | --- |
-| `claude-fable-5` |  | anthropic | untracked |  |  |
+| `claude-fable-5` |  | anthropic | scheduled | 2027-06-09 |  |
 | `claude-haiku-4` |  | anthropic | untracked |  |  |
-| `claude-haiku-4-5` |  | anthropic | untracked |  |  |
-| `claude-opus-4` |  | anthropic | untracked |  |  |
-| `claude-opus-4-5` |  | anthropic | untracked |  |  |
-| `claude-opus-4-6` |  | anthropic | untracked |  |  |
-| `claude-opus-4-7` |  | anthropic | untracked |  |  |
-| `claude-opus-4-8` |  | anthropic | untracked |  |  |
-| `claude-opus-5` |  | anthropic | ok |  |  |
-| `claude-opus-5-5` |  | anthropic | ok |  |  |
-| `claude-sonnet-4` |  | anthropic | untracked |  |  |
-| `claude-sonnet-4-5` |  | anthropic | untracked |  |  |
-| `claude-sonnet-4-6` |  | anthropic | untracked |  |  |
-| `claude-sonnet-5` |  | anthropic | untracked |  |  |
-| `claude-sonnet-5-5` |  | anthropic | ok |  |  |
-| `gpt-5.6-luna` |  | openai | untracked |  |  |
-| `gpt-5.6-sol` |  | openai | untracked |  |  |
+| `claude-haiku-4-5` |  | anthropic | scheduled | 2026-10-15 |  |
+| `claude-opus-4` |  | anthropic | retired | 2026-06-15 | `claude-opus-4-8` |
+| `claude-opus-4-5` |  | anthropic | retiring | 2027-01-22 | `claude-opus-5-5` |
+| `claude-opus-4-6` |  | anthropic | scheduled | 2027-02-05 |  |
+| `claude-opus-4-7` |  | anthropic | scheduled | 2027-04-16 |  |
+| `claude-opus-4-8` |  | anthropic | scheduled | 2027-05-28 |  |
+| `claude-opus-5` |  | anthropic | scheduled | 2027-07-24 |  |
+| `claude-opus-5-5` |  | anthropic | scheduled | 2027-09-22 |  |
+| `claude-sonnet-4` |  | anthropic | retired | 2026-06-15 | `claude-sonnet-5-5` |
+| `claude-sonnet-4-5` |  | anthropic | retired | 2026-11-30 | `claude-sonnet-5-5` |
+| `claude-sonnet-4-6` |  | anthropic | scheduled | 2027-02-17 |  |
+| `claude-sonnet-5` |  | anthropic | scheduled | 2027-06-30 |  |
+| `claude-sonnet-5-5` |  | anthropic | scheduled | 2027-09-28 |  |
+| `gpt-5.6-luna` |  | openai | ok |  |  |
+| `gpt-5.6-sol` |  | openai | ok |  |  |
 
 <!-- kew:model-list:end -->

@@ -69,7 +69,7 @@ def test_every_live_catalog_row_is_served_and_the_retired_one_is_not(client):
     c, catalog = client
     ids = _ids(c.get("/api/models"))
     assert RETIRED not in ids
-    assert ids == [row.id for row in catalog.rows if row.id != RETIRED]
+    assert ids == [row.id for row in catalog.rows if row.lifecycle.status != "retired"]
 
 
 def test_the_packaged_catalog_is_served_whole(tmp_path: Path, inbox_client):
@@ -96,7 +96,8 @@ def test_a_row_carries_what_the_picker_shows(client):
     assert opus["display_name"] == "Opus 5.5"
     assert opus["runner"] == "claude-code"
     assert set(opus["price"]) == {"input_per_mtok", "output_per_mtok"}
-    assert opus["lifecycle"]["status"] == "ok"
+    assert opus["lifecycle"]["status"] == "scheduled"
+    assert rows["gpt-5.6-sol"]["lifecycle"]["status"] == "ok"
     assert opus["configured"] is False
     default = [row["id"] for row in rows.values() if "default" in row["default_lanes"]]
     assert default == [load_catalog().lane_default("default")]

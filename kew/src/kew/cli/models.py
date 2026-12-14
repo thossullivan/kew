@@ -38,8 +38,34 @@ def models_refresh(
     ] = None,
     eol_feed: Annotated[
         list[str] | None,
-        typer.Option("--eol-feed", help="https URL of a model-eol/0.1 feed."),
+        typer.Option(
+            "--eol-feed",
+            help=(
+                "https URL or local path of a model-eol/0.1 feed or publication index."
+            ),
+        ),
     ] = None,
+    eol_feeds_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--eol-feeds-dir",
+            help="Local directory of model-eol/0.1 JSON feed files (offline).",
+        ),
+    ] = None,
+    eol_index: Annotated[
+        str | None,
+        typer.Option(
+            "--eol-index",
+            help="https URL or local path of a model-eol/publication@0.1 index.json.",
+        ),
+    ] = None,
+    eol_only: Annotated[
+        bool,
+        typer.Option(
+            "--eol-only",
+            help="Skip OpenRouter price fetch and refresh lifecycle only.",
+        ),
+    ] = False,
     accept_large_change: Annotated[
         bool,
         typer.Option(
@@ -59,6 +85,9 @@ def models_refresh(
         result = refresh_catalog(
             payload,
             eol_feeds=list(eol_feed or []),
+            eol_feeds_dir=eol_feeds_dir,
+            eol_index=eol_index,
+            include_openrouter=not eol_only,
             accept_large_change=accept_large_change,
         )
     except RefreshError as exc:

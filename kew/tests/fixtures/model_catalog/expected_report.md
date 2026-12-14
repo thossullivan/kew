@@ -35,4 +35,5 @@ Sources:
 | Id | Source |
 |---|---|
 | `openrouter/qwen/qwen3.5-max` | `https://openrouter.ai/api/v1/models` |
+| `claude-sonnet-5-5` | `https://feeds.example.test/model-eol.json` |
 | `claude-sonnet-6` | `https://feeds.example.test/model-eol.json` |

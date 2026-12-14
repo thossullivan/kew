@@ -323,7 +323,8 @@ def test_status_translates_invalid_model_eol_snapshot(tmp_path: Path) -> None:
 
     assert result.exit_code == 2
     assert "model_eol.snapshot_path" in result.output
-    assert "a JSON snapshot written by kew model-eol" in result.output
+    assert "kew/model-lifecycle-registry@1" in result.output
+    assert "model-eol/0.1" in result.output
     assert "fix:" in result.output
     assert "Traceback" not in result.output
 
@@ -2360,7 +2361,7 @@ class TestFormatRouteLine:
         cfg = self._config(
             tmp_path,
             "[routing]\n"
-            'default = { runner = "claude-code", model = "claude-sonnet-4" }\n'
+            'default = { runner = "claude-code", model = "claude-sonnet-5-5" }\n'
             'medium = { runner = "claude-code", model = "claude-opus-4-8" }\n',
         )
         line = _format_route_line(cfg, "medium")

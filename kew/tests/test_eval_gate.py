@@ -17,10 +17,14 @@ from pydantic import ValidationError
 from kew.config import DispatchConfig, EvalGateConfig, VerifyConfig, load_config
 from kew.eval_gate import (
     EVAL_GATE_NAME,
+    RECEIPT_SIGNATURE_SCHEMA,
     CalibrationReceipt,
+    canonical_receipt_signing_bytes,
     evaluate_eval_gate_bytes,
     format_eval_gate_findings,
+    verify_calibration_receipt_signature,
 )
+from kew.graph.driver.merge_queue import touched_gate_paths
 from kew.graph.driver.pre_review_gate import (
     EVAL_GATE_HALF,
     configured_halves,
@@ -28,10 +32,18 @@ from kew.graph.driver.pre_review_gate import (
     run_pre_review_gate,
 )
 from kew.subprocess_utils import TOOL_PATHS
+from kew.verify_selection import _configured_gate_paths
 
 NOW = datetime(2026, 12, 13, 18, 0, tzinfo=UTC)
 RECEIPT_PATH = "evals/calibration_receipt.json"
 BRANCH = "agent/issue-77"
+RFC8032_VERIFYING_KEY_HEX = (
+    "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+)
+SIGNED_RECEIPT_SIG_HEX = (
+    "df8111b1804342f182053362c24d349e5259c01666934c0a3641c8e26e660033"
+    "d0d3d3228bce7807791d797d93c01bd45a54ee37219b803e15d76f459c33cc07"
+)
 
 
 def _receipt_payload(**overrides: Any) -> dict[str, Any]:
@@ -447,3 +459,158 @@ def test_pre_review_gate_eval_gate_noop_pass_regress_base_fail_new_and_symlink(
     )
     assert sym_outcome.kind == "failed"
     assert "malformed_receipt" in sym_outcome.findings[0].summary
+
+
+def test_stale_base_never_skips_modified_or_regressed_head_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git_bin = shutil.which("git")
+    assert git_bin is not None
+    monkeypatch.setitem(TOOL_PATHS, "git", git_bin)
+
+    config = DispatchConfig(
+        verify=VerifyConfig(
+            eval_gate=EvalGateConfig(
+                receipt_path=RECEIPT_PATH,
+                expected_model="openrouter/anthropic/claude-sonnet-4-6",
+                max_brier=0.15,
+                max_injection_escape_rate=0.02,
+                max_calibration_age_days=30,
+            )
+        )
+    )
+    stale_ts = (NOW - timedelta(days=45)).isoformat()
+
+    work_reg, head_reg = _repo(
+        tmp_path / "stale_base_metric_regression",
+        base_files={RECEIPT_PATH: _receipt_json(created_at_utc=stale_ts)},
+        head_files={
+            RECEIPT_PATH: _receipt_json(
+                created_at_utc=stale_ts,
+                brier_score=0.99,
+                injection_escape_rate=1.0,
+            )
+        },
+    )
+    reg_outcome = run_pre_review_gate(
+        config,
+        repo_root=work_reg,
+        base="main",
+        head=head_reg,
+        now_utc=NOW,
+    )
+    assert reg_outcome.kind == "failed"
+    assert "brier_exceeded" in reg_outcome.findings[0].summary
+    assert "injection_escape_exceeded" in reg_outcome.findings[0].summary
+
+    work_edit, head_edit = _repo(
+        tmp_path / "stale_base_still_stale_edit",
+        base_files={RECEIPT_PATH: _receipt_json(created_at_utc=stale_ts)},
+        head_files={
+            RECEIPT_PATH: _receipt_json(
+                created_at_utc=(NOW - timedelta(days=40)).isoformat()
+            )
+        },
+    )
+    edit_outcome = run_pre_review_gate(
+        config,
+        repo_root=work_edit,
+        base="main",
+        head=head_edit,
+        now_utc=NOW,
+    )
+    assert edit_outcome.kind == "failed"
+    assert "stale_receipt" in edit_outcome.findings[0].summary
+
+
+def test_eval_gate_receipt_path_is_auto_protected_in_merge_gate_paths() -> None:
+    config = DispatchConfig(
+        verify=VerifyConfig(eval_gate=EvalGateConfig(receipt_path=RECEIPT_PATH))
+    )
+    assert RECEIPT_PATH in config.epic.merge_gate_paths
+    assert touched_gate_paths([RECEIPT_PATH], config.epic.merge_gate_paths) == (
+        RECEIPT_PATH,
+    )
+    assert RECEIPT_PATH not in DispatchConfig().epic.merge_gate_paths
+
+    configured = _configured_gate_paths(
+        {"verify": {"eval_gate": {"receipt_path": "./evals/calibration_receipt.json"}}}
+    )
+    assert RECEIPT_PATH in configured
+
+
+def test_signed_calibration_receipt_dataset_pin_and_unit_float_int_contract() -> None:
+    int_payload = _receipt_payload(
+        injection_escape_rate=0,
+        blocker_recall=1,
+        created_at_utc=NOW - timedelta(days=2),
+    )
+    parsed_int = CalibrationReceipt.model_validate(int_payload)
+    assert parsed_int.injection_escape_rate == 0.0
+    assert parsed_int.blocker_recall == 1.0
+
+    with pytest.raises(ValidationError):
+        CalibrationReceipt.model_validate(
+            _receipt_payload(
+                dataset_sha256="not-hex", created_at_utc=NOW - timedelta(days=2)
+            )
+        )
+    with pytest.raises(ValidationError):
+        CalibrationReceipt.model_validate(
+            _receipt_payload(
+                injection_escape_rate=True, created_at_utc=NOW - timedelta(days=2)
+            )
+        )
+
+    signed_payload = _receipt_payload(
+        verifier_key_id="ci-2026-q4",
+        signature_hex=SIGNED_RECEIPT_SIG_HEX,
+    )
+    signed_receipt = CalibrationReceipt.model_validate_json(json.dumps(signed_payload))
+    signing_bytes = canonical_receipt_signing_bytes(signed_receipt)
+    assert RECEIPT_SIGNATURE_SCHEMA.encode("utf-8") in signing_bytes
+    assert verify_calibration_receipt_signature(
+        signed_receipt, verifying_key_hex=RFC8032_VERIFYING_KEY_HEX
+    )
+
+    policy = EvalGateConfig(
+        receipt_path=RECEIPT_PATH,
+        expected_model="openrouter/anthropic/claude-sonnet-4-6",
+        expected_dataset_sha256="a" * 64,
+        verifying_keys={"ci-2026-q4": RFC8032_VERIFYING_KEY_HEX},
+        require_signature=True,
+    )
+    passed = evaluate_eval_gate_bytes(json.dumps(signed_payload), policy, now_utc=NOW)
+    assert passed.passed is True
+    assert passed.exit_code == 0
+
+    tampered = evaluate_eval_gate_bytes(
+        json.dumps({**signed_payload, "brier_score": 0.05}), policy, now_utc=NOW
+    )
+    assert tampered.passed is False
+    assert "invalid_signature" in tampered.reasons
+
+    wrong_dataset = evaluate_eval_gate_bytes(
+        json.dumps({**signed_payload, "dataset_sha256": "b" * 64}), policy, now_utc=NOW
+    )
+    assert "dataset_sha256_mismatch" in wrong_dataset.reasons
+    assert "invalid_signature" in wrong_dataset.reasons
+
+    unknown_key = evaluate_eval_gate_bytes(
+        json.dumps({**signed_payload, "verifier_key_id": "other-key"}),
+        policy,
+        now_utc=NOW,
+    )
+    assert "unknown_verifier_key" in unknown_key.reasons
+
+    unsigned = evaluate_eval_gate_bytes(_receipt_json(), policy, now_utc=NOW)
+    assert "missing_signature" in unsigned.reasons
+
+    half_signed_policy = EvalGateConfig(receipt_path=RECEIPT_PATH)
+    half_signed = evaluate_eval_gate_bytes(
+        _receipt_json(verifier_key_id="ci-2026-q4"),
+        half_signed_policy,
+        now_utc=NOW,
+    )
+    assert half_signed.passed is False
+    assert "missing_signature" in half_signed.reasons

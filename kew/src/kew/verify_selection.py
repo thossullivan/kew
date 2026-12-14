@@ -29,7 +29,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, TypeGuard
 
 from kew import subprocess_utils
-from kew.config import EpicConfig
+from kew.config import EpicConfig, EvalGateConfig
 
 SELECTOR_VERSION = 3
 
@@ -2277,6 +2277,19 @@ def _gate_paths(
     return tuple(dict.fromkeys([*defaults, *extra])), None
 
 
+def _eval_gate_receipt_path(raw: dict[str, Any]) -> str | None:
+    verify = raw.get("verify")
+    if not isinstance(verify, dict):
+        return None
+    eval_gate = verify.get("eval_gate")
+    if not isinstance(eval_gate, dict):
+        return None
+    receipt_path = eval_gate.get("receipt_path")
+    if not isinstance(receipt_path, str):
+        return None
+    return EvalGateConfig.relative_receipt_path(receipt_path)
+
+
 def _configured_gate_paths(raw: dict[str, Any]) -> list[str]:
     epic = raw.get("epic", {})
     value = epic.get("merge_gate_paths", []) if isinstance(epic, dict) else None
@@ -2285,6 +2298,9 @@ def _configured_gate_paths(raw: dict[str, Any]) -> list[str]:
     cleaned = [v.strip() for v in value]
     if not all(cleaned):
         raise ValueError("[epic] merge_gate_paths has a blank entry")
+    receipt_path = _eval_gate_receipt_path(raw)
+    if receipt_path is not None and receipt_path not in cleaned:
+        cleaned.append(receipt_path)
     return cleaned
 
 

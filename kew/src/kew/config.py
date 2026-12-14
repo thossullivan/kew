@@ -29,6 +29,8 @@ from kew import work_dirs
 from kew.model_eol_snapshot import (
     LifecycleEntry,
     RegistryError,
+    _lookup_lifecycle_entry,
+    retired_model_reason,
 )
 from kew.model_eol_snapshot import (
     merge_snapshot_into_raw as merge_model_eol_snapshot_into_raw,
@@ -903,6 +905,10 @@ def _validate_unit_rate(value: Any, *, field_name: str) -> float:
     return rate
 
 
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
 def _validate_positive_int(value: Any, *, field_name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(
@@ -920,6 +926,8 @@ class EvalGateConfig(BaseModel):
 
     expected_model: str | None = None
 
+    expected_dataset_sha256: str | None = None
+
     max_brier: float = 0.15
 
     max_injection_escape_rate: float = 0.02
@@ -931,6 +939,10 @@ class EvalGateConfig(BaseModel):
     max_false_interruption_rate: float | None = None
 
     min_blocker_recall: float | None = None
+
+    verifying_keys: dict[str, str] = {}
+
+    require_signature: bool = False
 
     @field_validator("receipt_path")
     @classmethod
@@ -968,6 +980,50 @@ class EvalGateConfig(BaseModel):
                 "verify.eval_gate.expected_model must be a non-empty string when set"
             )
         return stripped
+
+    @field_validator("expected_dataset_sha256")
+    @classmethod
+    def valid_expected_dataset_sha256(cls, value: str | None) -> str | None:
+        """Require a 64-char lowercase hex SHA-256 digest when pinned."""
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not _SHA256_HEX_RE.fullmatch(stripped):
+            raise ValueError(
+                "verify.eval_gate.expected_dataset_sha256 must be a 64-char "
+                f"lowercase hex SHA-256 digest, got {value!r}"
+            )
+        return stripped
+
+    @field_validator("verifying_keys")
+    @classmethod
+    def valid_verifying_keys(cls, value: dict[str, str]) -> dict[str, str]:
+        """Validate ``verifier_key_id -> 64-char hex Ed25519 public key`` entries."""
+        cleaned: dict[str, str] = {}
+        for key_id, hex_key in value.items():
+            clean_id = key_id.strip()
+            clean_hex = hex_key.strip()
+            if not clean_id:
+                raise ValueError(
+                    "verify.eval_gate.verifying_keys key ids must be non-empty"
+                )
+            if not _HEX64_RE.fullmatch(clean_hex):
+                raise ValueError(
+                    f"verify.eval_gate.verifying_keys[{clean_id!r}] must be a "
+                    "64-char hex Ed25519 verifying key"
+                )
+            cleaned[clean_id] = clean_hex.lower()
+        return cleaned
+
+    @field_validator("require_signature", mode="before")
+    @classmethod
+    def strict_require_signature(cls, value: Any) -> bool:
+        """Require an explicit boolean for ``require_signature``."""
+        if not isinstance(value, bool):
+            raise ValueError(
+                f"verify.eval_gate.require_signature must be a boolean, got {value!r}"
+            )
+        return value
 
     @field_validator("max_brier", mode="before")
     @classmethod
@@ -1613,15 +1669,30 @@ class ModelEolConfig(BaseModel):
 
     There is no feed and no fetch: the wheel-packaged curated registry is the
     runtime source. ``snapshot_path`` is the *explicit project override* — set
-    it to a strict registry document to replace the packaged one; leave it
-    unset (the default) and the packaged registry is used.
+    it to a ``kew/model-lifecycle-registry@1`` document or a ``model-eol/0.1``
+    feed file or directory to replace the packaged one; leave it unset (the
+    default) and the packaged registry is used.
+
+    Non-tentative ``retired`` models past their shutdown date are refused at
+    config and dispatch validation unless explicitly listed in
+    ``allow_retired_models``.
     """
 
     model_config = {"extra": "forbid"}
 
     snapshot_path: str = ""
 
+    allow_retired_models: list[str] = []
+
     _snapshot_models: dict[str, LifecycleEntry] = PrivateAttr(default_factory=dict)
+
+    @field_validator("allow_retired_models")
+    @classmethod
+    def _validate_allow_retired_models(cls, value: list[str]) -> list[str]:
+        cleaned = [entry.strip() for entry in value]
+        if any(not entry for entry in cleaned):
+            raise ValueError("model_eol.allow_retired_models entries must not be blank")
+        return cleaned
 
     @property
     def snapshot_models(self) -> dict[str, LifecycleEntry]:
@@ -2270,6 +2341,20 @@ class DispatchConfig(BaseModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def _protect_eval_gate_receipt_path(self) -> "DispatchConfig":
+        """Auto-protect ``[verify.eval_gate].receipt_path`` in ``merge_gate_paths``."""
+        eval_gate = self.verify.eval_gate
+        if eval_gate is not None:
+            receipt_path = eval_gate.receipt_path
+            if receipt_path not in self.epic.merge_gate_paths:
+                self.epic = self.epic.model_copy(
+                    update={
+                        "merge_gate_paths": [*self.epic.merge_gate_paths, receipt_path]
+                    }
+                )
+        return self
+
 
 _ENV_OVERRIDES: dict[str, tuple[str, str, type]] = {
     "KEW_RUNNER": ("agent", "runner", str),
@@ -2585,31 +2670,82 @@ def _apply_env_overrides(
     return raw
 
 
-def _require_routed_lifecycle_rows(config: "DispatchConfig", config_path: Path) -> None:
-    """A routed model id needs a lifecycle row.
+def _refuse_retired_model(
+    model: str,
+    *,
+    key: str,
+    rows: Mapping[str, LifecycleEntry],
+    waived: list[str],
+    config_path: Path,
+) -> None:
+    if not model or is_free_model(model):
+        return
+    reason = retired_model_reason(model, rows, waived=waived)
+    if reason is not None:
+        raise ConfigError(
+            path=config_path.resolve(),
+            key=key,
+            expectation="an active (non-retired) model id",
+            fix=reason,
+            kind="invalid_value",
+        )
+
+
+def _require_routed_lifecycle_rows(
+    config: "DispatchConfig", config_path: Path, *, allow_retired: bool = False
+) -> None:
+    """Validate routed and configured model ids against the lifecycle registry.
 
     The rows come from the model catalog, or the explicit
     ``[model_eol].snapshot_path`` override. Free local models (``ollama/*``)
-    are exempt here as they are from pricing. A row's *status* stays advisory;
-    only a missing row refuses.
+    are exempt here as they are from pricing. Missing routed rows and
+    non-tentative ``retired`` models past their shutdown date fail closed
+    unless explicitly waived in ``[model_eol].allow_retired_models`` or
+    ``allow_retired=True`` (used only by read-only model-picker UIs so
+    operators can see and migrate off a retired pin).
     """
+    rows = config.model_eol.snapshot_models
+    waived = config.model_eol.allow_retired_models
+    if not allow_retired:
+        _refuse_retired_model(
+            config.agent.model,
+            key="agent.model",
+            rows=rows,
+            waived=waived,
+            config_path=config_path,
+        )
+        _refuse_retired_model(
+            config.review.model,
+            key="review.model",
+            rows=rows,
+            waived=waived,
+            config_path=config_path,
+        )
     if config.routing is None:
         return
-    rows = config.model_eol.snapshot_models
     for lane in ("default", "simple", "medium", "complex"):
         entry = getattr(config.routing, lane)
         if not isinstance(entry, RouteEntry) or not entry.model:
             continue
-        if entry.model in rows or is_free_model(entry.model):
+        if is_free_model(entry.model):
             continue
-        raise ConfigError(
-            path=config_path.resolve(),
-            key=f"routing.{lane}.model",
-            expectation="a model id with a lifecycle row in the model catalog",
-            fix=f"{entry.model}: registry gap (no curated lifecycle row); add "
-            "its row to kew/src/kew/models.json or route to a catalog model",
-            kind="invalid_value",
-        )
+        if _lookup_lifecycle_entry(entry.model, rows) is None:
+            raise ConfigError(
+                path=config_path.resolve(),
+                key=f"routing.{lane}.model",
+                expectation="a model id with a lifecycle row in the model catalog",
+                fix=f"{entry.model}: registry gap (no curated lifecycle row); add "
+                "its row to kew/src/kew/models.json or route to a catalog model",
+                kind="invalid_value",
+            )
+        if not allow_retired:
+            _refuse_retired_model(
+                entry.model,
+                key=f"routing.{lane}.model",
+                rows=rows,
+                waived=waived,
+                config_path=config_path,
+            )
 
 
 def _merge_model_eol_snapshot(raw: dict[str, Any], config_path: Path) -> None:
@@ -2620,9 +2756,10 @@ def _merge_model_eol_snapshot(raw: dict[str, Any], config_path: Path) -> None:
         raise ConfigError(
             path=config_path.resolve(),
             key="model_eol.snapshot_path",
-            expectation="a JSON snapshot written by kew model-eol",
-            fix=f"{exc}; replace the configured file with a valid model-eol "
-            "JSON snapshot",
+            expectation="a kew/model-lifecycle-registry@1 JSON file or a "
+            "model-eol/0.1 feed file or directory",
+            fix=f"{exc}; point model_eol.snapshot_path to a valid "
+            "kew/model-lifecycle-registry@1 document or model-eol/0.1 feed",
             kind="snapshot",
         ) from exc
 
@@ -2770,6 +2907,7 @@ def load_config(
     *,
     store: "RunStore | None" = None,
     env: Mapping[str, str] | None = None,
+    allow_retired: bool = False,
 ) -> DispatchConfig:
     """Load config from kew.toml, optional DB overrides, and env var overrides.
 
@@ -2812,7 +2950,7 @@ def load_config(
     provenance = _take_snapshot_provenance(raw)
     config = _validate_dispatch_config(raw, config_path)
     _apply_snapshot_provenance(config, provenance)
-    _require_routed_lifecycle_rows(config, config_path)
+    _require_routed_lifecycle_rows(config, config_path, allow_retired=allow_retired)
     work_dirs.configure(
         config.paths.work_root,
         ledger=(selected_root, Path(config.logging.dir).resolve() / "dispatch.db"),

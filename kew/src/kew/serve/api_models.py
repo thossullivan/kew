@@ -127,7 +127,7 @@ def models_payload(
 def get_models(request: Request) -> dict[str, Any]:
     """The model catalog the console picks from, retired rows only if configured."""
     with request.app.state.store_factory() as store:
-        effective = load_config(store=store)
+        effective = load_config(store=store, allow_retired=True)
     return models_payload(
         load_catalog(),
         configured_model_names(effective),

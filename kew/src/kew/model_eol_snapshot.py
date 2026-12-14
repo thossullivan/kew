@@ -2,21 +2,23 @@
 
 The governed path is the ``lifecycle`` of each row in the model catalog
 (``models.json``, shipped in the wheel): it is the runtime default, and
-``[model_eol].snapshot_path`` overrides it with a curated registry document
-only when a project sets that key explicitly.  Parsing is strict — a malformed
-document fails loudly rather than degrading into a silently empty lifecycle
-view.
+``[model_eol].snapshot_path`` overrides it with either a curated
+``kew/model-lifecycle-registry@1`` document or a ``model-eol/0.1`` feed file
+or directory only when a project sets that key explicitly. Parsing is strict —
+a malformed document fails loudly rather than degrading into a silently empty
+lifecycle view.
 
-There is no feed, no fetch, and no write path: every function here
-reads committed bytes and evaluates them.  Lifecycle status itself stays
-advisory and never refuses a route; only a malformed registry raises.
+Every function here reads committed local bytes and evaluates them offline with
+no network access and no write path. Non-tentative ``retired`` models past
+their shutdown date are refused at config/dispatch validation unless explicitly
+waived in ``[model_eol].allow_retired_models``.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -51,10 +53,15 @@ class LifecycleEntry:
     provider: str = ""
     shutdown: str | None = None
     replacement: str | None = None
+    date_precision: str | None = None
 
 
 class RegistryError(ValueError):
     """A curated lifecycle registry document is not usable as written."""
+
+
+class RetiredModelError(ValueError):
+    """A configured or requested dispatch model is past its non-tentative shutdown."""
 
 
 @dataclass(frozen=True)
@@ -76,6 +83,7 @@ class RegistryRow:
     shutdown: str | None
     replacement: str | None
     evidence: tuple[EvidenceRecord, ...]
+    date_precision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +103,7 @@ class LifecycleRegistry:
                 provider=row.provider,
                 shutdown=row.shutdown,
                 replacement=row.replacement,
+                date_precision=row.date_precision,
             )
             for row in self.rows
         }
@@ -212,14 +221,71 @@ def catalog_lifecycle_rows() -> tuple[RegistryRow, ...]:
                 EvidenceRecord(kind=e.kind, url=e.url, checked_at=e.checked_at)
                 for e in row.lifecycle.evidence
             ),
+            date_precision=row.lifecycle.date_precision,
         )
         for row in load_catalog().rows
         for model_id in (row.id, *row.aliases)
     )
 
 
+def _load_eol_document(payload: Mapping[str, Any]) -> LifecycleRegistry:
+    from kew.model_eol_feed import feed_to_registry_rows, parse_model_eol_feed
+
+    parsed = parse_model_eol_feed(payload)
+    rows = feed_to_registry_rows(parsed, require_https_evidence=False)
+    return LifecycleRegistry(
+        schema=parsed.spec,
+        reviewed_at=parsed.checked_at,
+        rows=rows,
+    )
+
+
+def _read_eol_file(path: Path) -> tuple[str, tuple[RegistryRow, ...]]:
+    from kew.model_eol_feed import feed_to_registry_rows, parse_model_eol_feed
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RegistryError(f"{path}: unreadable or invalid JSON") from exc
+    try:
+        parsed = parse_model_eol_feed(payload)
+        rows = feed_to_registry_rows(parsed, require_https_evidence=False)
+    except RegistryError as exc:
+        raise RegistryError(f"{path}: {exc}") from exc
+    return parsed.checked_at, rows
+
+
+def _load_eol_directory(source: Path) -> LifecycleRegistry:
+    from kew.model_eol_feed import EOL_FEED_SPEC
+
+    files = sorted(path for path in source.iterdir() if path.suffix == ".json")
+    if not files:
+        raise RegistryError(f"lifecycle directory has no .json files: {source}")
+    all_rows: list[RegistryRow] = []
+    seen_ids: set[str] = set()
+    latest_date = ""
+    for path in files:
+        checked_at, rows = _read_eol_file(path)
+        latest_date = max(latest_date, checked_at)
+        for row in rows:
+            if row.id in seen_ids:
+                raise RegistryError(
+                    f"{source}: duplicate model key {row.id!r} across feeds"
+                )
+            seen_ids.add(row.id)
+            all_rows.append(row)
+    all_rows.sort(key=lambda row: row.id)
+    return LifecycleRegistry(
+        schema=EOL_FEED_SPEC,
+        reviewed_at=latest_date,
+        rows=tuple(all_rows),
+    )
+
+
 def load_registry(source: Path) -> LifecycleRegistry:
-    """Load the registry document a project names in ``snapshot_path``."""
+    """Load the registry or ``model-eol/0.1`` source named in ``snapshot_path``."""
+    if source.is_dir():
+        return _load_eol_directory(source)
     try:
         raw = source.read_text(encoding="utf-8")
     except OSError as exc:
@@ -229,6 +295,8 @@ def load_registry(source: Path) -> LifecycleRegistry:
     except json.JSONDecodeError as exc:
         raise RegistryError(f"lifecycle registry is not valid JSON: {source}") from exc
     try:
+        if isinstance(payload, Mapping) and payload.get("spec") == "model-eol/0.1":
+            return _load_eol_document(payload)
         return parse_registry(payload)
     except RegistryError as exc:
         raise RegistryError(f"{source}: {exc}") from exc
@@ -258,6 +326,7 @@ def merge_snapshot_into_raw(raw: dict[str, Any], config_dir: Path) -> None:
             "provider": row.provider,
             "shutdown": row.shutdown,
             "replacement": row.replacement,
+            "date_precision": row.date_precision,
         }
         for row in rows
     }
@@ -321,6 +390,44 @@ def check_lifecycle(
     return advisories
 
 
+def is_retired_for_dispatch(
+    entry: LifecycleEntry | None, *, today: date | None = None
+) -> bool:
+    """Return True when *entry* is non-tentative ``retired`` past its shutdown date."""
+    if entry is None or entry.status != "retired":
+        return False
+    if entry.date_precision == "tentative" or not entry.shutdown:
+        return False
+    if not _ISO_DATE.fullmatch(entry.shutdown):
+        return False
+    shutdown_date = date.fromisoformat(entry.shutdown)
+    reference = date.today() if today is None else today
+    return shutdown_date < reference
+
+
+def retired_model_reason(
+    model: str,
+    entries: Mapping[str, LifecycleEntry],
+    *,
+    waived: Collection[str] = (),
+    today: date | None = None,
+) -> str | None:
+    """Return a refusal message when *model* is retired and not waived, else None."""
+    if model in waived:
+        return None
+    entry = _lookup_lifecycle_entry(model, entries)
+    if not is_retired_for_dispatch(entry, today=today):
+        return None
+    assert entry is not None
+    detail = f"shutdown={entry.shutdown}"
+    if entry.replacement:
+        detail += f", replacement={entry.replacement}"
+    return (
+        f"{model}: model is retired ({detail}); migrate to a supported model "
+        "or explicitly waive in [model_eol].allow_retired_models"
+    )
+
+
 def missing_registry_rows(
     models: list[str], entries: Mapping[str, LifecycleEntry]
 ) -> list[str]:
@@ -341,10 +448,13 @@ __all__ = [
     "LifecycleRegistry",
     "RegistryError",
     "RegistryRow",
+    "RetiredModelError",
     "catalog_lifecycle_rows",
     "check_lifecycle",
+    "is_retired_for_dispatch",
     "load_registry",
     "merge_snapshot_into_raw",
     "missing_registry_rows",
     "parse_registry",
+    "retired_model_reason",
 ]

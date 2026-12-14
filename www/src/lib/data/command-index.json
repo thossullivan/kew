@@ -1767,6 +1767,27 @@
         },
         {
           "flags": [
+            "--eol-feeds-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--eol-index"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--eol-only"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
             "--accept-large-change"
           ],
           "is_flag": true,

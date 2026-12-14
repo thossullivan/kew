@@ -14,16 +14,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2027-06-09",
         "replacement": null,
         "evidence": [
           {
-            "kind": "provider-catalog",
-            "url": "https://platform.claude.com/docs/en/about-claude/models/overview",
-            "checkedAt": "2026-10-08"
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
           }
-        ]
+        ],
+        "date_precision": "tentative"
       },
       "routable": true,
       "default_lanes": [],
@@ -62,16 +63,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2026-10-15",
         "replacement": null,
         "evidence": [
           {
-            "kind": "provider-catalog",
-            "url": "https://platform.claude.com/docs/en/about-claude/models/overview",
-            "checkedAt": "2026-10-08"
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
           }
-        ]
+        ],
+        "date_precision": "tentative"
       },
       "routable": true,
       "default_lanes": [],
@@ -89,10 +91,16 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
-        "replacement": null,
-        "evidence": []
+        "status": "retired",
+        "shutdown": "2026-06-15",
+        "replacement": "claude-opus-4-8",
+        "evidence": [
+          {
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
+          }
+        ]
       },
       "routable": false,
       "default_lanes": [],
@@ -110,10 +118,16 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
-        "replacement": null,
-        "evidence": []
+        "status": "retiring",
+        "shutdown": "2027-01-22",
+        "replacement": "claude-opus-5-5",
+        "evidence": [
+          {
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
+          }
+        ]
       },
       "routable": false,
       "default_lanes": [],
@@ -131,10 +145,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2027-02-05",
         "replacement": null,
-        "evidence": []
+        "evidence": [
+          {
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
+          }
+        ],
+        "date_precision": "tentative"
       },
       "routable": false,
       "default_lanes": [],
@@ -152,10 +173,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2027-04-16",
         "replacement": null,
-        "evidence": []
+        "evidence": [
+          {
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
+          }
+        ],
+        "date_precision": "tentative"
       },
       "routable": false,
       "default_lanes": [],
@@ -173,16 +201,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2027-05-28",
         "replacement": null,
         "evidence": [
           {
-            "kind": "provider-catalog",
-            "url": "https://platform.claude.com/docs/en/about-claude/models/overview",
-            "checkedAt": "2026-10-08"
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
           }
-        ]
+        ],
+        "date_precision": "tentative"
       },
       "routable": true,
       "default_lanes": [],
@@ -200,21 +229,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "ok",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2027-07-24",
         "replacement": null,
         "evidence": [
           {
             "kind": "provider-lifecycle-doc",
-            "url": "https://docs.anthropic.com/en/docs/about-claude/model-deprecations",
-            "checkedAt": "2026-08-16"
-          },
-          {
-            "kind": "provider-catalog",
-            "url": "https://docs.anthropic.com/en/docs/about-claude/models/overview",
-            "checkedAt": "2026-08-16"
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
           }
-        ]
+        ],
+        "date_precision": "tentative"
       },
       "routable": true,
       "default_lanes": [],
@@ -234,21 +259,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "ok",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2027-09-22",
         "replacement": null,
         "evidence": [
           {
             "kind": "provider-lifecycle-doc",
             "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
-            "checkedAt": "2026-10-08"
-          },
-          {
-            "kind": "provider-catalog",
-            "url": "https://platform.claude.com/docs/en/about-claude/models/overview",
-            "checkedAt": "2026-10-08"
+            "checkedAt": "2026-12-01"
           }
-        ]
+        ],
+        "date_precision": "tentative"
       },
       "routable": true,
       "default_lanes": [],
@@ -266,10 +287,16 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
-        "replacement": null,
-        "evidence": []
+        "status": "retired",
+        "shutdown": "2026-06-15",
+        "replacement": "claude-sonnet-5-5",
+        "evidence": [
+          {
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
+          }
+        ]
       },
       "routable": false,
       "default_lanes": [],
@@ -287,10 +314,16 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
-        "replacement": null,
-        "evidence": []
+        "status": "retired",
+        "shutdown": "2026-11-30",
+        "replacement": "claude-sonnet-5-5",
+        "evidence": [
+          {
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
+          }
+        ]
       },
       "routable": false,
       "default_lanes": [],
@@ -308,16 +341,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2027-02-17",
         "replacement": null,
         "evidence": [
           {
-            "kind": "provider-catalog",
-            "url": "https://platform.claude.com/docs/en/about-claude/models/overview",
-            "checkedAt": "2026-10-08"
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
           }
-        ]
+        ],
+        "date_precision": "tentative"
       },
       "routable": true,
       "default_lanes": [
@@ -337,16 +371,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2027-06-30",
         "replacement": null,
         "evidence": [
           {
-            "kind": "provider-catalog",
-            "url": "https://platform.claude.com/docs/en/about-claude/models/overview",
-            "checkedAt": "2026-10-08"
+            "kind": "provider-lifecycle-doc",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "checkedAt": "2026-12-01"
           }
-        ]
+        ],
+        "date_precision": "tentative"
       },
       "routable": true,
       "default_lanes": [],
@@ -366,21 +401,17 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "ok",
-        "shutdown": null,
+        "status": "scheduled",
+        "shutdown": "2027-09-28",
         "replacement": null,
         "evidence": [
           {
             "kind": "provider-lifecycle-doc",
             "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
-            "checkedAt": "2026-10-08"
-          },
-          {
-            "kind": "provider-catalog",
-            "url": "https://platform.claude.com/docs/en/about-claude/models/overview",
-            "checkedAt": "2026-10-08"
+            "checkedAt": "2026-12-01"
           }
-        ]
+        ],
+        "date_precision": "tentative"
       },
       "routable": true,
       "default_lanes": [],
@@ -401,14 +432,14 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
+        "status": "ok",
         "shutdown": null,
         "replacement": null,
         "evidence": [
           {
-            "kind": "provider-catalog",
-            "url": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
-            "checkedAt": "2026-07-31"
+            "kind": "provider-lifecycle-doc",
+            "url": "https://developers.openai.com/api/docs/deprecations",
+            "checkedAt": "2026-12-14"
           }
         ]
       },
@@ -430,14 +461,14 @@
       },
       "price_source": "first-party",
       "lifecycle": {
-        "status": "untracked",
+        "status": "ok",
         "shutdown": null,
         "replacement": null,
         "evidence": [
           {
-            "kind": "provider-catalog",
-            "url": "https://developers.openai.com/api/docs/models",
-            "checkedAt": "2026-09-01"
+            "kind": "provider-lifecycle-doc",
+            "url": "https://developers.openai.com/api/docs/deprecations",
+            "checkedAt": "2026-12-14"
           }
         ]
       },

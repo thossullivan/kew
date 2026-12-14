@@ -124,7 +124,11 @@ from kew.labels import (
     update_pr_labels,
 )
 from kew.model_catalog import load_catalog
-from kew.model_eol_snapshot import check_lifecycle
+from kew.model_eol_snapshot import (
+    RetiredModelError,
+    check_lifecycle,
+    retired_model_reason,
+)
 from kew.models import GhIssue
 from kew.no_change import ATTESTED as NO_CHANGE_ATTESTED
 from kew.no_change import CHECK_PASSED as NO_CHANGE_CHECK_PASSED
@@ -6963,6 +6967,17 @@ class _EarlyRunInfo:
     model: str = ""
 
 
+def _preflight_lifecycle(config: DispatchConfig, model: str) -> None:
+    lifecycle = getattr(config, "model_eol", None)
+    entries = getattr(lifecycle, "snapshot_models", {}) if lifecycle else {}
+    waived = getattr(lifecycle, "allow_retired_models", ()) if lifecycle else ()
+    retired = retired_model_reason(model, entries, waived=waived)
+    if retired is not None:
+        raise RetiredModelError(retired)
+    for warning in check_lifecycle([model], entries):
+        _warn(f"Model lifecycle: {warning}")
+
+
 def _preflight_pricing(ctx: _DispatchContext, resolved: ResolvedRoute) -> None:
     """Pricing preflight: a governed dispatch must never meter an
     unpriced model at $0 — that corrupts budgets, the breaker baseline, and the
@@ -6985,10 +7000,7 @@ def _preflight_pricing(ctx: _DispatchContext, resolved: ResolvedRoute) -> None:
             _preflight_model,
             effective_pricing(build_pricing_overrides(config.pricing.overrides)),
         )
-        lifecycle = getattr(config, "model_eol", None)
-        entries = getattr(lifecycle, "snapshot_models", {}) if lifecycle else {}
-        for warning in check_lifecycle([_preflight_model], entries):
-            _warn(f"Model lifecycle: {warning}")
+        _preflight_lifecycle(config, _preflight_model)
 
 
 def _transport_model(transport: ResolvedInferenceTransport | None) -> str:

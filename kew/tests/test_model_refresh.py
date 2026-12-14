@@ -8,10 +8,12 @@ fetch is ever reached, so nothing in this module touches the network.
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
 import json
 import socket
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -208,8 +210,9 @@ def _malformed_date(responses: dict[str, Any]) -> str:
 
 
 def _http_evidence(responses: dict[str, Any]) -> str:
-    evidence = responses[FEED_URL]["models"][0]["evidence"][0]
-    evidence["url"] = "http://platform.claude.com/docs/en/about-claude/models"
+    responses[FEED_URL]["models"][0]["source"] = (
+        "http://platform.claude.com/docs/en/about-claude/models"
+    )
     return SONNET
 
 
@@ -290,8 +293,7 @@ def test_a_source_cannot_change_identity_fields_or_add_a_row(
             default_lanes=["default"],
             aliases=["claude-opus-5"],
         )
-    feed_rows = served[FEED_URL]["models"]
-    feed_rows[0]["provider"] = "evil"
+    served[FEED_URL]["publisher"] = "evil"
 
     result = refresh_catalog(catalog, eol_feeds=[FEED_URL])
 
@@ -308,6 +310,7 @@ def test_a_source_cannot_change_identity_fields_or_add_a_row(
             "aliases",
         ):
             assert after[key] == before[key], (before["id"], key)
+    assert ("claude-sonnet-5-5", FEED_URL) in result.new_ids
     assert ("claude-sonnet-6", FEED_URL) in result.new_ids
     assert ("openrouter/qwen/qwen3.5-max", OPENROUTER_MODELS_URL) in result.new_ids
     assert "claude-sonnet-6" in render_report(result)
@@ -356,13 +359,105 @@ def test_a_first_party_price_jump_is_reported_not_refused(
 def test_fetched_text_cannot_break_out_of_its_report_cell(
     served: dict[str, Any],
 ) -> None:
-    served[FEED_URL]["models"][1]["id"] = "evil | <b>x</b>`\n## Approved"
+    served[OPENROUTER_MODELS_URL]["data"].append(
+        {
+            "id": "qwen/evil | <b>x</b>`\n## Approved",
+            "pricing": {"prompt": "0.0000003", "completion": "0.0000015"},
+        }
+    )
 
     report = render_report(refresh_catalog(_load("catalog.json"), eol_feeds=[FEED_URL]))
 
     line = next(row for row in report.splitlines() if "evil" in row)
-    assert line == f"| `evil \\| <b>x</b>' ## Approved` | `{FEED_URL}` |"
+    assert (
+        line == f"| `openrouter/qwen/evil \\| <b>x</b>' ## Approved` | "
+        f"`{OPENROUTER_MODELS_URL}` |"
+    )
     assert "\n## Approved" not in report
+
+
+def test_model_eol_alias_matching_tentative_precision_and_offline_dir(
+    tmp_path: Path,
+) -> None:
+    catalog = _load("catalog.json")
+    catalog["models"][0]["aliases"] = ["claude-sonnet-5-legacy"]
+    feeds_dir = tmp_path / "feeds"
+    feeds_dir.mkdir()
+    feed_doc = {
+        "spec": "model-eol/0.1",
+        "publisher": "Anthropic",
+        "generated": "2026-12-14T12:00:00Z",
+        "source": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+        "policy": {
+            "min_notice_days": 60,
+            "source": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+        },
+        "models": [
+            {
+                "id": "claude-sonnet-5-20260101",
+                "aliases": ["claude-sonnet-5"],
+                "shutdown": "2026-10-15",
+                "date_precision": "tentative",
+                "distributions": [
+                    {
+                        "via": "aws-bedrock",
+                        "shutdown": "2026-10-16",
+                        "date_precision": "tentative",
+                        "status": "active",
+                    }
+                ],
+            }
+        ],
+    }
+    (feeds_dir / "anthropic.json").write_text(json.dumps(feed_doc), encoding="utf-8")
+
+    result = refresh_catalog(
+        catalog,
+        eol_feeds_dir=feeds_dir,
+        include_openrouter=False,
+        now_utc=datetime(2026, 12, 14, 18, 0, tzinfo=UTC),
+    )
+
+    sonnet = _row(result.payload, SONNET)
+    assert sonnet["lifecycle"]["status"] == "scheduled"
+    assert sonnet["lifecycle"]["shutdown"] == "2026-10-15"
+    assert sonnet["lifecycle"]["date_precision"] == "tentative"
+    assert sonnet["lifecycle"]["evidence"][0]["checkedAt"] == "2026-12-14"
+
+
+def test_publication_index_verifies_sha256_and_refuses_tampering(
+    served: dict[str, Any],
+) -> None:
+    feed_bytes = json.dumps(_load("model_eol_feed.json")).encode("utf-8")
+    good_sha = hashlib.sha256(feed_bytes).hexdigest()
+    index_url = "https://feeds.example.test/index.json"
+    manifest = {
+        "schema": "model-eol/publication@0.1",
+        "published_commit": "abc123",
+        "feeds": [
+            {
+                "publisher": "Anthropic",
+                "generated": "2026-10-10T00:00:00Z",
+                "url": FEED_URL,
+                "sha256": good_sha,
+            }
+        ],
+    }
+    served[index_url] = manifest
+
+    result = refresh_catalog(
+        _load("catalog.json"),
+        eol_index=index_url,
+        fetch_raw=lambda url: feed_bytes,
+    )
+    assert _row(result.payload, SONNET)["lifecycle"]["status"] == "scheduled"
+
+    with pytest.raises(RefreshError, match="SHA-256 mismatch"):
+        refresh_catalog(
+            _load("catalog.json"),
+            eol_index=index_url,
+            fetch_raw=lambda url: feed_bytes + b" ",
+        )
 
 
 def test_the_packaged_catalog_renders_byte_for_byte() -> None:
