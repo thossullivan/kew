@@ -1425,3 +1425,24 @@ def test_kews_own_config_runs_the_gate_and_resolve_checks_in_the_check_image() -
     assert config.resolve.python_checks.strip()
     assert config.resolve.frontend_checks.strip()
     assert config.sandbox.check_image.startswith("kew-check:")
+
+
+def test_security_gate_half_registers_and_settles_with_other_halves(
+    tmp_path: Path,
+) -> None:
+    from kew.config import SecurityGateConfig, VerifyConfig
+    from kew.graph.driver.pre_review_gate import (
+        SECURITY_GATE_HALF,
+        configured_halves,
+        record_settled,
+    )
+
+    config = DispatchConfig(
+        verify=VerifyConfig(
+            security_gate=SecurityGateConfig(receipt_path=".kew/security-receipt.json")
+        )
+    )
+    assert SECURITY_GATE_HALF in configured_halves(config)
+    with SqliteRunStore(str(tmp_path / "d.db")) as store:
+        record_settled(store, ITEM, "a" * 40, (SECURITY_GATE_HALF,))
+        assert settled_halves(store, ITEM, "a" * 40) == frozenset({SECURITY_GATE_HALF})

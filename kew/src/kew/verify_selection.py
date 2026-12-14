@@ -29,7 +29,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, TypeGuard
 
 from kew import subprocess_utils
-from kew.config import EpicConfig, EvalGateConfig
+from kew.config import EpicConfig, EvalGateConfig, SecurityGateConfig
 
 SELECTOR_VERSION = 3
 
@@ -2277,16 +2277,18 @@ def _gate_paths(
     return tuple(dict.fromkeys([*defaults, *extra])), None
 
 
-def _eval_gate_receipt_path(raw: dict[str, Any]) -> str | None:
+def _gate_receipt_path(raw: dict[str, Any], section: str) -> str | None:
     verify = raw.get("verify")
     if not isinstance(verify, dict):
         return None
-    eval_gate = verify.get("eval_gate")
-    if not isinstance(eval_gate, dict):
+    gate = verify.get(section)
+    if not isinstance(gate, dict):
         return None
-    receipt_path = eval_gate.get("receipt_path")
+    receipt_path = gate.get("receipt_path")
     if not isinstance(receipt_path, str):
         return None
+    if section == "security_gate":
+        return SecurityGateConfig.relative_receipt_path(receipt_path)
     return EvalGateConfig.relative_receipt_path(receipt_path)
 
 
@@ -2298,9 +2300,10 @@ def _configured_gate_paths(raw: dict[str, Any]) -> list[str]:
     cleaned = [v.strip() for v in value]
     if not all(cleaned):
         raise ValueError("[epic] merge_gate_paths has a blank entry")
-    receipt_path = _eval_gate_receipt_path(raw)
-    if receipt_path is not None and receipt_path not in cleaned:
-        cleaned.append(receipt_path)
+    for section in ("eval_gate", "security_gate"):
+        receipt_path = _gate_receipt_path(raw, section)
+        if receipt_path is not None and receipt_path not in cleaned:
+            cleaned.append(receipt_path)
     return cleaned
 
 

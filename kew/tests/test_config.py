@@ -3443,3 +3443,35 @@ def test_an_unknown_pr_title_style_fails_naming_the_allowed_values(
     message = str(exc_info.value)
     assert "pr_title_style" in message
     assert "'sentence'" in message and "'conventional'" in message
+
+
+def test_verify_security_gate_defaults_loads_and_protects_receipt_path(
+    tmp_path: Path,
+) -> None:
+    assert DispatchConfig().verify.security_gate is None
+
+    toml = tmp_path / "kew.toml"
+    toml.write_text(
+        "[verify.security_gate]\n"
+        'receipt_path = ".kew/security-receipt.json"\n'
+        'required_suites = ["sandbox-escape"]\n'
+        "max_security_age_days = 10\n",
+        encoding="utf-8",
+    )
+    loaded = load_config(config_path=toml, env={})
+    assert loaded.verify.security_gate is not None
+    assert loaded.verify.security_gate.receipt_path == ".kew/security-receipt.json"
+    assert loaded.verify.security_gate.required_suites == ["sandbox-escape"]
+    assert loaded.verify.security_gate.max_security_age_days == 10
+    assert ".kew/security-receipt.json" in loaded.epic.merge_gate_paths
+
+    bad_toml = tmp_path / "bad.toml"
+    bad_toml.write_text(
+        "[verify.security_gate]\n"
+        'receipt_path = ".kew/security-receipt.json"\n'
+        "unknown_key = true\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError) as exc_info:
+        load_config(config_path=bad_toml, env={})
+    assert exc_info.value.kind == "unknown_key"

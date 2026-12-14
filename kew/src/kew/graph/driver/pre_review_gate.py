@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Literal
 
 from kew import work_dirs
-from kew.config import DispatchConfig, EvalGateConfig
+from kew.config import DispatchConfig, EvalGateConfig, SecurityGateConfig
 from kew.credential_surface import redact_credentials
 from kew.eval_gate import (
     EVAL_GATE_NAME,
@@ -77,6 +77,12 @@ from kew.review_contract import PRE_REVIEW_GATE_LOCATION, GateFinding
 from kew.review_delta import REVIEW_MODE_PRE_REVIEW_GATE
 from kew.run_store import RunStore
 from kew.sandbox import DEFAULT_IMAGE_RUNNER
+from kew.security_gate import (
+    SECURITY_GATE_NAME,
+    compute_git_tree_sha256,
+    evaluate_security_gate_bytes,
+    format_security_gate_findings,
+)
 from kew.subprocess_utils import run, run_bytes
 from kew.ui_check_modules import UI_CHECKS_DIR, touched_modules, uncovered_surfaces
 from kew.verification import (
@@ -115,12 +121,21 @@ UI_CHECK_GATE = "ui-checks on the merge candidate"
 MERGE_GATE = "merges with the base"
 HELD_OUT_GATE = "held-out base tests on the merge candidate"
 EVAL_GATE_GATE = EVAL_GATE_NAME
+SECURITY_GATE_GATE = SECURITY_GATE_NAME
 
 STATIC_HALF = "static"
 UI_HALF = "ui_check"
 HELD_OUT_HALF = "held_out"
 EVAL_GATE_HALF = "eval_gate"
-_HALVES = (STATIC_HALF, UI_HALF, HELD_OUT_HALF, EVAL_GATE_HALF)
+SECURITY_GATE_HALF = "security_gate"
+_HALVES = (
+    STATIC_HALF,
+    UI_HALF,
+    HELD_OUT_HALF,
+    EVAL_GATE_HALF,
+    SECURITY_GATE_HALF,
+)
+_NON_CONTAINED_HALVES = frozenset({HELD_OUT_HALF, EVAL_GATE_HALF, SECURITY_GATE_HALF})
 
 _NOT_RUNNABLE_EXITS = frozenset({126, 127})
 
@@ -226,6 +241,8 @@ def configured_halves(config: DispatchConfig) -> frozenset[str]:
         halves.add(HELD_OUT_HALF)
     if config.verify.eval_gate is not None:
         halves.add(EVAL_GATE_HALF)
+    if config.verify.security_gate is not None:
+        halves.add(SECURITY_GATE_HALF)
     return frozenset(halves)
 
 
@@ -388,11 +405,12 @@ def run_pre_review_gate(
     """
     results: list[_Half] = []
     halves = _runnable_halves(config, repo_root, settled, results)
-    contained = halves - {HELD_OUT_HALF, EVAL_GATE_HALF}
+    non_contained = halves & _NON_CONTAINED_HALVES
+    contained = halves - _NON_CONTAINED_HALVES
     admission = _admission(config, contained, results)
     if admission is None:
         contained = frozenset()
-    if not contained and HELD_OUT_HALF not in halves and EVAL_GATE_HALF not in halves:
+    if not contained and not non_contained:
         return _combine(results)
     with ExitStack() as stack:
         dirs = _Dirs(stack)
@@ -404,10 +422,7 @@ def run_pre_review_gate(
             with_ui=UI_HALF in contained,
             with_merge=HELD_OUT_HALF in halves,
         )
-        if EVAL_GATE_HALF in halves and config.verify.eval_gate is not None:
-            results.append(
-                _eval_gate_half(config.verify.eval_gate, prepared, now_utc=now_utc)
-            )
+        results += _receipt_gate_halves(config, halves, prepared, now_utc=now_utc)
         if admission is not None:
             stale = partial(_check_image_inputs_changed, config, prepared)
             runner = _Runner(prepared, dirs, admission, stale_image_inputs=stale)
@@ -538,6 +553,26 @@ def _committed_receipt_bytes(
     return (meta, shown.stdout) if shown.returncode == 0 else (meta, b"")
 
 
+def _receipt_gate_halves(
+    config: DispatchConfig,
+    halves: Collection[str],
+    prepared: _Prepared,
+    *,
+    now_utc: datetime | None = None,
+) -> list[_Half]:
+    """Run offline committed receipt gates configured on *config*."""
+    results: list[_Half] = []
+    if EVAL_GATE_HALF in halves and config.verify.eval_gate is not None:
+        results.append(
+            _eval_gate_half(config.verify.eval_gate, prepared, now_utc=now_utc)
+        )
+    if SECURITY_GATE_HALF in halves and config.verify.security_gate is not None:
+        results.append(
+            _security_gate_half(config.verify.security_gate, prepared, now_utc=now_utc)
+        )
+    return results
+
+
 def _eval_gate_half(
     eval_cfg: EvalGateConfig,
     prepared: _Prepared,
@@ -573,6 +608,63 @@ def _eval_gate_half(
         f"({base_reasons})"
     )
     return _Half(EVAL_GATE_HALF, "skipped", detail=detail, ran=(EVAL_GATE_GATE,))
+
+
+def _security_gate_half(
+    security_cfg: SecurityGateConfig,
+    prepared: _Prepared,
+    *,
+    now_utc: datetime | None = None,
+) -> _Half:
+    """Evaluate the committed security receipt on head against base."""
+    now = now_utc if now_utc is not None else datetime.now(UTC)
+    git_env = checkout_object_env()
+    exclude = (security_cfg.receipt_path,)
+    head_tree_sha = compute_git_tree_sha256(
+        prepared.clone, prepared.head, exclude_paths=exclude, env=git_env
+    )
+    head_meta, head_raw = _committed_receipt_bytes(
+        prepared.clone, prepared.head, security_cfg.receipt_path
+    )
+    head_verdict = evaluate_security_gate_bytes(
+        head_raw,
+        security_cfg,
+        expected_tree_sha256=head_tree_sha,
+        now_utc=now,
+    )
+    if head_verdict.passed:
+        return _Half(SECURITY_GATE_HALF, "passed", ran=(SECURITY_GATE_GATE,))
+    base_tree_sha = compute_git_tree_sha256(
+        prepared.clone, prepared.base_sha, exclude_paths=exclude, env=git_env
+    )
+    base_meta, base_raw = _committed_receipt_bytes(
+        prepared.clone, prepared.base_sha, security_cfg.receipt_path
+    )
+    base_verdict = evaluate_security_gate_bytes(
+        base_raw,
+        security_cfg,
+        expected_tree_sha256=base_tree_sha,
+        now_utc=now,
+    )
+    receipt_modified = head_meta != base_meta or head_raw != base_raw
+    new_reasons = bool(set(head_verdict.reasons) - set(base_verdict.reasons))
+    if base_verdict.passed or receipt_modified or new_reasons:
+        findings = format_security_gate_findings(
+            head_verdict,
+            receipt_path=security_cfg.receipt_path,
+            head_files=prepared.head_files,
+            head_sha=prepared.head,
+            base_sha=prepared.base_sha,
+        )
+        return _Half(SECURITY_GATE_HALF, "failed", findings, ran=(SECURITY_GATE_GATE,))
+    base_reasons = ", ".join(base_verdict.reasons)
+    detail = (
+        f"{SECURITY_GATE_GATE} fails on base {prepared.base_sha[:12]} as well "
+        f"({base_reasons})"
+    )
+    return _Half(
+        SECURITY_GATE_HALF, "skipped", detail=detail, ran=(SECURITY_GATE_GATE,)
+    )
 
 
 def _contained_halves(

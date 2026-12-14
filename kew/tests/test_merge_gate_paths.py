@@ -359,3 +359,16 @@ def test_the_defaults_do_not_hold_ordinary_source() -> None:
 
     assert len(ordinary) > 500, "the sweep is not reading the source tree"
     assert [path for path in ordinary if touched_gate_paths([path], patterns)] == []
+
+
+def test_configured_security_gate_receipt_path_is_auto_held() -> None:
+    from kew.config import SecurityGateConfig, VerifyConfig
+
+    receipt_path = ".kew/security-receipt.json"
+    config = DispatchConfig(
+        verify=VerifyConfig(security_gate=SecurityGateConfig(receipt_path=receipt_path))
+    )
+    assert receipt_path in config.epic.merge_gate_paths
+    assert touched_gate_paths([receipt_path], config.epic.merge_gate_paths) == (
+        receipt_path,
+    )

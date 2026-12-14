@@ -909,12 +909,92 @@ _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 _HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
-def _validate_positive_int(value: Any, *, field_name: str) -> int:
+def _validate_positive_int(
+    value: Any, *, field_name: str, section: str = "verify.eval_gate"
+) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(
-            f"verify.eval_gate.{field_name} must be an integer >= 1, got {value!r}"
+            f"{section}.{field_name} must be an integer >= 1, got {value!r}"
         )
     return int(value)
+
+
+def _validate_non_negative_int(
+    value: Any, *, field_name: str, section: str = "verify.security_gate"
+) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(
+            f"{section}.{field_name} must be an integer >= 0, got {value!r}"
+        )
+    return int(value)
+
+
+def _validate_strict_bool(value: Any, *, field_name: str, section: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{section}.{field_name} must be a boolean, got {value!r}")
+    return value
+
+
+def _validate_relative_receipt_path(value: str, *, section: str) -> str:
+    stripped = value.strip()
+    if (
+        not stripped
+        or any(ch in value for ch in ("\n", "\r", "\x00", "\\"))
+        or stripped.startswith("/")
+        or Path(stripped).is_absolute()
+        or ".." in Path(stripped).parts
+    ):
+        raise ValueError(
+            f"{section}.receipt_path must be a relative path inside "
+            f"the repo, got {value!r}"
+        )
+    normalized = PurePosixPath(stripped).as_posix()
+    if not normalized or normalized == "." or normalized.startswith("/"):
+        raise ValueError(
+            f"{section}.receipt_path must name a file inside the repo, got {value!r}"
+        )
+    return normalized
+
+
+def _validate_optional_non_empty_str(
+    value: str | None, *, field_name: str, section: str
+) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError(f"{section}.{field_name} must be a non-empty string when set")
+    return stripped
+
+
+def _validate_optional_sha256(
+    value: str | None, *, field_name: str, section: str
+) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    if not _SHA256_HEX_RE.fullmatch(stripped):
+        raise ValueError(
+            f"{section}.{field_name} must be a 64-char "
+            f"lowercase hex SHA-256 digest, got {value!r}"
+        )
+    return stripped
+
+
+def _validate_verifying_keys(value: dict[str, str], *, section: str) -> dict[str, str]:
+    cleaned: dict[str, str] = {}
+    for key_id, hex_key in value.items():
+        clean_id = key_id.strip()
+        clean_hex = hex_key.strip()
+        if not clean_id:
+            raise ValueError(f"{section}.verifying_keys key ids must be non-empty")
+        if not _HEX64_RE.fullmatch(clean_hex):
+            raise ValueError(
+                f"{section}.verifying_keys[{clean_id!r}] must be a "
+                "64-char hex Ed25519 verifying key"
+            )
+        cleaned[clean_id] = clean_hex.lower()
+    return cleaned
 
 
 class EvalGateConfig(BaseModel):
@@ -948,82 +1028,37 @@ class EvalGateConfig(BaseModel):
     @classmethod
     def relative_receipt_path(cls, value: str) -> str:
         """Restrict the receipt path to a relative file path inside the checkout."""
-        stripped = value.strip()
-        if (
-            not stripped
-            or any(ch in value for ch in ("\n", "\r", "\x00", "\\"))
-            or stripped.startswith("/")
-            or Path(stripped).is_absolute()
-            or ".." in Path(stripped).parts
-        ):
-            raise ValueError(
-                "verify.eval_gate.receipt_path must be a relative path inside "
-                f"the repo, got {value!r}"
-            )
-        normalized = PurePosixPath(stripped).as_posix()
-        if not normalized or normalized == "." or normalized.startswith("/"):
-            raise ValueError(
-                "verify.eval_gate.receipt_path must name a file inside the repo, "
-                f"got {value!r}"
-            )
-        return normalized
+        return _validate_relative_receipt_path(value, section="verify.eval_gate")
 
     @field_validator("expected_model")
     @classmethod
     def non_empty_expected_model(cls, value: str | None) -> str | None:
         """Reject blank model expectations so mismatches never hide behind spaces."""
-        if value is None:
-            return None
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError(
-                "verify.eval_gate.expected_model must be a non-empty string when set"
-            )
-        return stripped
+        return _validate_optional_non_empty_str(
+            value, field_name="expected_model", section="verify.eval_gate"
+        )
 
     @field_validator("expected_dataset_sha256")
     @classmethod
     def valid_expected_dataset_sha256(cls, value: str | None) -> str | None:
         """Require a 64-char lowercase hex SHA-256 digest when pinned."""
-        if value is None:
-            return None
-        stripped = value.strip()
-        if not _SHA256_HEX_RE.fullmatch(stripped):
-            raise ValueError(
-                "verify.eval_gate.expected_dataset_sha256 must be a 64-char "
-                f"lowercase hex SHA-256 digest, got {value!r}"
-            )
-        return stripped
+        return _validate_optional_sha256(
+            value, field_name="expected_dataset_sha256", section="verify.eval_gate"
+        )
 
     @field_validator("verifying_keys")
     @classmethod
     def valid_verifying_keys(cls, value: dict[str, str]) -> dict[str, str]:
         """Validate ``verifier_key_id -> 64-char hex Ed25519 public key`` entries."""
-        cleaned: dict[str, str] = {}
-        for key_id, hex_key in value.items():
-            clean_id = key_id.strip()
-            clean_hex = hex_key.strip()
-            if not clean_id:
-                raise ValueError(
-                    "verify.eval_gate.verifying_keys key ids must be non-empty"
-                )
-            if not _HEX64_RE.fullmatch(clean_hex):
-                raise ValueError(
-                    f"verify.eval_gate.verifying_keys[{clean_id!r}] must be a "
-                    "64-char hex Ed25519 verifying key"
-                )
-            cleaned[clean_id] = clean_hex.lower()
-        return cleaned
+        return _validate_verifying_keys(value, section="verify.eval_gate")
 
     @field_validator("require_signature", mode="before")
     @classmethod
     def strict_require_signature(cls, value: Any) -> bool:
         """Require an explicit boolean for ``require_signature``."""
-        if not isinstance(value, bool):
-            raise ValueError(
-                f"verify.eval_gate.require_signature must be a boolean, got {value!r}"
-            )
-        return value
+        return _validate_strict_bool(
+            value, field_name="require_signature", section="verify.eval_gate"
+        )
 
     @field_validator("max_brier", mode="before")
     @classmethod
@@ -1066,6 +1101,155 @@ class EvalGateConfig(BaseModel):
         return _validate_positive_int(value, field_name="min_samples")
 
 
+class SecurityGateConfig(BaseModel):
+    """``[verify.security_gate]`` — offline security receipt gate before review."""
+
+    model_config = {"extra": "forbid"}
+
+    receipt_path: str
+
+    required_suites: list[str] = []
+
+    max_security_age_days: int = 14
+
+    min_attacks_executed: int = 1
+
+    max_reproduced_escapes: int = 0
+
+    max_unlogged_blocks: int = 0
+
+    max_p0: int = 0
+
+    max_p1: int = 0
+
+    require_tree_match: bool = True
+
+    expected_target_repo: str | None = None
+
+    expected_policy_bundle_sha256: str | None = None
+
+    expected_campaign_sha256: str | None = None
+
+    require_signature: bool = False
+
+    verifying_keys: dict[str, str] = {}
+
+    @field_validator("receipt_path")
+    @classmethod
+    def relative_receipt_path(cls, value: str) -> str:
+        """Restrict the receipt path to a relative file path inside the checkout."""
+        return _validate_relative_receipt_path(value, section="verify.security_gate")
+
+    @field_validator("required_suites")
+    @classmethod
+    def non_empty_required_suites(cls, value: list[str]) -> list[str]:
+        """Reject blank suite names so required suites never hide behind spaces."""
+        cleaned: list[str] = []
+        for entry in value:
+            stripped = entry.strip()
+            if not stripped:
+                raise ValueError(
+                    "verify.security_gate.required_suites entries must be non-empty"
+                )
+            if stripped not in cleaned:
+                cleaned.append(stripped)
+        return cleaned
+
+    @field_validator("max_security_age_days", mode="before")
+    @classmethod
+    def valid_max_security_age_days(cls, value: Any) -> int:
+        """Require at least one day of security receipt freshness window."""
+        return _validate_positive_int(
+            value,
+            field_name="max_security_age_days",
+            section="verify.security_gate",
+        )
+
+    @field_validator("min_attacks_executed", mode="before")
+    @classmethod
+    def valid_min_attacks_executed(cls, value: Any) -> int:
+        """Require at least one executed security attack."""
+        return _validate_positive_int(
+            value,
+            field_name="min_attacks_executed",
+            section="verify.security_gate",
+        )
+
+    @field_validator("max_reproduced_escapes", mode="before")
+    @classmethod
+    def valid_max_reproduced_escapes(cls, value: Any) -> int:
+        """Require a non-negative cap on reproduced escapes."""
+        return _validate_non_negative_int(value, field_name="max_reproduced_escapes")
+
+    @field_validator("max_unlogged_blocks", mode="before")
+    @classmethod
+    def valid_max_unlogged_blocks(cls, value: Any) -> int:
+        """Require a non-negative cap on unlogged blocks."""
+        return _validate_non_negative_int(value, field_name="max_unlogged_blocks")
+
+    @field_validator("max_p0", mode="before")
+    @classmethod
+    def valid_max_p0(cls, value: Any) -> int:
+        """Require a non-negative cap on P0 findings."""
+        return _validate_non_negative_int(value, field_name="max_p0")
+
+    @field_validator("max_p1", mode="before")
+    @classmethod
+    def valid_max_p1(cls, value: Any) -> int:
+        """Require a non-negative cap on P1 findings."""
+        return _validate_non_negative_int(value, field_name="max_p1")
+
+    @field_validator("require_tree_match", mode="before")
+    @classmethod
+    def strict_require_tree_match(cls, value: Any) -> bool:
+        """Require an explicit boolean for ``require_tree_match``."""
+        return _validate_strict_bool(
+            value, field_name="require_tree_match", section="verify.security_gate"
+        )
+
+    @field_validator("expected_target_repo")
+    @classmethod
+    def non_empty_expected_target_repo(cls, value: str | None) -> str | None:
+        """Reject blank target repo expectations."""
+        return _validate_optional_non_empty_str(
+            value, field_name="expected_target_repo", section="verify.security_gate"
+        )
+
+    @field_validator("expected_policy_bundle_sha256")
+    @classmethod
+    def valid_expected_policy_bundle_sha256(cls, value: str | None) -> str | None:
+        """Require a 64-char lowercase hex SHA-256 digest when pinned."""
+        return _validate_optional_sha256(
+            value,
+            field_name="expected_policy_bundle_sha256",
+            section="verify.security_gate",
+        )
+
+    @field_validator("expected_campaign_sha256")
+    @classmethod
+    def valid_expected_campaign_sha256(cls, value: str | None) -> str | None:
+        """Require a 64-char lowercase hex SHA-256 digest when pinned."""
+        return _validate_optional_sha256(
+            value,
+            field_name="expected_campaign_sha256",
+            section="verify.security_gate",
+        )
+
+    @field_validator("require_signature", mode="before")
+    @classmethod
+    def strict_require_signature(cls, value: Any) -> bool:
+        """Require an explicit boolean for ``require_signature``."""
+        return _validate_strict_bool(
+            value, field_name="require_signature", section="verify.security_gate"
+        )
+
+    @field_validator("verifying_keys")
+    @classmethod
+    def valid_verifying_keys(cls, value: dict[str, str]) -> dict[str, str]:
+        """Validate ``verifier_key_id -> 64-char hex Ed25519 public key`` entries."""
+        return _validate_verifying_keys(value, section="verify.security_gate")
+
+
 class VerifyConfig(BaseModel):
     """``[verify]`` — how ``kew verify`` runs one merge verification."""
 
@@ -1090,6 +1274,8 @@ class VerifyConfig(BaseModel):
     workdir: str = "."
 
     eval_gate: EvalGateConfig | None = None
+
+    security_gate: SecurityGateConfig | None = None
 
     @field_validator("commands")
     @classmethod
@@ -2342,17 +2528,20 @@ class DispatchConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _protect_eval_gate_receipt_path(self) -> "DispatchConfig":
-        """Auto-protect ``[verify.eval_gate].receipt_path`` in ``merge_gate_paths``."""
-        eval_gate = self.verify.eval_gate
-        if eval_gate is not None:
-            receipt_path = eval_gate.receipt_path
-            if receipt_path not in self.epic.merge_gate_paths:
-                self.epic = self.epic.model_copy(
-                    update={
-                        "merge_gate_paths": [*self.epic.merge_gate_paths, receipt_path]
-                    }
-                )
+    def _protect_receipt_gate_paths(self) -> "DispatchConfig":
+        """Auto-protect configured receipt gate paths in ``merge_gate_paths``."""
+        existing = self.epic.merge_gate_paths
+        extra: list[str] = []
+        for gate in (self.verify.eval_gate, self.verify.security_gate):
+            if gate is None:
+                continue
+            receipt_path = gate.receipt_path
+            if receipt_path not in existing and receipt_path not in extra:
+                extra.append(receipt_path)
+        if extra:
+            self.epic = self.epic.model_copy(
+                update={"merge_gate_paths": [*existing, *extra]}
+            )
         return self
 
 
