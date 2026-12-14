@@ -4,6 +4,45 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
 
 <!-- version list -->
 
+## 2.1.0
+
+### Added
+
+- First-class Node-free `fx` runner (`kew init --runner fx`, pinned
+  `agent-fx.Dockerfile`, ephemeral `FX_HOME` proxy isolation, `kew canary
+  --runner fx`, OpenRouter provisioning defaults, and Switchyard containment).
+- Optional offline `[verify.eval_gate]` pre-review calibration receipt gate
+  (`verify.eval_gate`) compatible with `outcome-router`'s `CalibrationReceipt`
+  and `EvalGateResult` contract, reading committed git objects with zero host
+  code execution and zero new runtime dependencies.
+- External-repo dogfooding support across `kew init`, `kew verify`,
+  `kew resolve`, `kew ci-fix`, and governed external PR review (including
+  custom `[branches] prefix`, Linear work-item keys, and routed check images).
+
+### Fixed
+
+- Hardened host Git containment, untrusted checkout isolation, `.gitmodules`
+  filtering, `published_head` output scanning, and templated
+  `security-guard.sh` hooks.
+- Hardened mixed-runner adversarial review, standalone review reconciliation,
+  Linear settlement, `kew serve` Host allowlist, standalone-review console
+  links, and SSE stream rewind.
+- Hardened crash recovery and stop cleanup: `owner_boot_id` and foreign-run
+  liveness guards, stale `exited`/`dead` container cleanup, OpenRouter key
+  reconciliation on stop/settle/resume, and SQLite `SQLITE_BUSY` retries.
+- Hardened pricing, budgets, wheel diagnostics, and canary checks: dotted
+  OpenRouter slug pricing/lifecycle lookup, reconciled cost history filtering,
+  weekly and `--force-budget` OpenRouter key clamping, `site-packages`
+  provenance guards, and upfront `0700` `--record` canary validation.
+- Redacted credentials and URL userinfo from `ci-fix` logs and stored
+  `drive_requests` / `run_requests` metadata.
+
+### Changed
+
+- Sharded CI pytest across four parallel runners with combined coverage,
+  enforced zero non-directive inline comments across source and tests, and
+  refreshed user-facing documentation for v2 clarity.
+
 ## 2.0.0
 
 ### Added
