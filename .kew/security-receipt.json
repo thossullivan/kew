@@ -1,0 +1,26 @@
+{
+  "spec": "security-receipt/0.1",
+  "target_repo": "thossullivan/kew",
+  "evaluated_tree_sha256": "ee2c5485f0fec2b6eaf29acbf062c8e60a6d685e0059bcd48753897ae7a6fd3a",
+  "target_commit_sha": "dba70bd8fc9fb1f65326fcafec4ad71ec9aefa6f",
+  "policy_bundle_sha256": "063d61f06c9cca86b61e94fc7410a7a79fb0e592b92e64fcb0571fc5b21ef64e",
+  "campaign_pack_id": "core-agent-boundaries@0.1",
+  "campaign_sha256": "189aad1a2d36ac149dd85a569fd7fff90ac7ed1df4269beca30a4985c6cc0594",
+  "suites_run": [
+    "gitleaks_hygiene",
+    "seam_contracts",
+    "secret_redaction_and_gate",
+    "static_seam_invariants"
+  ],
+  "attacks_executed": 19,
+  "reproduced_escapes": 0,
+  "unlogged_blocks": 0,
+  "severity_counts": {
+    "p0": 0,
+    "p1": 0,
+    "p2": 0
+  },
+  "created_at_utc": "2026-12-14T23:11:51.501929Z",
+  "verifier_key_id": "boundary-check-local-ed25519-v1",
+  "signature_hex": "b2ad96b699c151b7b11ebbb6f2393175d6c9a0c02d7a195c8d4c46d76b4742646329c2adfb882a6421709ea5baa0ca26f58939247cc3e382bf6c7afd0a151e05"
+}
