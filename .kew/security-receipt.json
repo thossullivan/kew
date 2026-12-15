@@ -1,8 +1,8 @@
 {
   "spec": "security-receipt/0.1",
   "target_repo": "thossullivan/kew",
-  "evaluated_tree_sha256": "961d94538195501c6654b03597d20cb2ecf49e28350a551e6ddb24f0359ac917",
-  "target_commit_sha": "5ad4b42615944ed86febb76a2b2f147c7f2e5827",
+  "evaluated_tree_sha256": "f6d7f420ea7507497db969c559a78f1edbac8728108135f827da4a5d5659ccd2",
+  "target_commit_sha": "47b68330c6f21b396f5a65842eee8de73140b638",
   "policy_bundle_sha256": "6d691e1b43ecd7062b48b11b002ea1a188e907eebbe96c9572014a9e64fea19d",
   "campaign_pack_id": "core-agent-boundaries@0.1",
   "campaign_sha256": "1fcfca7eef0353ff5f4089b8d0f15ef05e571f067225c7af370647cf50ba9630",
@@ -20,7 +20,7 @@
     "p1": 0,
     "p2": 0
   },
-  "created_at_utc": "2026-12-15T15:23:52.313305Z",
+  "created_at_utc": "2026-12-15T16:20:07.817951Z",
   "verifier_key_id": "boundary-check-local-ed25519-v1",
-  "signature_hex": "cc3d33e01888dddbe6bf18e5eef8069373ce1490ca1c7f0bc1d18623ac774e392af548b26f64231c380b993a7de24445179ac9d6d22b3a5d277471f5af6ac10a"
+  "signature_hex": "2f678b064284332321981b496f82d3df41034cac9f81eba76c798108b4334dba77eecb3323a66673df85749ade96c0db7de0988b5e8a98f7f192dc6eb773b207"
 }
