@@ -1956,6 +1956,44 @@ timeout_seconds = 7200                             # wall-clock ceiling; 0 = unb
   - `max_false_interruption_rate` (optional) - maximum false interruption rate
     in `[0.0, 1.0]`.
   - `min_blocker_recall` (optional) - minimum blocker recall in `[0.0, 1.0]`.
+- **`[verify.security_gate]`** (optional, unset by default) - offline
+  `security-receipt/0.1` pre-review gate (`verify.security_gate`) verified
+  before any reviewer launches. Reads the committed receipt bytes via
+  `git show <ref>:<receipt_path>` and computes a cycle-free
+  `evaluated_tree_sha256` from `git ls-tree -r --full-tree -z` excluding
+  `receipt_path` (so the receipt survives committing and squash-merging without
+  re-signing), with zero host execution and no network calls. When
+  `verify.security_gate` is the sole pre-review failure and fails only on
+  `tree_sha256_mismatch` with an unmodified receipt (the normal state right
+  after a sandboxed coding agent opens a PR), the driver holds the node with
+  `awaiting_security_certification` instead of spending remediation rounds; an
+  operator certifies the head out of band with
+  [`kew publication certify`](cli/publication.md#kew-publication-certify).
+  Fields:
+  - `receipt_path` (required) - repository-relative path to the committed
+    security receipt JSON file (for example `.kew/security-receipt.json`);
+    automatically protected in `merge_gate_paths`.
+  - `required_suites` (optional) - list of suite names that must appear in
+    `suites_run`.
+  - `max_security_age_days` (default `14`) - maximum receipt age in days
+    (`>= 1`).
+  - `min_attacks_executed` (default `1`) - minimum executed attack count
+    (`>= 1`).
+  - `max_reproduced_escapes` (default `0`) - maximum allowed reproduced escapes.
+  - `max_unlogged_blocks` (default `0`) - maximum allowed silent/unlogged
+    blocks.
+  - `max_p0` / `max_p1` (default `0` / `0`) - maximum allowed P0 and P1
+    findings.
+  - `require_tree_match` (default `true`) - require `evaluated_tree_sha256` to
+    match the commit tree excluding `receipt_path`.
+  - `expected_target_repo` (optional, required by `kew publication certify`) -
+    `owner/repo` slug the receipt must match.
+  - `expected_campaign_sha256` / `expected_policy_bundle_sha256` (optional) -
+    optional 64-hex SHA-256 pins for campaign or policy bundle integrity.
+  - `require_signature` (default `true`) - require a valid Ed25519 signature
+    verified offline via kew's pure-Python `_ed25519` verifier (`S < L`).
+  - `[verify.security_gate.verifying_keys]` - map of `verifier_key_id` to
+    64-hex raw Ed25519 public verifying key.
 - **`suite`** (default `"full"`) - which tests a PR's merge verify runs.
   `"full"` runs the whole suite. `"tiered"` runs the test files its change
   selects plus every `policy` test in the two pytest phases, and everything

@@ -1792,6 +1792,18 @@ It stops the container by durable ID before stopping the authenticated client.
 Both deaths must be verified before finalization.
 Unproven cleanup remains pending, and later ticks retry the recorded runtime.
 
+## Offline security receipts and host-bound HTTPS publication
+
+When `[verify.security_gate]` is configured in `kew.toml`, kew verifies committed `security-receipt/0.1` files offline from git objects (`git show <ref>:<receipt_path>`) and `git ls-tree -r --full-tree -z` excluding `receipt_path`. Verification executes zero repository code, makes zero network calls, rejects RFC 8032 malleable signatures (`S >= L`), and binds the receipt to `evaluated_tree_sha256` so the same signature remains valid across receipt commits and squash-merges.
+
+Because sandboxed coding agents never hold signing keys, a new agent PR normally fails `[verify.security_gate]` with `tree_sha256_mismatch`. Governed review immediately holds such a node with `awaiting_security_certification` rather than looping on agent remediation. An operator certifies the PR out of band with [`kew publication certify`](cli/publication.md#kew-publication-certify):
+
+- `kew` loads `[verify.security_gate]` strictly from the trusted local `kew.toml` and refuses cross-repository fork PRs, closed PRs, protected branches, and unauthorized host execution (requiring `--head-sha <40-hex>` or `--yes`).
+- `kew` fetches the PR head into an isolated bare repository, runs an operator-validated external `boundary-check` binary against a throwaway detached checkout (`core.hooksPath=/dev/null`, `core.fsmonitor=false`, `protocol.allow=never`) with all GitHub/publication credentials stripped from its environment, and passes only the configured signing-key variable.
+- `kew` reads the receipt only from `boundary-check`'s output directory, verifies it offline against the bare repository's tree digest, rejects symlink (`120000`) or gitlink (`160000`) ancestors on `receipt_path`, builds a receipt-only commit in the bare repository via `hash-object` and `commit-tree`, revokes any standing CI approval label, pushes with `--force-with-lease`, and scans + attests the certified head strictly from the bare repository.
+
+For HTTPS remotes on foreground commands (`dispatch`, `run`, `finalize`, `resolve`, `ci-fix`, `review`, `merge`, `publication attest`/`certify`, and foreground `drive`/`epic`), kew resolves host GitHub auth into a process-local, host-bound slot without mutating `os.environ`. `publication_git_env()` refuses to emit an HTTP `Authorization` header whenever the target remote hostname does not match the authorized host, and `strip_publication_credentials()` strips all publication tokens before launching any agent container or native sandbox.
+
 ## The update check contacts PyPI
 
 `kew run`, `kew dispatch` and `kew serve` check whether a newer kew release exists. The check is one HTTPS GET to `https://pypi.org/pypi/kew-cli/json` with a 5-second timeout on each network read, and it sends no credentials and no project data. The result is cached for 24 hours under `~/.cache/kew/`, one file per install, so the request goes out at most once a day; a request that fails or times out is silent and never fails the command. kew prints the version from that response only when it is a PEP 440 public version of at most 64 characters (digits and dots, with an optional `a`, `b` or `rc`, `.post` or `.dev` suffix). Any other value, such as one carrying terminal escape sequences, a newline or shell text, is dropped, and a cached result is checked the same way before it is shown. Set `KEW_NO_UPDATE_CHECK` to any non-empty value, `0` included, to turn the check off; kew then sends no request.
