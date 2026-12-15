@@ -15,6 +15,7 @@ from kew.epic_holds import (
     ACCEPTANCE_DISPUTED_HOLD_REASON,
     ADMISSION_REFUSED_HEAD_HOLD_PREFIX,
     ADMISSION_REFUSED_HOLD_PREFIX,
+    AWAITING_SECURITY_CERTIFICATION_HOLD_PREFIX,
     BUDGET_HOLD_PREFIX,
     CONTAINMENT_HOLD_PREFIX,
     CREDENTIAL_ISSUER_REFUSED_HOLD_PREFIX,
@@ -339,6 +340,13 @@ STALL_BUCKETS: tuple[StallBucket, ...] = (
         "the head kept failing the merge gate's checks before review",
         "fix the check its reason names on the branch, then kew epic unhold, "
         "which also restarts the review cycle",
+        AttentionKind.HELD,
+        command=EPIC_UNHOLD_COMMAND,
+    ),
+    StallBucket(
+        AWAITING_SECURITY_CERTIFICATION_HOLD_PREFIX,
+        "awaiting out-of-band security certification for the updated head",
+        "certify the PR with kew publication certify, then kew epic unhold",
         AttentionKind.HELD,
         command=EPIC_UNHOLD_COMMAND,
     ),

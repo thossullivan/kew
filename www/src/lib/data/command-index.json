@@ -2112,6 +2112,73 @@
       ]
     },
     {
+      "command": "kew publication certify",
+      "path": [
+        "publication",
+        "certify"
+      ],
+      "help": "Certify an open same-repo PR out of band with a signed security receipt.",
+      "arguments": [
+        {
+          "name": "PR_NUMBER",
+          "required": true,
+          "multiple": false
+        }
+      ],
+      "options": [
+        {
+          "flags": [
+            "--manifest"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--target"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--boundary-check-bin"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--head-sha"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--signing-key-env"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--yes",
+            "-y"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew quota clear",
       "path": [
         "quota",

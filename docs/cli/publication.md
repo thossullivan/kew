@@ -9,7 +9,8 @@ producer claim.
 Usage: kew publication [OPTIONS] COMMAND [ARGS]...
 
 Commands:
-  attest  Name an operator-pushed head as the published output of its producer.
+  attest   Name an operator-pushed head as the published output of its producer.
+  certify  Certify an open same-repo PR out of band with a signed security receipt.
 ```
 
 ## kew publication attest
@@ -105,11 +106,63 @@ hand-published head on a branch needs no separate attestation. Use
 kew publication attest agent/issue-2067 3a50fc51... --item 2067
 ```
 
+## kew publication certify
+
+```text
+Usage: kew publication certify [OPTIONS] PR_NUMBER
+
+Arguments:
+  PR_NUMBER  Open pull request to certify with a security receipt
+
+Options:
+  --manifest PATH           Path to the trusted boundary-check boundaries.toml manifest  [required]
+  --target TEXT             Target name in the boundary-check manifest  [required]
+  --boundary-check-bin PATH Explicit path to the boundary-check executable outside the worktree
+  --head-sha TEXT           Expected 40-character PR head commit sha authorizing host execution
+  --signing-key-env TEXT    Environment variable holding the Ed25519 signing key  [default: BOUNDARY_CHECK_SIGNING_KEY_HEX]
+  -y, --yes                 Authorize executing candidate PR code on this host without --head-sha
+  --json                    Print one JSON result summary on stdout
+```
+
+`kew publication certify` runs an out-of-band host security certification pass on
+an open, same-repository pull request when `[verify.security_gate]` is enabled
+in the local `kew.toml`:
+
+- Loads `[verify.security_gate]` strictly from the trusted local `kew.toml`
+  (never from the PR head) and refuses unless `expected_target_repo` and
+  `verifying_keys` are configured.
+- Refuses closed/merged PRs, cross-repository fork PRs, and protected head
+  branches (`main`, `master`, or `branches.base`), and requires either
+  `--head-sha <40-hex>` matching the PR's live head or `--yes` before executing
+  candidate code on the operator host.
+- Validates `--boundary-check-bin` (or `boundary-check` from `PATH`) as a
+  non-world-writable regular executable outside the project worktree and PR
+  checkout, and strips `GH_TOKEN`, `GITHUB_TOKEN`, `KEW_*`, `SSH_AUTH_SOCK`,
+  and unrelated signing keys from the child environment.
+- Fetches the PR head into an isolated bare repository under `work_dirs`, runs
+  `boundary-check run` against a throwaway detached checkout, reads the receipt
+  only from `boundary-check`'s output directory, verifies `target_commit_sha`
+  and `evaluate_security_gate_bytes()` offline against the bare repository's
+  cycle-free tree hash, refuses symlinks or gitlinks along `receipt_path`, and
+  constructs a single-file receipt commit strictly in the bare repository.
+- Revokes any standing CI approval label before pushing with a compare-and-swap
+  `--force-with-lease=refs/heads/<branch>:<head_oid>` lease, and automatically
+  records a `security-certify` head attestation when kew owns runs on the branch.
+
+**Example:**
+
+```bash
+kew publication certify 42 \
+  --manifest ../boundary-check/boundaries.toml \
+  --target kew \
+  --head-sha 3a50fc51...
+```
+
 ## Exit status
 
 See the shared [exit-code scheme](exit-codes.md).
 
 | Code | Meaning |
 | --- | --- |
-| `0` | The head is attested and bound to its producer. |
-| `2` | The sha is not the remote head; no commit on the first-parent path binds to a producer, or the path runs past ten commits; a commit's parent shape is not bindable, or a merge's second parent is not on the base; a commit on the path is claimed by a claim that does not bind; the head is already claimed by another run; the branch's claims could not be read back under one tracker item; the remote, the commit or the base branch could not be read; malformed arguments; configuration failure. |
+| `0` | The head is attested (`attest`) or certified, pushed, and attested (`certify`). |
+| `2` | Refused precondition, policy mismatch, malformed arguments, unreadable repository/PR metadata, failed `boundary-check` run or receipt verification, unsafe receipt tree entry, push lease mismatch, attestation failure, or configuration failure. |

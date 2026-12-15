@@ -121,6 +121,20 @@ def review_gate_paths_unread_hold_reason(head_sha: str, reads: int, error: str) 
 
 PRE_REVIEW_GATE_EXHAUSTED_HOLD_PREFIX = "pre_review_gate_exhausted"
 
+AWAITING_SECURITY_CERTIFICATION_HOLD_PREFIX = "awaiting_security_certification"
+
+
+def awaiting_security_certification_hold_reason(
+    head_sha: str, pr_number: int | None = None
+) -> str:
+    """The ``awaiting_security_certification`` reason for an uncertified head."""
+    target = f"PR {pr_number}" if pr_number is not None else "this PR"
+    return safe_hold_reason(
+        f"{AWAITING_SECURITY_CERTIFICATION_HOLD_PREFIX}: head {head_sha[:12]} "
+        f"changed code without a fresh security receipt — certify {target} "
+        "with kew publication certify, then kew epic unhold"
+    )
+
 
 def pre_review_gate_exhausted_hold_reason(check: str, rounds: int, line: str) -> str:
     """The ``pre_review_gate_exhausted`` reason for a head that failed *check*."""
@@ -365,6 +379,7 @@ FRONTIER_HOLD_PREFIXES: tuple[str, ...] = (
     REVIEW_RATE_LIMIT_EXHAUSTED_HOLD_PREFIX,
     REVIEW_GATE_PATHS_UNREAD_HOLD_PREFIX,
     PRE_REVIEW_GATE_EXHAUSTED_HOLD_PREFIX,
+    AWAITING_SECURITY_CERTIFICATION_HOLD_PREFIX,
     BASE_INTEGRATION_CONFLICT_HOLD_PREFIX,
     BASE_INTEGRATION_FAILED_HOLD_PREFIX,
     MERGE_GATE_TOUCHED_HOLD_PREFIX,

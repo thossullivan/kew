@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -10,10 +11,15 @@ import typer
 from kew import cli as _c
 from kew.cli._apps import publication_app
 from kew.progress import _error, _success
-from kew.publication import PublicationError
+from kew.publication import PublicationError, activate_foreground_publication_token
 from kew.publication_attest import HeadAttestationRefused, attest_published_head
 from kew.publication_canonical import PublicationHeld
 from kew.runner_fields import exception_text
+from kew.security_certify import (
+    DEFAULT_SIGNING_KEY_ENV,
+    SecurityCertificationRefused,
+    certify_pull_request,
+)
 from kew.worktree import (
     _operator_remote_branch_head,
     _repo_root,
@@ -69,6 +75,7 @@ def publication_attest(
     is what an operator who cannot force-push leaves behind.
     """
     _c.preflight_tools()
+    activate_foreground_publication_token()
     config = _c.load_config()
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -109,3 +116,118 @@ def publication_attest(
             _error(f"kew publication attest: {exception_text(exc)}")
             raise typer.Exit(2) from None
     _success(f"Attested {sha[:12]} on {branch} as the output of run {producer}.")
+
+
+@publication_app.command("certify")
+def publication_certify(
+    pr_number: Annotated[
+        int,
+        typer.Argument(help="Open pull request to certify with a security receipt."),
+    ],
+    manifest: Annotated[
+        Path,
+        typer.Option(
+            "--manifest",
+            help="Path to the trusted boundary-check boundaries.toml manifest.",
+        ),
+    ],
+    target: Annotated[
+        str,
+        typer.Option(
+            "--target",
+            help="Target name in the boundary-check manifest.",
+        ),
+    ],
+    boundary_check_bin: Annotated[
+        Path | None,
+        typer.Option(
+            "--boundary-check-bin",
+            help="Explicit path to the boundary-check executable outside the worktree.",
+        ),
+    ] = None,
+    head_sha: Annotated[
+        str | None,
+        typer.Option(
+            "--head-sha",
+            help="Expected 40-character PR head commit sha authorizing host execution.",
+        ),
+    ] = None,
+    signing_key_env: Annotated[
+        str,
+        typer.Option(
+            "--signing-key-env",
+            help="Environment variable holding the Ed25519 signing key.",
+        ),
+    ] = DEFAULT_SIGNING_KEY_ENV,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            "-y",
+            help=(
+                "Authorize executing candidate PR code on this host without --head-sha."
+            ),
+        ),
+    ] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Print one JSON result summary on stdout.",
+        ),
+    ] = False,
+) -> None:
+    """Certify an open same-repo PR out of band with a signed security receipt.
+
+    Fetches the PR head into an isolated bare repository, runs
+    ``boundary-check`` against a throwaway detached checkout with publication
+    credentials stripped, verifies the emitted receipt offline against the
+    trusted local ``[verify.security_gate]`` policy, commits only the receipt
+    in the bare repository, revokes any standing CI approval label, pushes with
+    a compare-and-swap lease, and attests the certified head when kew owns runs
+    on the branch.
+    """
+    _c.preflight_tools()
+    activate_foreground_publication_token()
+    config = _c.load_config()
+    log_dir = Path(config.logging.dir).resolve()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with _c._open_run_store(str(log_dir / "dispatch.db")) as store:
+        config = _c.load_config(store=store)
+        _c._detect_repo(config)
+        try:
+            result = certify_pull_request(
+                pr_number,
+                config=config,
+                manifest=manifest,
+                target=target,
+                boundary_check_bin=boundary_check_bin,
+                head_sha=head_sha,
+                signing_key_env=signing_key_env,
+                yes=yes,
+                store=store,
+            )
+        except (
+            SecurityCertificationRefused,
+            PublicationError,
+            PublicationHeld,
+        ) as exc:
+            detail = exception_text(exc)
+            if json_output:
+                typer.echo(json.dumps({"ok": False, "error": detail}))
+            else:
+                _error(f"kew publication certify: {detail}")
+            raise typer.Exit(2) from None
+    if json_output:
+        typer.echo(json.dumps({"ok": True, **result.to_dict()}))
+        return
+    attested = (
+        f" and attested for run {result.attested_producer}"
+        if result.attested_producer
+        else ""
+    )
+    _success(
+        f"Certified PR {result.pr_number} on {result.branch}: "
+        f"{result.previous_head_sha[:12]} -> "
+        f"{result.certified_head_sha[:12]}{attested}."
+    )

@@ -50,6 +50,7 @@ from kew.epic_holds import (
     REVIEW_RETRYING_WAIT_PREFIX,
     REVIEW_SANDBOX_REFUSED_HOLD_PREFIX,
     ROUNDS_EXHAUSTED_HOLD_REASON,
+    awaiting_security_certification_hold_reason,
     declaration_record_failed_hold_reason,
     declarations_missing_hold_reason,
     declarations_not_written_hold_reason,
@@ -2815,6 +2816,64 @@ def _gate_before_review(
         _note_gate_skip(node_id, item_id, head, outcome=outcome, store=store)
         return False
     result, pr_body = ran
+    _handle_failed_gate(
+        node_id,
+        item_id,
+        facts,
+        head,
+        result,
+        pr_body,
+        statuses=statuses,
+        outcome=outcome,
+        epic_ref=epic_ref,
+        provider=provider,
+        config=config,
+        store=store,
+        repo=repo,
+        repo_root=repo_root,
+        base=base,
+        remediator=remediator,
+        now=now,
+    )
+    return True
+
+
+def _handle_failed_gate(
+    node_id: str,
+    item_id: str,
+    facts: NodeFacts,
+    head: str,
+    result: GateOutcome,
+    pr_body: str | None,
+    *,
+    statuses: dict[str, DriverStatus],
+    outcome: ReviewStageOutcome,
+    epic_ref: str,
+    provider: str,
+    config: DispatchConfig,
+    store: RunStore,
+    repo: str,
+    repo_root: Path,
+    base: str,
+    remediator: Remediator | None,
+    now: datetime,
+) -> None:
+    """Hold immediately when uncertified or exhausted; otherwise drive remediation."""
+    if result.awaiting_security_certification:
+        _hold_for_security_certification(
+            node_id,
+            item_id,
+            facts,
+            head,
+            statuses=statuses,
+            outcome=outcome,
+            epic_ref=epic_ref,
+            provider=provider,
+            config=config,
+            store=store,
+            repo=repo,
+        )
+        return
     if gate_rounds(store, item_id) >= MAX_GATE_ROUNDS:
         _exhaust_gate(
             node_id,
@@ -2829,7 +2888,7 @@ def _gate_before_review(
             store=store,
             repo=repo,
         )
-        return True
+        return
     _record_gate_round(
         node_id,
         item_id,
@@ -2863,7 +2922,6 @@ def _gate_before_review(
         ),
         now=now,
     )
-    return True
 
 
 def _run_gate(
@@ -3003,6 +3061,36 @@ def _log_gate_gaps(item_id: str, head: str, result: GateOutcome) -> None:
             item_id,
             head[:MARKER_HEAD_CHARS],
         )
+
+
+def _hold_for_security_certification(
+    node_id: str,
+    item_id: str,
+    facts: NodeFacts,
+    head: str,
+    *,
+    statuses: dict[str, DriverStatus],
+    outcome: ReviewStageOutcome,
+    epic_ref: str,
+    provider: str,
+    config: DispatchConfig,
+    store: RunStore,
+    repo: str,
+) -> None:
+    """Hold immediately when only an unmodified security receipt mismatched tree sha."""
+    _logger.warning(
+        "review: %s at %s failed verify.security_gate solely on "
+        "tree_sha256_mismatch with an unmodified receipt — holding for "
+        "out-of-band certification without dispatching agent remediation",
+        item_id,
+        head[:MARKER_HEAD_CHARS],
+    )
+    reason = awaiting_security_certification_hold_reason(head, facts.pr_number)
+    _hold(store, epic_ref, item_id, reason, provider=provider)
+    statuses[node_id] = DriverStatus.HELD
+    outcome.held.append(node_id)
+    if config.review.publish_status:
+        review_status.publish_failure(repo, head, "awaiting security certification")
 
 
 def _exhaust_gate(

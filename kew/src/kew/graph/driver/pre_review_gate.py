@@ -188,6 +188,8 @@ class GateOutcome:
     """The base tests the held-out half found failing undeclared, by node id."""
     skipped: tuple[tuple[str, str], ...] = ()
     """``(half, why)`` for each half that did not check the head."""
+    awaiting_security_certification: bool = False
+    """True when only an unmodified security receipt mismatched on tree sha."""
 
 
 @dataclass(frozen=True)
@@ -204,6 +206,8 @@ class _Half:
     settles: bool = True
     """False for a half that did not run for a reason the next try may not
     share (a busy verify host, a runtime that refused the launch)."""
+    awaiting_security_certification: bool = False
+    """True when security_gate failed only on tree_sha256_mismatch unmodified."""
 
 
 @dataclass(frozen=True)
@@ -656,7 +660,16 @@ def _security_gate_half(
             head_sha=prepared.head,
             base_sha=prepared.base_sha,
         )
-        return _Half(SECURITY_GATE_HALF, "failed", findings, ran=(SECURITY_GATE_GATE,))
+        awaiting_cert = not receipt_modified and head_verdict.reasons == (
+            "tree_sha256_mismatch",
+        )
+        return _Half(
+            SECURITY_GATE_HALF,
+            "failed",
+            findings,
+            ran=(SECURITY_GATE_GATE,),
+            awaiting_security_certification=awaiting_cert,
+        )
     base_reasons = ", ".join(base_verdict.reasons)
     detail = (
         f"{SECURITY_GATE_GATE} fails on base {prepared.base_sha[:12]} as well "
@@ -1301,6 +1314,11 @@ def _ui_findings(
     )
 
 
+def _awaiting_security_certification(halves: list[_Half]) -> bool:
+    failed = [half for half in halves if half.kind == "failed"]
+    return bool(failed) and all(half.awaiting_security_certification for half in failed)
+
+
 def _combine(halves: list[_Half]) -> GateOutcome:
     """One outcome for the step: failed over skipped over uncovered over passed."""
     return GateOutcome(
@@ -1312,6 +1330,7 @@ def _combine(halves: list[_Half]) -> GateOutcome:
         uncovered=tuple(chain.from_iterable(half.uncovered for half in halves)),
         held_out=tuple(chain.from_iterable(half.held_out for half in halves)),
         skipped=tuple((h.name, h.detail) for h in halves if h.kind == "skipped"),
+        awaiting_security_certification=_awaiting_security_certification(halves),
     )
 
 
