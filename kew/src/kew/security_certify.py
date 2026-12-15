@@ -37,8 +37,14 @@ from kew.publication_attest import (
     _owner_beside_its_prs,
     attest_published_head,
 )
-from kew.publication_canonical import PublicationHeld, publication_remote
+from kew.publication_canonical import (
+    PublicationHeld,
+    publication_remote,
+    remote_branch_sha,
+)
+from kew.publication_credentials import publication_output_guard
 from kew.publication_repository import _read_env, publication_write_env
+from kew.publication_scan import OutputScanTarget
 from kew.security_gate import (
     MAX_RECEIPT_BYTES,
     SecurityGateVerdict,
@@ -54,13 +60,8 @@ from kew.subprocess_utils import (
     strip_publication_credentials,
 )
 from kew.worktree import (
-    _operator_remote_branch_head,
-    _repo_root,
     checkout_object_env,
-    operator_base_branch,
-    operator_commit_on_base,
     operator_commit_parents,
-    scan_operator_published_head,
 )
 
 if TYPE_CHECKING:
@@ -828,13 +829,15 @@ def _push_certified_head(
 
 def _resolve_attestation_base(
     config: DispatchConfig,
+    pr_base_ref_name: str,
     branch: str,
     new_sha: str,
     base_branch_fn: Callable[[str], str] | None,
 ) -> str:
-    resolve_base = base_branch_fn or operator_base_branch
+    if base_branch_fn is None:
+        return config.branches.base.strip() or pr_base_ref_name
     try:
-        return resolve_base(config.branches.base)
+        return base_branch_fn(config.branches.base)
     except RuntimeError as exc:
         raise SecurityCertificationRefused(
             f"certified head {new_sha[:12]} was pushed to {branch!r}, but the "
@@ -842,15 +845,95 @@ def _resolve_attestation_base(
         ) from None
 
 
-def _default_scan_head(store: RunStore) -> Callable[[str, str, str, str], None]:
+def _fetch_bare_base_ref(bare_dir: Path, remote: str, base_branch: str) -> str:
+    base_ref = "refs/kew/base"
+    _run_git_checked(
+        [
+            "-C",
+            str(bare_dir),
+            "fetch",
+            "--no-tags",
+            "--",
+            remote,
+            f"+refs/heads/{base_branch}:{base_ref}",
+        ],
+        env=_remote_write_env(remote),
+        context=f"failed to fetch base branch {base_branch!r} for attestation",
+    )
+    base_tip = _run_git_checked(
+        ["--no-replace-objects", "-C", str(bare_dir), "rev-parse", base_ref],
+        env=checkout_object_env(),
+        context=f"failed to resolve base branch {base_branch!r} for attestation",
+    )
+    if _OID_RE.fullmatch(base_tip) is None:
+        raise RuntimeError(f"base branch {base_branch!r} did not resolve to a commit")
+    return base_tip
+
+
+def _bare_commit_on_base(
+    bare_dir: Path, remote: str, commit_sha: str, base_branch: str
+) -> bool:
+    _fetch_bare_base_ref(bare_dir, remote, base_branch)
+    result = run(
+        [
+            "git",
+            "--no-replace-objects",
+            "-C",
+            str(bare_dir),
+            "merge-base",
+            "--is-ancestor",
+            commit_sha,
+            "refs/kew/base",
+        ],
+        check=False,
+        env=checkout_object_env(),
+    )
+    if result.returncode in (0, 1):
+        return result.returncode == 0
+    detail = sanitize_publication_error(result.stderr or result.stdout)
+    raise RuntimeError(f"merge-base check failed in bare repository: {detail}")
+
+
+def _bare_scan_head(
+    store: RunStore,
+    *,
+    bare_dir: Path,
+    remote: str,
+) -> Callable[[str, str, str, str], None]:
     def _scan(producer_id: str, branch_name: str, commit_sha: str, base: str) -> None:
-        scan_operator_published_head(
-            store,
-            run_id=producer_id,
-            producer_run_id=producer_id,
-            branch=branch_name,
-            head_sha=commit_sha,
-            base_branch=base,
+        base_tip = _fetch_bare_base_ref(bare_dir, remote, base)
+        fork = run(
+            [
+                "git",
+                "--no-replace-objects",
+                "-C",
+                str(bare_dir),
+                "merge-base",
+                "refs/kew/base",
+                commit_sha,
+            ],
+            check=False,
+            env=checkout_object_env(),
+        )
+        fork_sha = (fork.stdout or "").strip()
+        if fork.returncode != 0 or _OID_RE.fullmatch(fork_sha) is None:
+            raise RuntimeError(
+                f"head {commit_sha[:12]} on {branch_name!r} has no merge-base "
+                f"with {base!r}"
+            )
+        other_parents = (base_tip,) if base_tip != fork_sha else ()
+        guard = publication_output_guard(
+            store, run_id=producer_id, producer_run_id=producer_id
+        )
+        guard(
+            OutputScanTarget(
+                repository=bare_dir,
+                base_sha=fork_sha,
+                head_sha=commit_sha,
+                other_parents=other_parents,
+                env=checkout_object_env(),
+                already_published=True,
+            )
         )
 
     return _scan
@@ -861,7 +944,11 @@ def _maybe_attest_certified_head(
     *,
     config: DispatchConfig,
     branch: str,
+    pr_base_ref_name: str,
     new_sha: str,
+    bare_dir: Path,
+    work_dir: Path,
+    remote: str,
     remote_head: Callable[[str], str] | None = None,
     commit_parents: Callable[[str], Sequence[str]] | None = None,
     commit_on_base: Callable[[str, str], bool] | None = None,
@@ -878,7 +965,10 @@ def _maybe_attest_certified_head(
             f"certified head {new_sha[:12]} was pushed to {branch!r}, but the "
             "branch's runs do not resolve to a single tracker item for attestation"
         )
-    base_branch = _resolve_attestation_base(config, branch, new_sha, base_branch_fn)
+    base_branch = _resolve_attestation_base(
+        config, pr_base_ref_name, branch, new_sha, base_branch_fn
+    )
+    ls_scratch = work_dir / "attest-ls-remote"
     try:
         return attest_published_head(
             store,
@@ -887,14 +977,17 @@ def _maybe_attest_certified_head(
             item_id=item_id,
             base_branch=base_branch,
             remote_head=remote_head
-            or (lambda name: _operator_remote_branch_head(_repo_root(), name)),
+            or (lambda name: remote_branch_sha(remote, name, scratch=ls_scratch)),
             commit_parents=commit_parents
-            or (lambda commit: operator_commit_parents(_repo_root(), commit)),
+            or (lambda commit: operator_commit_parents(bare_dir, commit)),
             commit_on_base=commit_on_base
             or (
-                lambda commit, base: operator_commit_on_base(_repo_root(), commit, base)
+                lambda commit, base: _bare_commit_on_base(
+                    bare_dir, remote, commit, base
+                )
             ),
-            scan_head=scan_head or _default_scan_head(store),
+            scan_head=scan_head
+            or _bare_scan_head(store, bare_dir=bare_dir, remote=remote),
             source="security-certify",
         )
     except (HeadAttestationRefused, PublicationError, PublicationHeld) as exc:
@@ -995,7 +1088,11 @@ def certify_pull_request(
             store,
             config=config,
             branch=pr.head_ref_name,
+            pr_base_ref_name=pr.base_ref_name,
             new_sha=new_sha,
+            bare_dir=bare_dir,
+            work_dir=work_dir,
+            remote=effective_remote,
             remote_head=remote_head,
             commit_parents=commit_parents,
             commit_on_base=commit_on_base,

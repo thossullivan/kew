@@ -14,10 +14,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from support.kew_published import record_clean_head_scan
 from typer.testing import CliRunner
 
 import kew._ed25519 as _ed25519
 import kew.security_certify as security_certify
+from kew.audit import Actor
 from kew.cli import app
 from kew.config import DispatchConfig, SecurityGateConfig
 from kew.epic_holds import (
@@ -31,6 +33,14 @@ from kew.graph.driver.pre_review_gate import (
     run_pre_review_gate,
 )
 from kew.graph.driver.review_stage import ReviewStageOutcome, _gate_before_review
+from kew.publication_attest import record_head_attestation
+from kew.publication_credentials import publication_producer_for_head
+from kew.readiness import (
+    Containment,
+    RealizedLaunchBoundary,
+    compose_realized_profile,
+    compose_route_profile,
+)
 from kew.run_store import RunRecord, SqliteRunStore
 from kew.security_certify import (
     DEFAULT_SIGNING_KEY_ENV,
@@ -455,13 +465,13 @@ def test_certify_pull_request_happy_path_commits_in_bare_repo_revokes_ci_and_pus
 def test_certify_pull_request_attests_kew_owned_branch_with_security_certify_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """When dispatch.db has runs on headRefName, certifier attests the head."""
+    """Unmocked attestation binds certified head via bare repo without local tree."""
     _seed_tools()
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     monkeypatch.setattr(security_certify, "project_root", lambda: project_dir)
 
-    origin, _, _, head_sha = _make_origin_and_branch(tmp_path)
+    origin, _, base_sha, head_sha = _make_origin_and_branch(tmp_path)
     capture_file = tmp_path / "capture.json"
     fake_bin = _write_fake_boundary_check(
         tmp_path / "external-bin", capture_file=capture_file
@@ -470,15 +480,8 @@ def test_certify_pull_request_attests_kew_owned_branch_with_security_certify_sou
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text("[factory]\n", encoding="utf-8")
     monkeypatch.setenv(DEFAULT_SIGNING_KEY_ENV, SIGNING_SEED_HEX)
+    monkeypatch.setenv("SYNTHETIC_PROVIDER_KEY", "sk-synthetic-provider-test-0001")
     _mock_gh_pr_view(monkeypatch, pr_payload=_pr_payload(head_oid=head_sha))
-
-    attest_calls: list[dict[str, Any]] = []
-
-    def _fake_attest(store: Any, **kwargs: Any) -> str:
-        attest_calls.append(kwargs)
-        return "run-producer-1"
-
-    monkeypatch.setattr(security_certify, "attest_published_head", _fake_attest)
 
     cfg = _make_config(tmp_path)
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
@@ -493,9 +496,37 @@ def test_certify_pull_request_attests_kew_owned_branch_with_security_certify_sou
                 started_at=NOW,
                 finished_at=NOW + timedelta(minutes=5),
                 attempt_number=1,
+                container_name="kew-42",
                 runner_name="codex",
                 model="gpt-5.3-codex",
             )
+        )
+        store.record_route_profile(
+            compose_realized_profile(
+                run_id="run-producer-1",
+                attempt_number=1,
+                route=compose_route_profile(
+                    runner="codex", requested_model="gpt-5.3-codex"
+                ),
+                boundary=RealizedLaunchBoundary(
+                    containment=Containment.CONTAINED,
+                    image_ref="kew-agent:latest",
+                    image_id="sha256:" + "a" * 64,
+                    auth_path="env:SYNTHETIC_PROVIDER_KEY",
+                ),
+            )
+        )
+        record_clean_head_scan(
+            store, run_id="run-producer-1", item_id="42", head_sha=head_sha
+        )
+        record_head_attestation(
+            store,
+            run_id="run-producer-1",
+            item_id="42",
+            branch="agent/issue-42",
+            commit_sha=head_sha,
+            parent_shas=(base_sha,),
+            actor=Actor("human", "owner"),
         )
         result = certify_pull_request(
             42,
@@ -506,14 +537,22 @@ def test_certify_pull_request_attests_kew_owned_branch_with_security_certify_sou
             yes=True,
             store=store,
             remote=str(origin),
-            base_branch_fn=lambda base: base or "main",
         )
+        bound = publication_producer_for_head(
+            store, branch="agent/issue-42", head_sha=result.certified_head_sha
+        )
+        attested_events = [
+            event
+            for event in store.list_audit_events(event="publication_head_attested")
+            if isinstance(event.payload, dict)
+            and event.payload.get("commit_sha") == result.certified_head_sha
+        ]
 
     assert result.attested_producer == "run-producer-1"
-    assert len(attest_calls) == 1
-    assert attest_calls[0]["source"] == "security-certify"
-    assert attest_calls[0]["head_sha"] == result.certified_head_sha
-    assert attest_calls[0]["item_id"] == "42"
+    assert bound == "run-producer-1"
+    assert len(attested_events) == 1
+    assert attested_events[0].payload is not None
+    assert attested_events[0].payload.get("source") == "security-certify"
 
 
 @pytest.mark.parametrize(
@@ -680,6 +719,7 @@ def test_certify_refuses_invalid_or_mismatched_emitted_receipt(
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text("[factory]\n", encoding="utf-8")
     monkeypatch.setenv(DEFAULT_SIGNING_KEY_ENV, SIGNING_SEED_HEX)
+    monkeypatch.setenv("SYNTHETIC_PROVIDER_KEY", "sk-synthetic-provider-test-0001")
     _mock_gh_pr_view(monkeypatch, pr_payload=_pr_payload(head_oid=head_sha))
 
     with pytest.raises(SecurityCertificationRefused, match=match):
@@ -715,6 +755,7 @@ def test_certify_refuses_symlink_at_receipt_or_parent_dir(
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text("[factory]\n", encoding="utf-8")
     monkeypatch.setenv(DEFAULT_SIGNING_KEY_ENV, SIGNING_SEED_HEX)
+    monkeypatch.setenv("SYNTHETIC_PROVIDER_KEY", "sk-synthetic-provider-test-0001")
     _mock_gh_pr_view(monkeypatch, pr_payload=_pr_payload(head_oid=head_sha))
 
     with pytest.raises(SecurityCertificationRefused, match="symlink or gitlink"):
@@ -749,6 +790,7 @@ def test_certify_scrubs_signing_key_from_boundary_check_failure_errors(
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text("[factory]\n", encoding="utf-8")
     monkeypatch.setenv(DEFAULT_SIGNING_KEY_ENV, SIGNING_SEED_HEX)
+    monkeypatch.setenv("SYNTHETIC_PROVIDER_KEY", "sk-synthetic-provider-test-0001")
     _mock_gh_pr_view(monkeypatch, pr_payload=_pr_payload(head_oid=head_sha))
 
     with pytest.raises(SecurityCertificationRefused) as exc_info:
