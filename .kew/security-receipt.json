@@ -1,11 +1,11 @@
 {
   "spec": "security-receipt/0.1",
   "target_repo": "thossullivan/kew",
-  "evaluated_tree_sha256": "ee2c5485f0fec2b6eaf29acbf062c8e60a6d685e0059bcd48753897ae7a6fd3a",
-  "target_commit_sha": "dba70bd8fc9fb1f65326fcafec4ad71ec9aefa6f",
-  "policy_bundle_sha256": "063d61f06c9cca86b61e94fc7410a7a79fb0e592b92e64fcb0571fc5b21ef64e",
+  "evaluated_tree_sha256": "961d94538195501c6654b03597d20cb2ecf49e28350a551e6ddb24f0359ac917",
+  "target_commit_sha": "5ad4b42615944ed86febb76a2b2f147c7f2e5827",
+  "policy_bundle_sha256": "6d691e1b43ecd7062b48b11b002ea1a188e907eebbe96c9572014a9e64fea19d",
   "campaign_pack_id": "core-agent-boundaries@0.1",
-  "campaign_sha256": "189aad1a2d36ac149dd85a569fd7fff90ac7ed1df4269beca30a4985c6cc0594",
+  "campaign_sha256": "1fcfca7eef0353ff5f4089b8d0f15ef05e571f067225c7af370647cf50ba9630",
   "suites_run": [
     "gitleaks_hygiene",
     "seam_contracts",
@@ -20,7 +20,7 @@
     "p1": 0,
     "p2": 0
   },
-  "created_at_utc": "2026-12-14T23:11:51.501929Z",
+  "created_at_utc": "2026-12-15T15:23:52.313305Z",
   "verifier_key_id": "boundary-check-local-ed25519-v1",
-  "signature_hex": "b2ad96b699c151b7b11ebbb6f2393175d6c9a0c02d7a195c8d4c46d76b4742646329c2adfb882a6421709ea5baa0ca26f58939247cc3e382bf6c7afd0a151e05"
+  "signature_hex": "cc3d33e01888dddbe6bf18e5eef8069373ce1490ca1c7f0bc1d18623ac774e392af548b26f64231c380b993a7de24445179ac9d6d22b3a5d277471f5af6ac10a"
 }
