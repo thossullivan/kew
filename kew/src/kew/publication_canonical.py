@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from email.utils import format_datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Literal, NoReturn
+from urllib.parse import urlsplit
 
 from kew.config import project_root
 from kew.credential_surface import redact_credentials
@@ -223,6 +224,18 @@ def _require_remote(remote: str) -> None:
         _require_host_owned(remote)
 
 
+def _https_remote_host(remote: str) -> str | None:
+    parsed = urlsplit(remote)
+    if parsed.scheme.lower() == "https" and parsed.hostname:
+        return parsed.hostname
+    return None
+
+
+def _remote_write_env(remote: str) -> dict[str, str]:
+    host = _https_remote_host(remote)
+    return publication_write_env() if host is None else publication_write_env(host=host)
+
+
 def remote_branch_sha(remote: str, branch: str, *, scratch: Path) -> str:
     """Return one exact remote branch head without resolving the checkout."""
     scratch.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -233,7 +246,7 @@ def remote_branch_sha(remote: str, branch: str, *, scratch: Path) -> str:
         ["git", "ls-remote", "--exit-code", "--", remote, reference],
         cwd=scratch,
         check=False,
-        env=publication_write_env(),
+        env=_remote_write_env(remote),
     )
     if result.returncode == 2:
         return ""
@@ -851,7 +864,7 @@ def _push(
     if force_with_lease is not None:
         command.append(f"--force-with-lease={force_with_lease}")
     command.extend(["--", remote, f"{commit_sha}:refs/heads/{branch}"])
-    result = run(command, check=False, env=publication_write_env())
+    result = run(command, check=False, env=_remote_write_env(remote))
     if result.returncode != 0:
         detail = redact_credentials(result.stderr or result.stdout or "").strip()[:300]
         raise PublicationError("push", f"canonical git push failed: {detail}")

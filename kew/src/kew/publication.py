@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from kew.credential_surface import redact_credential_values
-from kew.repo_host import repo_host
+from kew.repo_host import _DEFAULT_PROJECT_HOST, repo_host
 from kew.runner_fields import runner_text
 from kew.subprocess_utils import TOOL_PATHS, run
 
@@ -22,6 +24,9 @@ PublicationMode = Literal["canonical", "checkout"]
 PUBLICATION_CONFIGURATION_REFUSAL = "publication_configuration_refused"
 
 DETACHED_PUBLICATION_TOKEN_ENV = "KEW_DETACHED_PUBLICATION_TOKEN"  # nosec B105
+DETACHED_PUBLICATION_HOST_ENV = "KEW_DETACHED_PUBLICATION_HOST"
+
+_FOREGROUND_PUBLICATION_AUTH: tuple[str, str] | None = None
 
 _DETAIL_LIMIT = 500
 _GITHUB_TOKEN_RE = re.compile(
@@ -182,25 +187,95 @@ def select_publication_mode(
     return mode
 
 
-def capture_detached_publication_token() -> str | None:
+def _capture_env_names(host: str | None) -> tuple[str, ...]:
+    if host is not None and host != _DEFAULT_PROJECT_HOST:
+        return (
+            DETACHED_PUBLICATION_TOKEN_ENV,
+            "GH_ENTERPRISE_TOKEN",
+            "GITHUB_ENTERPRISE_TOKEN",
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+        )
+    return (DETACHED_PUBLICATION_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN")
+
+
+def capture_detached_publication_token(*, host: str | None = None) -> str | None:
     """Resolve GitHub auth before ``setsid`` removes the controlling terminal.
 
     Failure is fail-soft: the detached child retains the legacy environment and
     will produce durable publication diagnostics if authentication later fails.
     """
-    for name in (DETACHED_PUBLICATION_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN"):
+    normalized_host = host.strip().lower() if host is not None else None
+    for name in _capture_env_names(normalized_host):
         token = _valid_token(os.environ.get(name))
         if token is not None:
             return token
     if "gh" not in TOOL_PATHS:
         return None
+    cmd = ["gh", "auth", "token"]
+    if normalized_host and normalized_host != _DEFAULT_PROJECT_HOST:
+        cmd.extend(["--hostname", normalized_host])
     try:
-        result = run(["gh", "auth", "token"], check=False, timeout=10)
+        result = run(cmd, check=False, timeout=10)
     except Exception:  # noqa: BLE001 — optional credential stabilization
         return None
     if result.returncode != 0:
         return None
     return _valid_token(result.stdout)
+
+
+def activate_foreground_publication_token(*, host: str | None = None) -> str | None:
+    """Capture a host-bound foreground publication token in process memory only."""
+    global _FOREGROUND_PUBLICATION_AUTH
+    from kew.config import project_root
+
+    raw_host = repo_host(project_root()) if host is None else host
+    resolved_host = raw_host.strip().lower()
+    if not resolved_host:
+        _FOREGROUND_PUBLICATION_AUTH = None
+        return None
+    token = (
+        capture_detached_publication_token()
+        if resolved_host == _DEFAULT_PROJECT_HOST
+        else capture_detached_publication_token(host=resolved_host)
+    )
+    if token is None:
+        _FOREGROUND_PUBLICATION_AUTH = None
+        return None
+    _FOREGROUND_PUBLICATION_AUTH = (resolved_host, token)
+    return token
+
+
+def clear_foreground_publication_token() -> None:
+    """Clear any process-local foreground publication credential."""
+    global _FOREGROUND_PUBLICATION_AUTH
+    _FOREGROUND_PUBLICATION_AUTH = None
+
+
+@contextlib.contextmanager
+def foreground_publication_token(*, host: str | None = None) -> Iterator[str | None]:
+    """Temporarily activate foreground publication auth and restore prior state."""
+    global _FOREGROUND_PUBLICATION_AUTH
+    previous = _FOREGROUND_PUBLICATION_AUTH
+    try:
+        yield activate_foreground_publication_token(host=host)
+    finally:
+        _FOREGROUND_PUBLICATION_AUTH = previous
+
+
+def _active_publication_auth() -> tuple[str | None, str] | None:
+    detached = _valid_token(os.environ.get(DETACHED_PUBLICATION_TOKEN_ENV))
+    if detached is not None:
+        bound_host = os.environ.get(DETACHED_PUBLICATION_HOST_ENV, "").strip().lower()
+        return bound_host or None, detached
+    if _FOREGROUND_PUBLICATION_AUTH is None:
+        return None
+    stored_host, stored_token = _FOREGROUND_PUBLICATION_AUTH
+    valid = _valid_token(stored_token)
+    clean_host = stored_host.strip().lower()
+    if valid is None or not clean_host:
+        return None
+    return clean_host, valid
 
 
 def activate_detached_publication_token() -> None:
@@ -211,21 +286,42 @@ def activate_detached_publication_token() -> None:
 
 
 def publication_subprocess_env() -> dict[str, str] | None:
-    """Return an environment with captured detached auth promoted for ``gh``."""
-    token = _valid_token(os.environ.get(DETACHED_PUBLICATION_TOKEN_ENV))
-    if token is None:
+    """Return an environment with captured detached or foreground auth for ``gh``."""
+    active = _active_publication_auth()
+    if active is None:
         return None
+    _, token = active
     env = dict(os.environ)
     env["GH_TOKEN"] = token
     return env
 
 
+def _resolve_git_auth_hosts(
+    authorized_host: str | None, host: str | None
+) -> tuple[str, str]:
+    default_host: str | None = None
+    if authorized_host is None or host is None:
+        from kew.config import project_root
+
+        default_host = repo_host(project_root()).strip().lower()
+    effective_authorized = (
+        authorized_host if authorized_host is not None else (default_host or "")
+    )
+    target_host = (default_host or "") if host is None else host.strip().lower()
+    return effective_authorized, target_host
+
+
 def publication_git_env(*, host: str | None = None) -> dict[str, str] | None:
-    """Return non-interactive HTTPS git auth without placing a token in argv."""
-    env = publication_subprocess_env()
-    if env is None:
+    """Return non-interactive HTTPS git auth bound strictly to its authorized host."""
+    active = _active_publication_auth()
+    if active is None:
         return None
-    token = env["GH_TOKEN"]
+    authorized_host, token = active
+    effective_authorized, target_host = _resolve_git_auth_hosts(authorized_host, host)
+    if not target_host or target_host != effective_authorized:
+        return None
+    env = dict(os.environ)
+    env["GH_TOKEN"] = token
     encoded = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
     try:
         count = int(env.get("GIT_CONFIG_COUNT", "0"))
@@ -233,24 +329,29 @@ def publication_git_env(*, host: str | None = None) -> dict[str, str] | None:
         count = 0
     if count < 0 or count > 100:
         count = 0
-    from kew.config import project_root
-
-    if host is None:
-        host = repo_host(project_root())
     env["GIT_CONFIG_COUNT"] = str(count + 1)
-    env[f"GIT_CONFIG_KEY_{count}"] = f"http.https://{host}/.extraHeader"
+    env[f"GIT_CONFIG_KEY_{count}"] = f"http.https://{target_host}/.extraHeader"
     env[f"GIT_CONFIG_VALUE_{count}"] = f"Authorization: Basic {encoded}"
     env["GIT_TERMINAL_PROMPT"] = "0"
     return env
 
 
-def detached_child_env(token: str | None) -> dict[str, str] | None:
+def detached_child_env(
+    token: str | None, *, host: str | None = None
+) -> dict[str, str] | None:
     """Snapshot the driver environment only when a credential was captured."""
     valid = _valid_token(token)
     if valid is None:
         return None
+    from kew.config import project_root
+
+    resolved_host = (
+        (repo_host(project_root()) if host is None else host).strip().lower()
+    )
     env = dict(os.environ)
     env[DETACHED_PUBLICATION_TOKEN_ENV] = valid
+    if resolved_host:
+        env[DETACHED_PUBLICATION_HOST_ENV] = resolved_host
     return env
 
 

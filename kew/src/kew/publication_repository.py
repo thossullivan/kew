@@ -250,10 +250,10 @@ def _fetch_env(source: str, git: HostGitPreparation | None = None) -> dict[str, 
     how a credential reaches a process with no business holding one.
     """
     if _is_remote_url(source):
+        parsed = urlsplit(source)
+        if parsed.scheme == "https" and parsed.hostname:
+            return publication_write_env(host=parsed.hostname)
         if git is not None:
-            parsed = urlsplit(source)
-            if parsed.scheme == "https" and parsed.hostname:
-                return publication_write_env(host=parsed.hostname)
             return _read_env()
         return publication_write_env()
     _require_host_owned(source)

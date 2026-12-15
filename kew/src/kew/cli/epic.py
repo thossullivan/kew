@@ -113,7 +113,10 @@ from kew.linear.client import (
 from kew.notifier import Notifier
 from kew.policy import repo_root as _git_repo_root
 from kew.progress import _error, _log, _success, _warn
-from kew.publication import activate_detached_publication_token
+from kew.publication import (
+    activate_detached_publication_token,
+    activate_foreground_publication_token,
+)
 from kew.run_store import ContinuationRecord, SchemaTooNewError, SqliteRunStore
 from kew.run_store_work import (
     DispatchReservationReplaced,
@@ -1723,6 +1726,7 @@ def epic_advance(
     config, repo, resolved_max_parallel, approvers = _c._epic_driver_config(
         max_parallel
     )
+    activate_foreground_publication_token()
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
     with _c._open_run_store(str(log_dir / "dispatch.db")) as store:
@@ -2411,6 +2415,7 @@ def epic_run(
     operator can intervene. With ``--all``, advances every known epic
     round-robin in the one loop until ALL are terminal."""
     config, repo, _, _ = _c._epic_driver_config(max_parallel)
+    activate_foreground_publication_token()
     pin = _DriverPin(_driver_identity(config), config)
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -2481,6 +2486,7 @@ def epic_continue(name: str, node: str) -> None:
     item_id = _validate_continue_item(node, provider)
 
     _c.preflight_tools()
+    activate_foreground_publication_token()
     repo = _c._epic_repo(config)
     notifier = _c.build_notifier(config)
     log_dir = Path(config.logging.dir).resolve()
@@ -3007,6 +3013,7 @@ def epic_unhold(name: str, item: str, epic_prefix: str = "epic:") -> None:
         raise typer.Exit(2) from None
 
     _c.preflight_tools()
+    activate_foreground_publication_token()
     repo = _c._epic_repo(config)
 
     log_dir = Path(config.logging.dir).resolve()
@@ -3127,6 +3134,7 @@ def epic_send_back(
     reason = reason_file.read_text(encoding="utf-8", errors="replace")
 
     _c.preflight_tools()
+    activate_foreground_publication_token()
     repo = _c._epic_repo(config)
 
     log_dir = Path(config.logging.dir).resolve()
@@ -3235,6 +3243,7 @@ def epic_merge(
     for any other merge.
     """
     config, repo, _max_parallel, _approvers = _c._epic_driver_config(None)
+    activate_foreground_publication_token()
     provider = _c.provider_from_config(config)
     try:
         item_id = _validate_unhold_item(name, item, provider)

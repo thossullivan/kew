@@ -1289,8 +1289,13 @@ def finalize(
     config = load_config()
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
-    from kew.publication import PublicationError
+    from kew.publication import (
+        PublicationError,
+        activate_foreground_publication_token,
+    )
     from kew.publication_canonical import PublicationHeld
+
+    activate_foreground_publication_token()
 
     with _open_run_store(str(log_dir / "dispatch.db")) as store:
         config = load_config(store=store)
@@ -1333,6 +1338,9 @@ def _run_dispatch_command(
 
     _preflight(config)
     _refuse_if_fleet_stopped(config)
+    from kew.publication import activate_foreground_publication_token
+
+    activate_foreground_publication_token()
 
     if drain and model is not None:
         _error("--model is not currently supported with --drain")
@@ -1502,6 +1510,9 @@ def _dispatch_command(
     config = load_config()
     _preflight(config)
     _refuse_if_fleet_stopped(config)
+    from kew.publication import activate_foreground_publication_token
+
+    activate_foreground_publication_token()
     _warn_if_verify_running("dispatch")
     _dispatch_single_issue(
         config,
@@ -2397,6 +2408,9 @@ def _review_command(
     config = load_config()
     _preflight(config)
     _refuse_if_fleet_stopped(config)
+    from kew.publication import activate_foreground_publication_token
+
+    activate_foreground_publication_token()
     _warn_if_verify_running("review")
     if governed:
         _governed_review(pr_number, config, force=force, external=external)
@@ -2499,6 +2513,9 @@ def resolve(
     config = load_config()
     _preflight(config)
     _refuse_if_fleet_stopped(config)
+    from kew.publication import activate_foreground_publication_token
+
+    activate_foreground_publication_token()
 
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -2524,6 +2541,9 @@ def ci_fix_cmd(
     config = load_config()
     _preflight(config)
     _refuse_if_fleet_stopped(config)
+    from kew.publication import activate_foreground_publication_token
+
+    activate_foreground_publication_token()
 
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)

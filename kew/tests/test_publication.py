@@ -2,24 +2,33 @@
 
 from __future__ import annotations
 
+import os
 from typing import get_args
 from unittest.mock import MagicMock
 
 import pytest
 
 import kew.publication as publication
+import kew.publication_canonical as publication_canonical
+import kew.publication_repository as publication_repository
+from kew.orchestrator import _build_child_env
 from kew.publication import (
     DETACHED_PUBLICATION_TOKEN_ENV,
     PublicationError,
     PublicationStep,
+    activate_foreground_publication_token,
     capture_detached_publication_token,
+    clear_foreground_publication_token,
+    foreground_publication_token,
     publication_failure,
     publication_git_env,
+    publication_subprocess_env,
     sanitize_publication_error,
     sanitize_publication_evidence,
     select_publication_mode,
 )
 from kew.publication_job import STEP_COMMIT, STEP_PR_CREATE, STEP_PUSH
+from kew.subprocess_utils import strip_publication_credentials
 
 _EXTRA_HEADER_KEY = "http.https://github.com/.extraHeader"
 
@@ -322,3 +331,142 @@ def test_the_push_and_pr_create_steps_are_the_typed_publication_steps() -> None:
     and two vocabularies for one step would let a reader believe they are not.
     """
     assert {STEP_COMMIT, STEP_PUSH, STEP_PR_CREATE} <= set(get_args(PublicationStep))
+
+
+def test_foreground_activation_populates_publication_env_without_mutating_os_environ(
+    monkeypatch,
+) -> None:
+    """Foreground auth lives only in process memory and never mutates os.environ."""
+    monkeypatch.delenv(DETACHED_PUBLICATION_TOKEN_ENV, raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setitem(publication.TOOL_PATHS, "gh", "/usr/bin/gh")
+    mock_run = MagicMock(
+        return_value=MagicMock(returncode=0, stdout="gho_foreground_tok\n")
+    )
+    monkeypatch.setattr("kew.publication.run", mock_run)
+
+    captured = activate_foreground_publication_token(host="github.com")
+
+    assert captured == "gho_foreground_tok"
+    assert DETACHED_PUBLICATION_TOKEN_ENV not in os.environ
+    assert "GH_TOKEN" not in os.environ
+    assert "GITHUB_TOKEN" not in os.environ
+    sub_env = publication_subprocess_env()
+    assert sub_env is not None
+    assert sub_env["GH_TOKEN"] == "gho_foreground_tok"
+    git_env = publication_git_env(host="github.com")
+    assert git_env is not None
+    assert git_env["GIT_CONFIG_KEY_0"] == _EXTRA_HEADER_KEY
+    mock_run.assert_called_once_with(["gh", "auth", "token"], check=False, timeout=10)
+
+    clear_foreground_publication_token()
+    assert publication_subprocess_env() is None
+    assert publication_git_env() is None
+
+
+def test_foreground_activation_keeps_orchestrator_foreground_env_contract(
+    monkeypatch,
+) -> None:
+    """Activating foreground auth does not flip detached_publication in orchestrator."""
+    monkeypatch.delenv(DETACHED_PUBLICATION_TOKEN_ENV, raising=False)
+    monkeypatch.setenv("GH_TOKEN", "gho_agent_ambient")
+
+    token = activate_foreground_publication_token(host="github.com")
+
+    assert token == "gho_agent_ambient"
+    assert DETACHED_PUBLICATION_TOKEN_ENV not in os.environ
+    agent_env = _build_child_env()
+    assert agent_env["GH_TOKEN"] == "gho_agent_ambient"
+
+
+def test_foreground_capture_passes_hostname_for_non_github_host(monkeypatch) -> None:
+    """Non-github.com hosts pass --hostname to gh auth token."""
+    monkeypatch.delenv(DETACHED_PUBLICATION_TOKEN_ENV, raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_ENTERPRISE_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_ENTERPRISE_TOKEN", raising=False)
+    monkeypatch.setitem(publication.TOOL_PATHS, "gh", "/usr/bin/gh")
+    mock_run = MagicMock(
+        return_value=MagicMock(returncode=0, stdout="gho_enterprise_tok\n")
+    )
+    monkeypatch.setattr("kew.publication.run", mock_run)
+
+    with foreground_publication_token(host="ghe.example.com") as token:
+        assert token == "gho_enterprise_tok"
+        mock_run.assert_called_once_with(
+            ["gh", "auth", "token", "--hostname", "ghe.example.com"],
+            check=False,
+            timeout=10,
+        )
+        matched = publication_git_env(host="GHE.EXAMPLE.COM")
+        assert matched is not None
+        assert (
+            matched["GIT_CONFIG_KEY_0"] == "http.https://ghe.example.com/.extraHeader"
+        )
+        assert publication_git_env(host="github.com") is None
+        assert publication_git_env(host="evil.example") is None
+
+    assert publication_subprocess_env() is None
+
+
+def test_publication_git_env_refuses_cross_host_for_detached_and_foreground(
+    monkeypatch,
+) -> None:
+    """Neither detached nor foreground tokens may ever bind to a mismatched host."""
+    monkeypatch.setenv(DETACHED_PUBLICATION_TOKEN_ENV, "gho_detached")
+
+    assert publication_git_env(host="github.com") is not None
+    assert publication_git_env(host="evil.example") is None
+
+    monkeypatch.delenv(DETACHED_PUBLICATION_TOKEN_ENV, raising=False)
+    monkeypatch.setenv("GH_TOKEN", "gho_fg_only")
+    activate_foreground_publication_token(host="github.com")
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+
+    assert publication_git_env(host="github.com") is not None
+    assert publication_git_env(host="evil.example") is None
+
+
+def test_fetch_env_and_canonical_write_env_block_cross_host_token_leak(
+    monkeypatch,
+) -> None:
+    """HTTPS fetch and canonical write helpers never attach a token to another host."""
+    monkeypatch.setenv(DETACHED_PUBLICATION_TOKEN_ENV, "gho_detached_secret")
+
+    evil_fetch = publication_repository._fetch_env("https://evil.example/o/r.git")
+    assert "GIT_CONFIG_KEY_0" not in evil_fetch
+    assert "GIT_CONFIG_VALUE_0" not in evil_fetch
+
+    good_fetch = publication_repository._fetch_env("https://github.com/o/r.git")
+    assert good_fetch["GIT_CONFIG_KEY_0"] == _EXTRA_HEADER_KEY
+
+    evil_canonical = publication_canonical._remote_write_env(
+        "https://evil.example/o/r.git"
+    )
+    assert "GIT_CONFIG_KEY_0" not in evil_canonical
+    assert "GIT_CONFIG_VALUE_0" not in evil_canonical
+
+    good_canonical = publication_canonical._remote_write_env(
+        "https://github.com/o/r.git"
+    )
+    assert good_canonical["GIT_CONFIG_KEY_0"] == _EXTRA_HEADER_KEY
+
+
+def test_strip_publication_credentials_isolates_child_env_from_tokens(
+    monkeypatch,
+) -> None:
+    """strip_publication_credentials removes forge and ssh tokens cleanly."""
+    monkeypatch.setenv("GH_TOKEN", "gho_ambient")
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_ambient")
+    monkeypatch.setenv(DETACHED_PUBLICATION_TOKEN_ENV, "gho_detached")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/ssh-agent.sock")
+    activate_foreground_publication_token(host="github.com")
+
+    stripped = strip_publication_credentials()
+
+    assert "GH_TOKEN" not in stripped
+    assert "GITHUB_TOKEN" not in stripped
+    assert DETACHED_PUBLICATION_TOKEN_ENV not in stripped
+    assert "SSH_AUTH_SOCK" not in stripped

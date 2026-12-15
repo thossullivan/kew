@@ -28,6 +28,7 @@ import kew.audit as _kew_audit
 import kew.cli as _kew_cli
 import kew.config as _kew_config
 import kew.graph.adapters.github_native as _kew_github_native
+import kew.publication as _kew_publication
 import kew.repo_host as _kew_repo_host
 import kew.sandbox as _kew_sandbox
 import kew.selector as _kew_selector
@@ -328,6 +329,25 @@ def _repo_host_reads_no_operator_gh(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_kew_repo_host, "run", _run)
 
 
+@pytest.fixture(autouse=True)
+def _publication_auth_reads_no_operator_gh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep foreground publication token capture off the operator's ``gh``."""
+    _kew_publication.clear_foreground_publication_token()
+    if _OPERATOR_GH is None:
+        return
+    launch = _kew_publication.run
+
+    def _run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[:3] == ["gh", "auth", "token"]:
+            with contextlib.suppress(ValueError):
+                resolved = _kew_subprocess_utils.resolve_cmd(cmd)[0]
+                if os.path.realpath(resolved) == _OPERATOR_GH:
+                    return subprocess.CompletedProcess(cmd, 1, "", "")
+        return launch(cmd, **kwargs)
+
+    monkeypatch.setattr(_kew_publication, "run", _run)
+
+
 def _noop_sleep(_seconds: float) -> None:
     return None
 
@@ -376,9 +396,11 @@ def _hermetic_test_environment(
     preexisting_mock_path = magic_mock_path.exists()
     _kew_github_native.reset_linkage_probe_cache()
     _kew_audit.set_audit_context(repo=None)
+    _kew_publication.clear_foreground_publication_token()
 
     yield
 
+    _kew_publication.clear_foreground_publication_token()
     _kew_audit.set_audit_context(repo=None)
     _kew_github_native.reset_linkage_probe_cache()
     _kew_subprocess_utils.TOOL_PATHS.clear()
@@ -417,6 +439,7 @@ _CI_APPROVAL_REVOKE_BINDINGS = (
     "kew.review",
     "kew.ci_fix",
     "kew.resolve",
+    "kew.security_certify",
 )
 _CI_APPROVAL_REVOKE_MODULES: tuple[Any, ...] | None = None
 

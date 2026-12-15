@@ -68,6 +68,7 @@ def test_verification_fetch_auth_uses_source_without_ambient_git(tmp_path, monke
     monkeypatch.setenv(
         publication.DETACHED_PUBLICATION_TOKEN_ENV, "test-publication-credential"
     )
+    monkeypatch.setenv(publication.DETACHED_PUBLICATION_HOST_ENV, "forge.example")
     monkeypatch.setattr(
         publication,
         "repo_host",
@@ -80,11 +81,12 @@ def test_verification_fetch_auth_uses_source_without_ambient_git(tmp_path, monke
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(subprocess_utils, "run", run)
+    git_prep = preparation(tmp_path)
     publication_repository.provision(
         tmp_path / "repo",
         source="https://forge.example/repo.git",
         base_sha="a" * 40,
-        git=preparation(tmp_path),
+        git=git_prep,
     )
     assert len(calls) == 3
     fetch_env = calls[1][1]
@@ -92,6 +94,12 @@ def test_verification_fetch_auth_uses_source_without_ambient_git(tmp_path, monke
     assert fetch_env["GIT_CONFIG_GLOBAL"] == "/dev/null"
     assert "GIT_CONFIG_COUNT" not in calls[0][1]
     assert "GIT_CONFIG_COUNT" not in calls[2][1]
+
+    cross_host_env = publication_repository._fetch_env(
+        "https://evil.example/repo.git", git=git_prep
+    )
+    assert "GIT_CONFIG_KEY_0" not in cross_host_env
+    assert "GIT_CONFIG_VALUE_0" not in cross_host_env
 
 
 @pytest.fixture(autouse=True)

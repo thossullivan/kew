@@ -50,6 +50,7 @@ from kew.project_merge_queue import (
     dequeue,
     enqueue,
 )
+from kew.publication import activate_foreground_publication_token
 
 
 def _operator() -> Actor:
@@ -148,6 +149,7 @@ def add(
 ) -> None:
     """Queue a READY PR head behind every entry already queued."""
     config, repo, db_path = _setup()
+    activate_foreground_publication_token()
     with _c._open_run_store(str(db_path)) as store:
         try:
             entry, created = enqueue(
@@ -218,6 +220,7 @@ def run_queue() -> None:
     from kew.policy import repo_root
 
     config, repo, db_path = _setup()
+    activate_foreground_publication_token()
     with _c._open_run_store(str(db_path)) as store:
         runner = QueueRunner(
             config,

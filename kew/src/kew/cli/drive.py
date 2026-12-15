@@ -1057,6 +1057,9 @@ def drive(
     if detach:
         _detach(config, binary, interval, max_parallel, epic_prefix)
         return
+    from kew.publication import activate_foreground_publication_token
+
+    activate_foreground_publication_token()
     pin = _epic._DriverPin(_epic._driver_identity(config), config)
     tick = _pinned_tick(pin, binary, interval, max_parallel, epic_prefix)
     try:
