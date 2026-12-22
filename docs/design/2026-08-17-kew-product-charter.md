@@ -101,14 +101,19 @@ Kew must distinguish two decisions that older product language calls
    merge. It must be explicit, current, and come from a non-author human.
 
 A standard dispatch stops at a reviewable pull request. A governed driver may
-perform the mechanical merge only after human release authorization and the
-configured policy and CI conditions are satisfied. Kew may execute that
-decision; it never supplies the judgment.
+perform the mechanical merge either after explicit per-PR human release
+authorization, or under an **operator-signed standing release policy**
+(`[drive.merge]`) when the change falls inside its approved risk boundary and
+every required proof gate is green on that exact head. Critical, gate-touching,
+spec-modifying, or integrity-flagged changes always hold for per-PR human
+authorization. In both cases the human owns the judgment — either on the
+specific diff/proof packet or on the risk policy and proof standard that
+governs it.
 
 Human pull-request review, independent adversarial review, and agent
 remediation of review comments are three different jobs. Independent-agent
-verdicts are evidence for the human, never release authorization. Product copy
-and interface labels must not conflate them.
+verdicts are evidence for the human or the standing policy, never unilateral
+release authorization. Product copy and interface labels must not conflate them.
 
 ## Canonical work and state model
 
@@ -378,3 +383,13 @@ reconciling those claims.
   "Kew" where it named an edition of Kew, and "Scope" where it said "Product
   portfolio". No scope decision changed, and the open-source covenant stands as
   written.
+- **2026-12-22:** Proof-carrying governance amendment. Reconciled the Two Human
+  Authorization Gates section with shipped operator-signed standing merge rules
+  (`[drive.merge]`): human release judgment takes two explicit forms — per-PR
+  authorization for critical, gate-touching, spec-modifying, or
+  integrity-flagged changes, and operator-signed standing policy over verified
+  routine changes. Formally adopted the 4-rung Proof Ladder (Static/Policy,
+  Behavioral/E2E, Property/Stateful Invariants, and Signed Offline / Formal
+  Proof Receipts), stage wait-time telemetry (`kew report waits`), and
+  quality-weighted model performance reviews (`kew report --models`) as core
+  Layer 1 governance capabilities.

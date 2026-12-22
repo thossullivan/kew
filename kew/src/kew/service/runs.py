@@ -42,6 +42,7 @@ from kew.journal_replay import ReplayResult, replay_host_sequence
 from kew.pricing import is_free_model
 from kew.publication_artifact import ArtifactRejected
 from kew.review_audit import REVIEW_VERDICT_EVENT
+from kew.risk_tier import classify_change, evaluate_proof_bundle
 from kew.run_store import (
     ADVERSARIAL_REVIEW_RUN_KIND,
     CI_FIX_RUN_KIND,
@@ -68,6 +69,7 @@ from kew.service.models import (
     FlightEventDTO,
     FlightTimelineDTO,
     MetaDTO,
+    ProofBundleDTO,
     ProtectedPromptDTO,
     RunDTO,
     RunVerdictDTO,
@@ -913,7 +915,52 @@ def _availability_dtos(rows: Any) -> list[EvidenceAvailabilityDTO]:
     ]
 
 
-def _timeline_dto(timeline: FlightTimeline) -> FlightTimelineDTO:
+def _observed_proofs(
+    receipt: ArtifactReceipt | None, timeline: FlightTimeline
+) -> tuple[str, ...]:
+    proofs: list[str] = []
+    if receipt is not None and receipt.verification in ("verified", "passed", "clean"):
+        proofs.append("static")
+    for event in timeline.events:
+        if not event.attested_by_host:
+            continue
+        verdict = str(event.facts.get("verdict", "")).upper()
+        if verdict in ("READY", "READY_WITH_RESIDUALS"):
+            proofs.append("adversarial_review")
+        if event.kind == "verify_completed" and event.facts.get("passed") is True:
+            proofs.extend(["static", "held_out_base", "invariants"])
+    return tuple(dict.fromkeys(proofs))
+
+
+def _proof_bundle_dto(
+    diff: ArtifactDiff | None,
+    receipt: ArtifactReceipt | None,
+    timeline: FlightTimeline,
+) -> ProofBundleDTO | None:
+    if diff is None:
+        return None
+    touched_paths = [entry.path for entry in diff.files]
+    classification = classify_change(touched_paths)
+    verdict = evaluate_proof_bundle(
+        classification,
+        satisfied_proofs=_observed_proofs(receipt, timeline),
+    )
+    return ProofBundleDTO(
+        tier=verdict.tier,
+        merge_mode=verdict.merge_mode,
+        required_proofs=list(verdict.required_proofs),
+        satisfied_proofs=list(verdict.satisfied_proofs),
+        missing_proofs=list(verdict.missing_proofs),
+        escalation_reasons=list(verdict.escalation_reasons),
+        eligible_for_auto_merge=verdict.eligible_for_auto_merge,
+    )
+
+
+def _timeline_dto(
+    timeline: FlightTimeline,
+    *,
+    proof_bundle: ProofBundleDTO | None = None,
+) -> FlightTimelineDTO:
     return FlightTimelineDTO(
         run_id=timeline.run_id,
         attempt_number=timeline.attempt_number,
@@ -948,6 +995,7 @@ def _timeline_dto(timeline: FlightTimeline) -> FlightTimelineDTO:
             for gap in timeline.gaps
         ],
         availability=_availability_dtos(timeline.availability),
+        proof_bundle=proof_bundle,
     )
 
 
@@ -971,21 +1019,21 @@ def get_flight_timeline(
         if receipt is not None
         else (None, "")
     )
+    timeline = build_flight_timeline(
+        run_id=run_id,
+        attempt_number=(receipt.attempt_number if receipt else (attempt_number or 0)),
+        replay=replay if replay is not None else _EMPTY_REPLAY,
+        receipt=receipt,
+        attestations=_attestations_for(store, receipt),
+        seal_detail=(
+            _seal_detail(store, receipt) if replay is not None else _NO_LEDGER
+        ),
+        diff_available=diff is not None,
+        diff_detail=diff_detail,
+    )
     return _timeline_dto(
-        build_flight_timeline(
-            run_id=run_id,
-            attempt_number=(
-                receipt.attempt_number if receipt else (attempt_number or 0)
-            ),
-            replay=replay if replay is not None else _EMPTY_REPLAY,
-            receipt=receipt,
-            attestations=_attestations_for(store, receipt),
-            seal_detail=(
-                _seal_detail(store, receipt) if replay is not None else _NO_LEDGER
-            ),
-            diff_available=diff is not None,
-            diff_detail=diff_detail,
-        )
+        timeline,
+        proof_bundle=_proof_bundle_dto(diff, receipt, timeline),
     )
 
 

@@ -15,11 +15,30 @@ kew treats the agent that writes a change as an untrusted author. What the
 agent produces is input for kew to check, not evidence that the change is
 correct. The rule that follows: **a change never defines its own proof.**
 
+As agents generate more code, hand-reading every routine diff and relying on
+agent-written example unit tests stops scaling. kew organizes verification as a
+**Proof Ladder** where humans own the policy and contracts while independent
+checkers verify each rung against the exact commit:
+
+1. **Static & policy contracts** — types, lints, layering, complexity, and AST
+   architectural gates run outside the agent's write path.
+2. **Behavioral & E2E contracts** — SHA-pinned acceptance contracts, real
+   boundary tests, and browser/UI checks bound to the reviewed head.
+3. **Invariants & property-based tests** — held-out base tests plus diff
+   integrity checks that refuse weakened assertions, narrowed Hypothesis
+   properties, or removed state-machine invariants.
+4. **Signed offline receipts & formal contracts** — Ed25519-verified security
+   and calibration receipts (`[verify.security_gate]`, `[verify.eval_gate]`)
+   and formal-specification integrity checks (flagging `sorry` / `admit` /
+   `axiom` / trust escapes and modified theorem or `requires`/`ensures`
+   headers in `*.lean`, `*.rtl`, and `*.tla` files).
+
 I hold this rule because an agent can make a broken change look finished. It
-can edit the test that would have failed, plant a verdict file in the
-reviewer's checkout, or report a lower cost. Each of those is a result shaped
-like success: green while it is failing. The sections below are where kew
-checks for it, and they say plainly where a check stops.
+can edit the test that would have failed, lower a Hypothesis `max_examples`
+budget, introduce `sorry` in a proof, plant a verdict file in the reviewer's
+checkout, or report a lower cost. Each of those is a result shaped like
+success: green while it is failing. The sections below are where kew checks for
+it, and they say plainly where a check stops.
 
 !!! note "What applies where"
     The publication rules apply on the contained dispatch route. The review
@@ -82,9 +101,14 @@ The agent cannot write that line. kew places the agent's lines under
 each proposal, and kew writes only the accepted lines under **Behavior
 changes**.
 
-kew also computes what the diff did to its tests: asserts removed, tests
-removed, skips added, expected values changed, or a fix round that touched only
-tests. The reviewer's `READY` is refused until each flag has an answer.
+kew also computes what the diff did to its tests, property invariants, and
+formal specifications: asserts removed, tests removed, skips added, expected
+values changed, a fix round that touched only tests, Hypothesis `max_examples`
+lowered, `assume(...)` or `suppress_health_check` added, `@invariant`/`@rule`
+methods removed, or formal-proof escape hatches (`sorry`, `admit`, `axiom`,
+`partial def`, `unsafe`, `assume_unchecked`) and modified contract headers in
+`*.lean`, `*.rtl`, and `*.tla` files. The reviewer's `READY` is refused until
+each flag has an answer.
 
 - **Code:** `kew/src/kew/pr_text.py`, `behavior_declarations.py`,
   `test_integrity.py`, `review_integrity.py`

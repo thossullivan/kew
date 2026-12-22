@@ -22,9 +22,9 @@
 
 **You can offload the work without surrendering the judgment.**
 
-The risk with autonomous agents isn't that they write bad code - it's that you stop reading it. Accept enough diffs that "look done" and your accuracy starts tracking the model's: right when it's right, wrong when it's wrong, confident either way. Most AI tooling is built to make that easy.
+The risk with autonomous agents isn't that they write bad code - it's that you surrender your proof standard. Accept enough diffs that "look done" on the author's own tests and your accuracy starts tracking the model's: right when it's right, wrong when it's wrong, confident either way. Most AI tooling is built to make that easy.
 
-kew is built for the other posture. You scope the work; agents do it under budget, a security boundary, and an audit log; and what comes back is a **pull request** - one you review by hand, or hand to a fresh agent to review. The governance isn't overhead; it's what keeps you the decision-maker. → [Read the philosophy](https://kew.dev/docs/philosophy/).
+kew is built for the other posture. You own the scope, the invariants, the risk policy, and the proof standard; agents do the implementation under budget, a security boundary, and an audit log; and what comes back is an independently verified **pull request** — one you review by its proof packet or diff, or graduate through an operator-signed standing rule once every gate is green. The governance isn't overhead; it's what keeps you the decision-maker. → [Read the philosophy](https://kew.dev/docs/philosophy/).
 
 So: your backlog has 30 issues, you have time for 3. Label the well-scoped ones `ready`, and they get worked in parallel overnight - context-switching, branch setup, implementation, test runs, and PR creation, handled. The scoping and the review stay yours.
 
@@ -173,7 +173,7 @@ The full toolkit, grouped by what it's for. See the [CLI reference](https://kew.
 | `kew status` | Queue counts, costs (`--cost`), and aggregate analytics (`--analytics`) |
 | `kew serve` | Local web console: Work, Monitor and Epics DAG, with approve, deny and stop behind a session |
 | `kew attach` | Stream a running agent's live event log to your terminal |
-| `kew report` | Outcome-linked spend report; `--models` for the per-model scorecard |
+| `kew report` | Outcome-linked spend report; `--models` for the quality-weighted per-model scorecard; `waits` for stage wait-time bottlenecks |
 | `kew export` | Export run history to JSON/CSV or a model-eol model inventory |
 
 **Govern**

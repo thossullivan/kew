@@ -163,6 +163,16 @@ export type FlightEvent = {
 
 export type EvidenceGap = { seq: number; event: string; reason: string };
 
+export type ProofBundle = {
+  tier: string;
+  merge_mode: string;
+  required_proofs: string[];
+  satisfied_proofs: string[];
+  missing_proofs: string[];
+  escalation_reasons: string[];
+  eligible_for_auto_merge: boolean;
+};
+
 export type FlightTimeline = {
   run_id: string;
   attempt_number: number;
@@ -181,6 +191,7 @@ export type FlightTimeline = {
   events: FlightEvent[];
   gaps: EvidenceGap[];
   availability: EvidenceAvailability[];
+  proof_bundle?: ProofBundle | null;
 };
 
 export type ArtifactFile = {

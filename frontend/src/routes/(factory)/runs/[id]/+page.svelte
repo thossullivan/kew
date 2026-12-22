@@ -363,6 +363,40 @@
         onread={(next) => (read = next)}
       />
 
+      {#if data.flight?.proof_bundle}
+        {@const pb = data.flight.proof_bundle}
+        <section aria-label="Proof standard" id="proof" class="mt-9 border-t border-hair pt-6" data-proof-bundle>
+          <SectionHead label="Proof standard" meta={`${pb.tier} · ${pb.merge_mode}`} />
+          <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <span class="inline-flex items-center gap-2 font-mono text-13 text-text-1">
+              <StatusMark
+                kind={pb.eligible_for_auto_merge ? 'attested' : pb.merge_mode === 'human_required' ? 'warn' : 'pending'}
+                size={10}
+              />
+              {pb.eligible_for_auto_merge
+                ? 'standing-rule auto-merge eligible'
+                : pb.merge_mode === 'human_required'
+                  ? 'human release authorization required'
+                  : `missing ${pb.missing_proofs.length} proof gate${pb.missing_proofs.length === 1 ? '' : 's'}`}
+            </span>
+          </div>
+          <ul class="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-13" data-proof-checklist>
+            {#each pb.required_proofs as proof (proof)}
+              {@const ok = pb.satisfied_proofs.includes(proof)}
+              <li class="inline-flex items-center gap-2">
+                <StatusMark kind={ok ? 'attested' : 'pending'} size={7} />
+                <span class:text-text-1={ok} class:text-text-3={!ok}>{proof}</span>
+              </li>
+            {/each}
+          </ul>
+          {#if pb.escalation_reasons.length > 0}
+            <dl class="mt-4">
+              {@render field('escalation reasons', pb.escalation_reasons.join(', '), true)}
+            </dl>
+          {/if}
+        </section>
+      {/if}
+
       <div class="mt-9 grid grid-cols-1 gap-10 lg:grid-cols-2" data-run-columns>
         <section aria-label="Review and route" id="review" class="min-w-0">
           <!-- #2300 — the attested verdict standing over this run's work, read
