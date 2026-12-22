@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/approval.py
-# hypothesis_version: 6.170.40
-
-[0.01, 'accounting_status', 'approval_declined', 'approval_granted', 'approve', 'basis', 'denied', 'deny', 'dispatch.db', 'estimate_usd', 'failure', 'gh_error', 'not-run', 'not_held', 'reason', 'released', 'remote-comment', 'source', 'success', 'threshold_usd', 'unauthorized', 'unreconciled']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/probe_route.py
-# hypothesis_version: 6.170.40
-
-[',', ':', 'PROBE_RUN_ID', 'ProbeRoute', 'auth_path', 'blanked', 'cli-login', 'endpoint', 'inference_provider', 'inherited', 'native', 'none', 'proxy_environment', 'proxy_variables', 'readiness-probe', 'resolve_probe_route', 'service_tier', 'uncontained', 'values_digest']

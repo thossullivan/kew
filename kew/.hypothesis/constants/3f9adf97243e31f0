@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/audit_identity.py
-# hypothesis_version: 6.170.40
-
-[256, ',', ':', '[^A-Za-z0-9._:/-]+', '_', 'branch', 'continuation_run_id', 'epic_ref', 'generation', 'item_id', 'original_run_id', 'outcome', 'recovery', 'recovery_phase', 'replace', 'state', 'utf-8', 'worktree_identity']

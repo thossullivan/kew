@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/report.py
-# hypothesis_version: 6.170.40
-
-[100, ' | ', ' }', '## By model', '## By runner', '## Cache economics', '## Held / blocked', '## Outcomes', '## Reported model', '## Totals', '$?', '(unknown repo)', ')', '---', '-f', 'MERGED', 'Model', 'No runs in window.', 'None.', 'Reported model', 'Runner', 'api', 'approval_', 'approval_hold', 'auxiliary', 'basis', 'budget_exceeded', 'budget_stop', 'budget_stopped', 'data', 'dispatch.db', 'estimate_usd', 'failure', 'gh', 'graphql', 'killed', 'main', 'n/a', 'outcome_sync', 'pending', 'provider', 'query { ', 'query_failures', 'query_source', 'reconciled', 'stale', 'stale_pending', 'state', 'subagent', 'success', 'switchyard', 'unknown', 'unreconciled', 'url', '|', '| ', '| --- | --- | --- |', '—']

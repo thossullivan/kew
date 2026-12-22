@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_triage.py
-# hypothesis_version: 6.170.40
-
-[', ', '?', 'BEGIN IMMEDIATE', '_T', 'actionable', 'ask', 'backend', 'body_digest', 'close_duplicate', 'complexity', 'confidence', 'decision_json', 'decline', 'dispatch', 'duplicate_of', 'issue_num', 'item_id', 'model', 'needs_info', 'outcome', 'priority', 'prompt_sha', 'recorded_at', 'run_id', 'source_tracker', 'type']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/credential_intents.py
-# hypothesis_version: 6.170.40
-
-['+00:00', 'Z', 'confirmed absence', 'confirmed deletion', 'expires_at', 'issuance recorded', 'issued_by', 'issuer unavailable', 'limit_usd', 'name', 'next_attempt_at', 'pending', 'reason', 'retry_count', 'run_id', 'run_key_intent:', 'timestamp', 'warned']

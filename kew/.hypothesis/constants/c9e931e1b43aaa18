@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/no_change.py
-# hypothesis_version: 6.170.40
-
-[' (unchanged)', ', ', '--accept-changes', '--reason', 'ITEM', 'NOT noted remotely', 'accepted', 'cli', 'confirm', 'detail', 'dispatch.db', 'disposition_noted', 'none', 'noted on the item', 'previous_base_sha', 'reject', 'rejudge', 'retry-sync', 'sync', 'touched_paths']

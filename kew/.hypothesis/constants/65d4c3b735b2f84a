@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_artifact.py
-# hypothesis_version: 6.170.40
-
-[512, 1024, 20000, ',', ':', 'Artifact', 'ArtifactRejected', '[0-9a-f]{64}', 'base', 'blobs', 'deletions', 'entries', 'manifest.json', 'mode', 'package_digest', 'path', 'rb', 'read_artifact', 'scope', 'sha256', 'sha256:', 'strict', 'utf-8', 'workspace']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/ci_failure.py
-# hypothesis_version: 6.170.40
-
-[200, '--jq', '--paginate', 'api', 'awaiting_approval', 'cancelled', 'code_failure', 'conclusion', 'failure', 'gh', 'infra_dead', 'name', 'no_checks', 'pending', 'steps', 'success', 'timeout']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/remediation_containment.py
-# hypothesis_version: 6.170.40
-
-['containment_refused', 'medium', 'refused', 'switchyard', 'uncontained_flow']

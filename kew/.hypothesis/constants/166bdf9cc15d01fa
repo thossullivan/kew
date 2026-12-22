@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/hosts/__init__.py
-# hypothesis_version: 6.170.40
-
-['#', '=', 'AMBIENT_ALLOWLIST', 'CREDENTIAL_PREFIXES', 'HOST_LOCK_DIR_ENV', 'HostBusy', 'HostConnectionLost', 'HostError', 'HostInterrupted', 'HostNotProvisioned', 'HostProvider', 'HostTimeout', 'Job', 'JobResult', 'KEW_HOST_LOCK_DIR', 'LocalProvider', 'PIN_FILE', 'PROVIDER_NAMES', 'RECIPE_DIR', 'TRIVY_VERSION', 'VARIABLE_NAME', 'VariableNameRefused', 'XDG_STATE_HOME', 'credential_shape', 'host_lock', 'host_lock_dir', 'hosts', 'job_environment', 'kew', 'known_provider', 'local', 'lock_path', 'pin_path', 'pinned_trivy_version', 'provider_named', 'provider_on_instance', 'provider_pool', 'provision', 'read_pins', 'refuse_credentials', 'refuse_unusable_name', 'resolve_provider', 'trivy.pin', 'utf-8', '~/.local/state']

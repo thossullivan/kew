@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/journal_replay.py
-# hypothesis_version: 6.170.40
-
-['attested_by_host', 'disposition', 'evidence_kind', 'evidence_schema', 'facts', 'missing_provenance', 'present', 'producer_kind', 'producer_name', 'producer_version', 'subject', 'unavailable', 'unreadable_facts', 'unreadable_payload', 'unsupported_schema']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_apply.py
-# hypothesis_version: 6.170.40
-
-['--index-info', '--stdin', '-C', '-c', '-t', '-w', '-z', '0', '1', 'ApplyFailed', 'GIT_', 'GIT_NO_LAZY_FETCH', 'INERT_GIT_CONFIG', 'apply_to_tree', 'ascii', 'blob', 'core.attributesFile', 'core.fsmonitor', 'core.hooksPath', 'git', 'hash-object', 'inert_git_env', 'read-tree', 'replace', 'rev-parse', 'sha1', 'sha256', 'strict', 'trusted_git_env', 'update-index', 'utf-8', 'write-tree']

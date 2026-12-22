@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_checkout.py
-# hypothesis_version: 6.170.40
-
-[b'\x00', b'\n', b':', 300, '-', '--empty', '--exclude-standard', '--full-tree', '--index-info', '--no-commit-id', '--no-filters', '--no-renames', '--others', '--quiet', '--show-object-format', '--stdin', '--stdin-paths', '--verify', '-C', '-F', '-p', '-r', '-s', '-t', '-w', '-z', '/', '0', '100644', '100755', '120000', '160000', '; ', 'AUTHOR', 'COMMITTER', 'D', 'EMAIL', 'GIT_CONFIG_COUNT', 'HEAD', 'HEAD^{commit}', 'NAME', 'ascii', 'blob', 'cat-file', 'commit', 'commit-tree', 'commit.gpgSign', 'diff-tree', 'false', 'git', 'hash-object', 'ls-files', 'ls-tree', 'push', 'read-tree', 'replace', 'rev-parse', 'sha1', 'sha256', 'strict', 'tree', 'update-index', 'update-ref', 'utf-8', 'write-tree']

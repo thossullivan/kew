@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/adapters/github_convention.py
-# hypothesis_version: 6.170.40
-
-['--json', '--label', '--limit', '--repo', '--state', '1000', 'CLOSED', 'COMPLETED', '[]', 'all', 'blocked', 'body', 'epic:', 'gh', 'issue', 'labels', 'list', 'name', 'number', 'pr-pending-review', 'state', 'stateReason', 'title', 'url', 'view']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/evidence_chain.py
-# hypothesis_version: 6.170.40
-
-[' · ', '-publication', 'Sandboxed', 'Scan clean', 'Verdict', '_', 'actor_type', 'attempt_number', 'attested', 'attested_by_host', 'done', 'evidence:audit', 'evidence:chain', 'failed', 'head_sha', 'human', 'implement', 'list_audit_events', 'list_by_item', 'missing', 'needs_you', 'not_ready', 'payload', 'pending', 'policy', 'posture', 'publication_posture', 'publish', 'review', 'review_cycle_start', 'run_id', 'sandbox_resolved', 'started_at', 'timestamp', 'unverified', 'verdict']

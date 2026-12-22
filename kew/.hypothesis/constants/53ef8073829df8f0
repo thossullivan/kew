@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_outcome.py
-# hypothesis_version: 6.170.40
-
-[100, 'branch', 'classification', 'completed', 'cut_head_sha', 'detail', 'error', 'exit_code', 'failed', 'head_sha', 'info', 'integrated_tree', 'item_id', 'policy', 'pr_number', 'pre_launch', 'publication', 'published_tree', 'refused', 'review-dispatch', 'review.outcome', 'runner', 'stage', 'status', 'warning']

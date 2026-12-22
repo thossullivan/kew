@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_residuals.py
-# hypothesis_version: 6.170.40
-
-[200, '\x00', ' or ', ', ', '--body', '--json', '--label', '--repo', '--title', '-X', '-f', '.', '..', './', '/', ':', 'NEEDS_CHANGES', 'OPEN', 'POST', 'READY_WITH_RESIDUALS', '\\|', 'after_rounds', 'api', 'bug', 'create', 'epic-driver', 'finding_ids', 'finding_keys', 'gh', 'head_sha', 'issue', 'kind', 'list_audit_events', 'low', 'medium', 'policy', 'pr', 'round', 'severities', 'severity', 'sidecar_digest', 'state', 'the PR', 'the same findings', 'utf-8', 'view', '{}', '|', '|---|---|---|---|']

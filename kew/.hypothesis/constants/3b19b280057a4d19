@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/commit_message.py
-# hypothesis_version: 6.170.40
-
-['#', 'Kew-Run-Id', '[', '[\\x00-\\x1f\\x7f]', 'what was done']

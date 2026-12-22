@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_stream.py
-# hypothesis_version: 6.170.40
-
-[384, 1024, '.review-result.json', '```', 'block_error', 'claude-code', 'error', 'exit_code', 'final_output', 'fx', 'is_error', 'output', 'oversize', 'rate_limit_event', 'rate_limit_info', 'rb', 'rejected', 'result', 'result_events', 'split_lines', 'status', 'subtype', 'success', 'surrogatepass', 'system', 'terminal_is_result', 'type', 'unparsed_lines', 'utf-8', 'verdict_block', 'w']

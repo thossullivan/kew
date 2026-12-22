@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_comment.py
-# hypothesis_version: 6.170.40
-
-[200, 512, 4000, 60000, '### Findings', ', ', '- none reported', '--paginate', '--slurp', '-X', '-f', '</details>', '<details>', '?', 'NEEDS_CHANGES', 'NEEDS_FULL', 'PATCH', 'POST', 'READY', '\\|', '`', '`+', 'a', 'api', 'body', 'command', 'entries', 'entry', 'fail', 'gh', 'id', 'no sidecar', 'on', 'output_digest', 'pass', 's', 'unverifiable', 'was', 'were', '|', '|---|---|---|', '|---|---|---|---|', '—', '…', '✓', '✗']

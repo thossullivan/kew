@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/attention.py
-# hypothesis_version: 6.170.40
-
-['AttentionEvent', 'AttentionKind', 'DRIVER_LOCK_ITEM', 'EPIC_COMPLETE_HINT', 'EPIC_COMPLETE_REASON', 'STALL_BUCKETS', 'StallBucket', 'UNBUCKETED_HELD_HINT', 'WaitClassification', 'action', 'attention_events', 'blast_radius', 'bucket_for', 'classify_wait', 'driver-lock', 'epic', 'identity', 'item', 'kind', 'reason', 'token_warning_events']

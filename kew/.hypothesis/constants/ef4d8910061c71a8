@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/serve.py
-# hypothesis_version: 6.170.40
-
-[503, '--new-token', '0.0.0.0', '::', 'KEW_SERVE_TOKEN', 'dispatch.db', 'frontend', 'github_rate_limit', 'host', 'pid', 'port', 'scheduler_heartbeat', 'serve', 'serve_state.json', 'serve_token', 'src', 'url', 'web']

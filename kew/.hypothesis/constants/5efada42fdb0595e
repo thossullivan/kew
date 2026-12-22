@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/fleet.py
-# hypothesis_version: 6.170.40
-
-['; ', 'cost_usd', 'exited', 'human', 'issue', 'item_id', 'killed', 'not_found', 'not_pending', 'operator', 'pending', 'refused', 'removed_only', 'run_id', 'settled', 'signalled', 'unverifiable']

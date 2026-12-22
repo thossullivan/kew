@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_rename.py
-# hypothesis_version: 6.170.40
-
-['; ', 'BEGIN IMMEDIATE', '_T', 'artifact_receipt', 'audit_events', 'delivery_repo', 'epic_ticks', 'from', 'human', 'human_review_policy', 'loops', 'merge_queue', 'merge_queue_suspects', 'orphan_prs', 'outcome_sync_jobs', 'pr_url', 'publication_job', 'rename_repo', 'repo', 'rewritten', 'run_launches', 'runs', 'runs in flight', 'through_audit_id', 'to', 'url']

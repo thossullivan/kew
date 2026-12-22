@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/govern.py
-# hypothesis_version: 6.170.40
-
-[',', ', ', '--base', '--candidate-id', '--head', '--item', '--json', '--live-decision', '--name-only', '--pr-url', '--receipt', '--record', '--repo-dir', '--satisfied', '--tree-sha', '-C', '.', 'FAIL', 'HEAD', 'HELD:human_review', 'PASS', 'backend', 'base', 'classify', 'clean', 'diff', 'escalation_reasons', 'git', 'head', 'head_sha', 'integrity_flags', 'kew.toml', 'main', 'merge_mode', 'missing_proofs', 'policy-tiers', 'required_proofs', 'rev-parse', 'satisfied_proofs', 'schema', 'shadow-policy', 'tier', 'touched_paths', 'verifier_backend', 'verify', 'version']

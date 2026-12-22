@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/runners/registry.py
-# hypothesis_version: 6.170.40
-
-[', ', '/', 'agent.model', 'agent.runner', 'claude-', 'claude-code', 'codex', 'complex', 'custom', 'default', 'fx', 'gpt-', 'hermes', 'medium', 'name', 'o1', 'o1-', 'o3', 'o3-', 'o4', 'o4-', 'opencode', 'openrouter/', 'pi', 'simple', 'transport_capability']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/log_formatter.py
-# hypothesis_version: 6.170.40
-
-[b'\n', '%H:%M:%S', '+', '-', '[/dim]', '[dim]', 'activity', 'cost_usd', 'error', 'exit_code', 'finished', 'input', 'model', 'output', 'pid', 'rb', 'runner', 'started', 'target', 'tokens', 'tool', 'tool_use', 'ts', 'type', 'utf-8', '─']

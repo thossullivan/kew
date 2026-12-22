@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/app.py
-# hypothesis_version: 6.170.40
-
-[200, 404, 8765, '/', '/{_path:path}', '0.0.0', '0.1.0', '127.0.0.1', 'GET', 'api', 'api/', 'cache-control', 'detail', 'index.html', 'kew', 'kew-cli', 'metered', 'method', 'no-cache', 'not found', 'palette_ask', 'static']

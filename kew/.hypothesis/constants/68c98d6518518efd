@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/onboarding.py
-# hypothesis_version: 6.170.40
-
-[' or ', '--budget-per-issue', '--ci', '--format', '--json', '--model', '--repo', '--runner', '--runtime', '--yes', '-q', '.nameWithOwner', 'Makefile', '[run_reports]', 'a credential', 'agent', 'budget', 'ci', 'commands', 'container', 'docker', 'enabled = true', 'false', 'fmt', 'format', 'fx', 'gh', 'host only', 'init', 'installed', 'just', 'justfile', 'kew', 'kew-init-', 'kew.toml', 'make', 'model', 'name', 'nameWithOwner', 'native', 'no', 'npm test', 'package.json', 'per_issue_usd', 'podman', 'posture', 'project', 'pyproject.toml', 'pytest', 'repo', 'ruff', 'runner', 'runner-credential', 'runtime', 'sandbox', 'scripts', 'test', 'tool', 'true', 'utf-8', 'uv run ', 'uv.lock', 'view', 'what it costs', 'yes']

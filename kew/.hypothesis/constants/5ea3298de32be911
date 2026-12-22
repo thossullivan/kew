@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/inference_transport.py
-# hypothesis_version: 6.170.40
-
-[',', ':', 'anthropic-messages', 'chat-completions', 'direct', 'json', 'name', 'not_required', 'openai-responses', 'selected runner', 'switchyard', 'transport_capability']

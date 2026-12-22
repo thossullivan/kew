@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/credential_prelaunch.py
-# hypothesis_version: 6.170.40
-
-['child_spawned', 'driver_reconcile', 'ended_at', 'expires_at', 'issued_at', 'issuing_pid', 'key_hash', 'name', 'orphaned_run_reaped', 'policy', 'run_id']

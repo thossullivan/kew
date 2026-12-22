@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/fleet.py
-# hypothesis_version: 6.170.40
-
-[0.02, 10.0, 3600, 86400, '--format', '-o', '-p', '.events.jsonl', '; ', 'absent', 'agent_working', 'cost_usd', 'fleet_resume', 'fleet_stop', 'github', 'in_progress', 'inspect', 'issue', 'just now', 'kill', 'killed', 'no reason given', 'note', 'pgid=,comm=', 'ps', 'ready', 'reason', 'repo', 'run_id', 'running', 'runs_killed', 'runtime', 'stopped', 'stopped_at', 'tokens', 'tracker', 'type', 'unknown', 'unknown time']

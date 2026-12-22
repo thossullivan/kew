@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/item_plan.py
-# hypothesis_version: 6.170.40
-
-[',', ':', '^(#{1,6})\\s+\\S', '^\\s*(```+|~~~+)', 'behavior', 'body_digest', 'criteria_count', 'criteria_ids', 'extra', 'extracted', 'forbid', 'item_id', 'item_plan_id', 'json', 'kind', 'plan_recorded', 'plan_sha', 'plan_superseded', 'policy', 'source', 'statement', 'static', 'test', 'triage-plan', 'utf-8']

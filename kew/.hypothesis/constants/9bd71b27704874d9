@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/claim_retention.py
-# hypothesis_version: 6.170.40
-
-['assignee', 'assigneeId', 'completed_event_id', 'dispatch-admission', 'epic_ref', 'id', 'linear_claim_started', 'policy', 'reason', 'recovery', 'reservation_run_id', 'snapshot', 'started_event_id', 'state', 'stateId', 'unspecified', 'updatedAt']

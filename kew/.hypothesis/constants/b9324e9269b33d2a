@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/merge_queue.py
-# hypothesis_version: 6.170.40
-
-[30.0, 1800.0, 500, '\x00', ',', ', ', '--', '--name-only', '--no-ext-diff', '--no-renames', '--no-textconv', '-C', '-z', '/', 'HEAD^{tree}', 'NEEDS_CHANGES', 'READY', '[0-9a-f]{40}', 'a+', 'base', 'base_sha', 'browser', 'command', 'diff', 'epic-driver', 'epic-driver.lock', 'fail', 'full_suite', 'gate', 'git', 'github', 'held', 'kind', 'merge', 'merge-queue-busy', 'merge-queue.lock', 'merge-verify-failed', 'merge-verify-timeout', 'merge_verify', 'no tree id', 'none', 'not_checked', 'other', 'outcome', 'pass', 'passed', 'policy', 'posture', 'pr', 'ref_parents', 'ref_sha', 'result', 'rev-parse', 'sha', 'sidecar_digest', 'skip', 'skipped_gates', 'skipped_reason', 'tree_sha', 'ui_check', 'ui_check_modules', 'utf-8']

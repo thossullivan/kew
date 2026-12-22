@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/model_refresh.py
-# hypothesis_version: 6.170.40
-
-[2.0, 1000.0, 1024, 1000000, ' |', ' | ', "'", '(?<=\\d)-(?=\\d)', ', ', '.json', '/', 'Catalog', 'Lifecycle changes', 'New', 'None.', 'Old', 'OpenRouter', 'Price changes', 'Sources:', '\\|', '^[0-9a-f]{64}$', '`', 'aliases', 'checkedAt', 'completion', 'data', 'date_precision', 'default_lanes', 'display_name', 'evidence', 'feeds', 'first-party', 'http://', 'https://', 'id', 'input_per_mtok', 'kind', 'lifecycle', 'models', 'none', 'null', 'openrouter/', 'output_per_mtok', 'price', 'price_source', 'pricing', 'prompt', 'provider', 'replacement', 'routable', 'runner', 'schema', 'sha256', 'shutdown', 'status', 'tiers', 'url', 'utf-8', 'w', '|', '| ', '| Id | Source |', '|---|---|']

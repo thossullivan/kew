@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/scripts/refresh_test_durations.py
-# hypothesis_version: 6.170.40
-
-['-', '.test_durations.json', '=', '__main__', 'replace', 'tests', 'tests/', 'utf-8']

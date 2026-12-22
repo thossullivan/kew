@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/pr_states.py
-# hypothesis_version: 6.170.40
-
-['MERGED', 'pr_merged_at', 'pr_state', 'pr_url', 'started_at']

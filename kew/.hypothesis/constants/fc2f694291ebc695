@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/credential_issuer.py
-# hypothesis_version: 6.170.40
-
-[b'{"deleted":true}', 100, 200, 201, 204, 400, 401, 403, 404, 405, 410, 429, 500, 501, '+00:00', '.', ':', 'Authorization', 'Content-Type', 'DELETE', 'GET', 'OPENROUTER_API_KEY', 'POST', 'Z', '[0-9a-f]{64}', 'already absent', 'api key not found', 'application/json', 'data', 'deleted', 'error', 'expires_at', 'hash', 'issuer', 'issuer error', 'issuer refused', 'issuer unavailable', 'kew-run:', 'key', 'key already deleted', 'key does not exist', 'key no longer exists', 'key not found', 'key_hash', 'limit', 'limit_reset', 'limit_usd', 'message', 'name', 'openrouter']

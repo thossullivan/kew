@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/scheduler.py
-# hypothesis_version: 6.170.40
-
-[60.0, 300.0, ', ', '--json', '--label', '--limit', '--repo', '--state', '.j2', '.json', '.md', '.py', '.toml', '.yaml', '.yml', '1000', 'CONFLICTING', 'Conflict PR query', 'RunRecord', 'Selection query', 'SqliteRunStore', 'body', 'circuit_breaker', 'claim_rollback', 'coderabbit', 'dispatch.db', 'fleet', 'full', 'gh', 'git', 'headRefName', 'hold', 'labels', 'list', 'live', 'live child', 'ls-files', 'mergeable', 'not_run', 'number', 'observed_usd', 'off', 'open', 'pending run', 'policy', 'pool-submit-failed', 'pool_submit_failed', 'pr', 'reason', 'requeued_over_cap', 'rule', 'scope', 'skip backoff', 'threshold_usd', 'title', 'unavailable', 'unprobeable']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/epic_archive.py
-# hypothesis_version: 6.170.40
-
-[100, 'ArchiveState', 'EPIC_ARCHIVED_EVENT', 'TERMINAL_SIGNALS', 'actor_id', 'archive_states', 'archived_epic_refs', 'complete', 'epic_archived', 'epic_is_retired', 'epic_ref', 'epic_unarchived', 'event', 'id', 'is_archived', 'payload', 'reason', 'timestamp']

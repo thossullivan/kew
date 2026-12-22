@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/shadow.py
-# hypothesis_version: 6.170.40
-
-[',', '.tmp', ':', 'AUTO_MERGE', 'HELD', 'HUMAN', 'MERGED_AUTO', 'NOT READY', 'READY', 'WOULD_AUTO_MERGE', 'a', 'agree', 'agree_count', 'agreement', 'all', 'candidate_id', 'clean_merge', 'clean_merge_count', 'closed', 'cost_usd', 'created_at', 'days', 'detail', 'divergent', 'divergent_count', 'error', 'escalation_reasons', 'false_passes', 'generated_at', 'head_sha', 'item_id', 'kind', 'live_decision', 'looser', 'looser_count', 'merge_mode', 'missing_proofs', 'observation_id', 'policy', 'pr_url', 'promotion_ready', 'promotion_reasons', 'reverted', 'review', 'route', 'schema', 'settled_at', 'settled_observations', 'settled_outcome', 'shadow_decision', 'shadow_kind', 'stricter', 'stricter_count', 'tier', 'total_cost_usd', 'total_observations', 'utf-8', 'w', '| --- | --- |', '| Metric | Count |']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_copy_sync.py
-# hypothesis_version: 6.170.40
-
-['COPY_SYNC_REASON', 'CopySync', 'copy_sync_flags']

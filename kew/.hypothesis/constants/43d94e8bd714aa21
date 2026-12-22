@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_frontend.py
-# hypothesis_version: 6.170.40
-
-[900.0, '--ignore-scripts', '--no-audit', '--no-fund', '--quiet', '--verify', '-t', '.cache', '.kew-vite-cache', '.vite', 'blob', 'cat-file', 'ci', 'frontend', 'git', 'kew', 'node_modules', 'npm', 'npm ci', 'package-lock.json', 'package.json', 'rev-parse', 'review-node-modules']

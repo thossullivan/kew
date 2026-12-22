@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/loops.py
-# hypothesis_version: 6.170.40
-
-[2.0, 1800.0, 100, 200, '?', 'actor_id', 'actor_type', 'budget_usd', 'cost_usd', 'created_at', 'detail', 'event', 'finished_at', 'goal_text', 'id', 'idx', 'isoformat', 'issue_num', 'iterations', 'kind', 'list_iterations_tail', 'loop_id', 'loop_style', 'max_steps', 'message', 'model', 'needs_human', 'payload', 'pursuing', 'reason', 'repo', 'run_id', 'runner_name', 'source', 'spent_usd', 'started_at', 'status', 'status_reason', 'step_count', 'summary', 'timestamp', 'tokens', 'unknown', 'updated_at', 'wall_clock_secs']

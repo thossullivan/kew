@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_report_rename.py
-# hypothesis_version: 6.170.40
-
-['"', "'", "''", '*.md', '---', '.tmp', 'bare', 'head', 'json', 'key', 'larger than a report', 'repo', 'single', 'tail', 'utf-8', 'value', 'w']

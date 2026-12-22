@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/no_change_seal.py
-# hypothesis_version: 6.170.40
-
-['--porcelain', '0123456789abcdef', 'HEAD^{tree}', 'NoChangeSealError', 'empty_workspace', 'git', 'rev-parse', 'status']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_runs.py
-# hypothesis_version: 6.170.40
-
-[200, 404, '/api', '/bundle', '/loops', '/loops/{loop_id}', '/meta', '/runs', '/runs/{run_id}', '/runs/{run_id}/audit', 'content', 'last-event-id', 'loop not found', 'no diff at this node', 'pending', 'run not found', 'runs', 'text/event-stream']

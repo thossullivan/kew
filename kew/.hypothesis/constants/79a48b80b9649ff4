@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/canary.py
-# hypothesis_version: 6.170.40
-
-['classification', 'classified success', 'claude-code', 'cleanup_complete', 'codex', 'cost_captured', 'cost_usd', 'derived_cost_usd', 'fail', 'fx', 'init', 'input_tokens', 'model', 'native_cost_usd', 'observed', 'output_tokens', 'pass', 'present', 'proxy_healthy', 'result', 'result_classified', 'resume completed', 'resume failed', 'resume_completed', 'saw_result_event', 'session id missing', 'session id present', 'session_captured', 'skip', 'success', 'tokens_present', 'tool use missing', 'tool use observed', 'tool_use', 'tool_uses', 'tools_exercised', 'total_cost_usd', 'transient']

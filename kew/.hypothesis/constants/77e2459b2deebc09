@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/breaker.py
-# hypothesis_version: 6.170.40
-
-['_', 'abs_floor', 'cost_anomaly', 'cost_anomaly_flagged', 'daily_breach', 'dispatch', 'dormant', 'fleet', 'median_factor', 'median_usd', 'no baseline', 'relative_floor', 'run', 'sample_count', 'terminal_observed', 'threshold_source', 'threshold_usd', 'weekly_breach']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/credentials.py
-# hypothesis_version: 6.170.40
-
-[100, 'attempt_number', 'credential-issuer', 'credential_issuer', 'credential_route', 'dispatch_completed', 'driver', 'error_category', 'issuance', 'issued_by', 'issuer unavailable', 'no provisioning key', 'pending', 'phase', 'policy', 'prelaunch_protocol', 'reason', 'refused', 'sandbox_resolved', 'secret_sha256', 'unsupported route']

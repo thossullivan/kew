@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/delegate/run.py
-# hypothesis_version: 6.170.40
-
-['Backlog', 'Todo', 'deferred_transient', 'delegation', 'delegation: %s', 'delegation_item_gone', 'dispatched', 'dry_run', 'failure', 'queued_fleet_full', 'refused', 'retained_claim', 'skipped_item_gone', 'skipped_lost_claim', 'skipped_reassigned']

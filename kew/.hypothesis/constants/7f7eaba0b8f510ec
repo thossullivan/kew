@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/runner_liveness.py
-# hypothesis_version: 6.170.40
-
-[240, '--paginate', '--slurp', '404', 'api', 'gh', 'name', 'offline', 'runners', 'status', 'stderr', 'stdout', 'value']

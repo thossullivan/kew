@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/credential_redaction.py
-# hypothesis_version: 6.170.40
-
-[55296, 56320, 65536, '\x07\x08\x0c\n\r\t\x0b\\"\'/', '\x07\x1b\x90\x98\x9c\x9d\x9e\x9f', '\x1b\x90\x98\x9b\x9d\x9e\x9f', '%', '+', '0123456789%\\=', '=', '?', 'Cf', 'Cs', 'N', 'NFKC', '[', '[0-9A-Fa-f]+', '\\s*', '\\s*+', ']', 'abfnrtv\\"\'/', 'latin-1', 'retained text', 'surrogateescape', 'surrogatepass', 'u', 'utf-8', 'xU', '█']

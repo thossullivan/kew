@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_stop.py
-# hypothesis_version: 6.170.40
-
-[60.0, 'BEGIN IMMEDIATE', '_T', 'event_id', 'issue_num', 'item_id', 'payload', 'release_label_lease', 'repo', 'request_id', 'run_id', 'superseded', 'timestamp']

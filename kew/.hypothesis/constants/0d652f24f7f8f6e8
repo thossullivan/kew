@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/resource_retry.py
-# hypothesis_version: 6.170.40
-
-['driver', 'epic_node_retry', 'fact', 'facts', 'failure', 'head', 'held_at_cap', 'held_at_head', 'node', 'outcome', 'policy', 'reason', 'refused', 'run_id', 'value']

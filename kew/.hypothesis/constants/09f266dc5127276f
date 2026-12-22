@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/scripts/herdr_bridge.py
-# hypothesis_version: 6.170.40
-
-[5.0, 30.0, 120, 300, '%H:%M:%S', '--', '--interval', '--json', '--kew', '--once', '; ', 'C', 'Poll once and exit.', 'The kew executable.', '__main__', 'blocked', 'code', 'drive', 'epic', 'epic_complete', 'error', 'exit', 'exit_code', 'finished_at', 'heartbeat', 'idle', 'kew', 'kind', 'no drive runs', 'not running', 'refusal', 'replace', 'rotation', 'running', 'stage', 'stalled_locks', 'starting', 'state', 'status', 'store_true', 'ticks', 'watch', 'working']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_extract.py
-# hypothesis_version: 6.170.40
-
-[b'\n', b'gitdir: ', 125, 126, 127, 300, 448, 1024, 8192, ', ', '.git', '/', '040000', '100644', '100755', '120000', '160000', 'ExtractionFailed', 'HEAD', 'O_NOFOLLOW', 'base', 'commondir', 'deletions', 'entries', 'extract_in_container', 'extract_on_host', 'ies', 'mode', 'mode_not_allowed', 'objects', 'path', 'refs', 's', 'scope', 'sha256', 'utf-8', 'y']

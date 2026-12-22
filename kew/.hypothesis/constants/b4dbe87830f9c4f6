@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/scripts/www_command_index.py
-# hypothesis_version: 6.170.40
-
-['--check', '__main__', 'arguments', 'choices', 'command', 'commands', 'flags', 'help', 'is_flag', 'kew/command-index@1', 'multiple', 'name', 'options', 'path', 'required', 'schema', 'store_true', 'utf-8']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/drive_heartbeat.py
-# hypothesis_version: 6.170.40
-
-[3.0, 'at', 'drive:heartbeat', 'drive:holder', 'epic', 'every_s', 'exit_code', 'finished_at', 'get_meta', 'gone', 'host', 'live', 'pid', 'rotation', 'sleeping', 'stage', 'started_at', 'starting', 'stopped', 'ticking', 'ticks', 'token']

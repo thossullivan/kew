@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/verify_lease.py
-# hypothesis_version: 6.170.40
-
-[0.01, 0.5, 384, '%s: %s launch %s', '.json', '?', 'VerifyLease | None', 'driver', 'items', 'launch', 'launch_deferred', 'pid', 'reason', 'ref', 'seconds', 'started_at', 'token', 'unknown', 'unknown ref', 'utf-8', 'verify_pid', 'verify_ref', 'verify_started_at', 'verify_token', 'w']

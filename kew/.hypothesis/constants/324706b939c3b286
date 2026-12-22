@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/operator_merge.py
-# hypothesis_version: 6.170.40
-
-['--body', '--match-head-commit', '--no-tags', '--repo', '--squash', '--subject', '-C', '/', 'CLOSED', 'OPEN', 'READY', '\\A[0-9a-fA-F]{40}\\Z', '\\A[0-9a-f]{40}\\Z', 'actor', 'actor_type', 'base', 'baseRefName', 'branch', 'epic', 'epic_operator_merge', 'fetch', 'forge-head-moved', 'gh', 'git', 'github', 'head-not-a-sha', 'headRefName', 'headRefOid', 'landed-tree-mismatch', 'landed_sha', 'ls-remote', 'merge', 'merge-failed', 'merge-queue', 'merge-queue-disabled', 'merge-queue-refused', 'no stderr', 'no-branch', 'no-pr', 'node-held', 'node-not-live', 'not-an-epic-member', 'operator', 'origin', 'policy', 'pr', 'pr-base-mismatch', 'pr-base-unreadable', 'pr-not-open', 'rev-parse', 'review_round', 'sha', 'state', 'success', 'trigger', 'url', 'verified_base', 'verified_tree']

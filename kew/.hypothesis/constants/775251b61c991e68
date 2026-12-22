@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_no_change.py
-# hypothesis_version: 6.170.40
-
-[' ORDER BY id ASC', ' WHERE effect_id = ?', ' state NOT IN ({})', ', ', '; ', 'BEGIN IMMEDIATE', '_T', 'acked_at', 'applied_at', 'attempt_number', 'audit_event_id', 'base_sha', 'contract_digest', 'created_at', 'decided_at', 'decided_by', 'decision_reason', 'dependent_id', 'detail', 'effect_id', 'enqueue_outcome_sync', 'evidence_digest', 'evidence_json', 'g', 'generation', 'idempotency_key', 'item_id', 'judgment_id', 'lineage_key', 'move_outcome_sync', 'n', 'observation_kind', 'observation_ref', 'observed_at', 'ordinal', 'policy', 'pr_url', 'run_id', 'source_id', 'source_kind', 'state', 'status', 'sync_job_id', 'target_kind', 'target_ref', 'updated_at']

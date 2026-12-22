@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_outcomes.py
-# hypothesis_version: 6.170.40
-
-[', ', '?', 'MERGED', 'READY', 'READY_WITH_RESIDUALS', 'acceptance_author', 'adversarial_review', 'authored', 'ci_fix', 'cost_usd', 'done', 'epic_node_status', 'hours', 'item_id', 'nodes_done', 'observed_at', 'pr_url', 'readiness_probe', 'resolve', 'review', 'review_remediation', 'review_stage', 'rounds', 'runs', 'spend_total', 'spend_unattributed', 'started_at', 'timestamp', 'triage', 'week_start']

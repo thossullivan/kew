@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/canary_live.py
-# hypothesis_version: 6.170.40
-
-[0.1, 1.5, 120, 384, 448, 10000, 100000, 1000000, '--force', '--porcelain', 'clean', 'codex', 'codex binary missing', 'codex-resume.jsonl', 'completed', 'delete', 'deleted', 'fail', 'git', 'git init failed', 'ignored', 'init', 'kew-canary-resume-', 'not required', 'pass', 'present', 'result', 'resume completed', 'resume failed', 'resume_completed', 'resume_tree_clean', 'session deleted', 'session_deleted', 'session_id', 'status', 'switchyard', 'tree clean', 'tree dirty', 'turn.started', 'turn_completed', 'type', 'w']

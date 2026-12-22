@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/behavior_declarations.py
-# hypothesis_version: 6.170.40
-
-[300, '**Behavior changes**', '--method', '-f', '.declarations', '.held-out', 'NEEDS_CHANGES', 'PATCH', '[', '[A-Za-z]{2}', 'answer', 'api', 'flag', 'gh', 'node_ids', 'reason', 'section', 'test_changes', 'utf-8']

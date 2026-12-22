@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/skills_cli.py
-# hypothesis_version: 6.170.40
-
-['--all', '--force', '--json', 'drift', 'installed', 'kind', 'list', 'locally-modified', 'name', 'not-installed', 'schema', 'skills', 'state', 'target', 'version']

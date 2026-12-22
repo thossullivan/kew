@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/adapters/linear_native.py
-# hypothesis_version: 6.170.40
-
-[1970, 3600, '\n}', 'In Review', 'after', 'assigneeId', 'blocks', 'canceled', 'children', 'completed', 'edges', 'endCursor', 'epic_ref', 'external', 'hasNextPage', 'id', 'identifier', 'inverse', 'inverseRelations', 'issue', 'issueLabels', 'issues', 'kew', 'kew:ready', 'label', 'labels', 'linear', 'name', 'nodes', 'pageInfo', 'project', 'projectId', 'projects', 'relatedIssue', 'relations', 'started', 'state', 'status', 'title', 'type', 'unstarted', 'url', 'users']

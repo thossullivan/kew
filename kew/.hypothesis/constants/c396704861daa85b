@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/budget.py
-# hypothesis_version: 6.170.40
-
-['KEW_MAX_BUDGET', 'agent.max_budget_usd', 'budget_window', 'daily', 'default', 'delegation', 'kew.toml', 'max_budget_usd', 'max_remediation_usd', 'max_review_usd', 'override', 'pending', 'per_issue', 'remediation', 'review', 'review_budget', 'run_kind', 'started_at', 'weekly', '—']

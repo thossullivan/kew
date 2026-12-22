@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/ci_checks.py
-# hypothesis_version: 6.170.40
-
-[', ', '--jq', '--paginate', 'CI failed: ', 'api', 'awaiting_approval', 'completed', 'conclusion', 'es', 'failure', 'gh', 'id', 'name', 'neutral', 'no CI check-runs', 'no_checks', 'no_evidence', 'pending', 's', 'skipped', 'state', 'status', 'success', 'total_count', '{state, total_count}']

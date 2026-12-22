@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/init.py
-# hypothesis_version: 6.170.40
-
-[', ', '--agents-md', '--budget-per-issue', '--ci', '--force', '--format', '--guard-hook', '--model', '--repo', '--runner', '--runtime', '--yes', '-y', 'Runner', 'Then run: kew doctor', 'agent', 'agent-image', 'agents-md', 'allowlist-network', 'budget', 'ci', 'claude-code', 'commands', 'format', 'fx', 'kew sandbox network', 'kew.toml', 'model', 'per_issue_usd', 'project', 'repo', 'route-image', 'runtime', 'sandbox', 'setup', 'skipped', 'utf-8', 'w', 'x']

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/freshness.py
-# hypothesis_version: 6.170.40
-
-[200, 'BEHIND', 'BLOCKED', 'CLEAN', 'DIRTY', 'DRAFT', 'HAS_HOOKS', 'NEEDS_CHANGES', 'UNSTABLE', 'behind', 'blocked', 'clean', 'conflicted', 'current', 'head_sha', 'item_id', 'merge_state_at', 'no_round', 'pending_runs', 'recorded_at', 'remediating', 'review_round', 'reviewing', 'round', 'snapshot', 'snapshot_pr_facts', 'stale', 'unknown', 'unobserved', 'verdict', '|']

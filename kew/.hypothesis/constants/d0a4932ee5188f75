@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/held_out_lock_check.py
-# hypothesis_version: 6.170.40
-
-['-', '[-_.]+', '__main__', 'dependencies', 'dependency-groups', 'dev-dependencies', 'metadata', 'name', 'package', 'project', 'rb', 'requires-dev', 'requires-dist', 'stale']

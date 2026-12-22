@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/verification.py
-# hypothesis_version: 6.170.40
-
-[600.0, 124, 256, 500, 1024, '\x00', '#1946 refusal:', '(?:.*/)?', '(?s:', ')\\Z', '*', '**/*.spec.*', '**/*.test.*', '**/*_test.py', '**/AGENTS.md', '**/CLAUDE.md', '**/conftest.py', '**/ratchets/**', '**/test_*.py', '**/tests/**', '--', '--branch', '--detach', '--force', '--name-only', '--no-checkout', '--no-hardlinks', '--no-renames', '-C', '-c', '-k', '-z', '.*', '.github/workflows/**', '/', '/bin/sh', '5', '; ', '?', 'HEAD', '[0-9a-f]{40}', '[^/]', '[^/]*', 'awaiting_approval', 'checkout', 'clone', 'command exited 0', 'diff', 'evidence', 'gate passed: ', 'gate_failed', 'gate_waiting', 'git', 'host_verification', 'inherit', 'none', 'output', 'refused_verification', 'repo', 'rev-parse', 'sh', 'success', 'update-ref', 'verification', 'verification_image', 'verification_posture', 'verification_refusal', '…']

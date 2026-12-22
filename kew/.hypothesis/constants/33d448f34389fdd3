@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_report.py
-# hypothesis_version: 6.170.40
-
-['/api/report', '/models', '/outcomes', '/spend']

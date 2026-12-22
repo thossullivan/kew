@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/models.py
-# hypothesis_version: 6.170.40
-
-['after', 'alive', 'available', 'declared', 'drain spend', 'epic', 'from', 'hosted', 'inactive', 'item', 'motion', 'no_round', 'none', 'not recorded', 'not_applicable', 'run', 'status', 'unknown', 'unobserved', 'unverified']

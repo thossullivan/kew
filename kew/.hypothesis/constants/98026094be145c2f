@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/merge.py
-# hypothesis_version: 6.170.40
-
-['--all', '--head', '--override-reason', '--owner', '0123456789abcdef', 'Already queued:', 'KEW_SESSION', 'Queued', 'add', 'check', 'dispatch.db', 'human', 'list', 'main', 'release', 'remove', 'renew', 'run', 'take', 'unknown']

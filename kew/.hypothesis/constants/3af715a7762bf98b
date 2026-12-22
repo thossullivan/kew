@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/ci_recovery.py
-# hypothesis_version: 6.170.40
-
-['--jq', 'NodeFacts', 'api', 'bool | PromptRefusal', 'ci-fix', 'code_failure', 'dispatch', 'gh', 'hold', 'infra_dead', 'park']

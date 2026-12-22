@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/merge_verify_reading.py
-# hypothesis_version: 6.170.40
-
-[300, 500, 'base_sha', 'declared', 'epic_ref', 'error_category', 'failed', 'head_oid', 'head_sha', 'held_out', 'incomplete', 'item_id', 'latest_node_pr_facts', 'list_audit_events', 'not_run', 'outcome', 'passed', 'payload', 'recorded_at', 'ref_parents', 'ref_sha', 'skipped', 'timestamp', 'undeclared', '…']

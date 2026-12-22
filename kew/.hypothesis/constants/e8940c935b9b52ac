@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/egress_certification.py
-# hypothesis_version: 6.170.40
-
-[',', ':', '^[0-9a-f]{64}$', 'binary', 'denials', 'external_host', 'failed', 'gateway_identity', 'gateway_version', 'github', 'host_gateway', 'image_id', 'ipv6_external', 'link_local_metadata', 'packet', 'packet_verdict', 'packets', 'passed', 'policy_sha256', 'positive_control', 'protocol_controls', 'public_ip', 'runtime', 'schema_version', 'supervisor_digest', 'udp_dns', 'unavailable', 'unresolvable_name']

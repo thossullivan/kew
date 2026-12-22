@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_checkout.py
-# hypothesis_version: 6.170.40
-
-[200, '--detach', '--ff-only', '--porcelain', '--quiet', '--show-toplevel', '--verify', '-C', '-b', 'HEAD', 'HEAD^{tree}', 'a+', 'awaiting_publication', 'canonical', 'checkout', 'checkout_busy', 'checkout_dirty', 'checkout_unusable', 'fetch', 'git', 'head_mismatch', 'head_unresolvable', 'held_publication', 'list', 'merge', 'origin', 'pr', 'publication_held', 'rev-parse', 'review', 'review_remediation', 'utf-8', 'worktree', 'worktree ']

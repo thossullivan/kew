@@ -79,7 +79,8 @@ def shadow_settle(
     ] = False,
 ) -> None:
     """Record the PR outcome for matching unsettled shadow observations."""
-    if not pr_url.strip():
+    normalized_url = pr_url.strip()
+    if not normalized_url:
         _error("--pr-url must not be empty")
         raise typer.Exit(2)
     if outcome not in VALID_SHADOW_OUTCOMES:
@@ -89,7 +90,9 @@ def shadow_settle(
     config = _c.load_config()
     journal = shadow_journal_path(config.logging.dir)
     try:
-        updated = settle_shadow_observations(journal, outcomes_by_pr={pr_url: outcome})
+        updated = settle_shadow_observations(
+            journal, outcomes_by_pr={normalized_url: outcome}
+        )
     except OSError as exc:
         _error(f"Cannot settle shadow observations in {journal}: {exc}")
         raise typer.Exit(2) from None
@@ -97,7 +100,7 @@ def shadow_settle(
     if json_output:
         payload = {
             "schema": 1,
-            "pr_url": pr_url,
+            "pr_url": normalized_url,
             "outcome": outcome,
             "updated": updated,
             "journal_path": str(journal),
@@ -105,7 +108,7 @@ def shadow_settle(
         typer.echo(json.dumps(payload, indent=2))
         return
     noun = "observation" if updated == 1 else "observations"
-    typer.echo(f"Settled {updated} {noun} for {pr_url} ({outcome}).")
+    typer.echo(f"Settled {updated} {noun} for {normalized_url} ({outcome}).")
 
 
 @shadow_app.command("report")

@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_attest.py
-# hypothesis_version: 6.170.40
-
-['[0-9a-f]{40}', 'bound_parent_sha', 'branch', 'chain_shas', 'cli', 'commit_sha', 'human', 'item', 'list_audit_events', 'parent_sha', 'parent_shas', 'run_id', 'scope', 'source', 'the attested head', 'the head to claim']

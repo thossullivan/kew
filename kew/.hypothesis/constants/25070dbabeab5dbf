@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/runners/capabilities.py
-# hypothesis_version: 6.170.40
-
-[', ', 'activity', 'claude-code', 'codex', 'custom', 'estimated_total', 'external', 'fx', 'native', 'native_incremental', 'native_total', 'none', 'session', 'terminal', 'tokens', 'tool_use', 'unavailable', 'unpriced']

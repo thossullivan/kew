@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/artifact_store.py
-# hypothesis_version: 6.170.40
-
-[256, 384, 448, '*', ',', '.kew', '.staging', ':', 'PACKAGE_SUBPATH', 'PackageStore', 'PackageStoreError', 'PackageTampered', 'PackageUnavailable', 'PreservedPackage', '[0-9a-f]{64}', 'base', 'default_root', 'deletions', 'entries', 'mode', 'packages', 'path', 'private', 'scope', 'sha256', 'sha256:', 'work_package']

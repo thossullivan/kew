@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_prompt_profiles.py
-# hypothesis_version: 6.170.40
-
-[', ', '?', 'BEGIN IMMEDIATE', '_C', '_T', 'active', 'audit_event_id', 'awaiting_publication', 'body', 'body_sha256', 'containment_refused', 'cost_usd', 'credential_missing', 'decided_at', 'decided_by', 'declined', 'first_ready_round', 'first_verdict', 'generation', 'github_auth', 'github_unreachable', 'id', 'item_id', 'launch_failed', 'merged', 'proposed', 'proposed_at', 'proposed_by', 'requeued_over_cap', 'reservation_replaced', 'retired', 'role', 'rounds', 'runtime_timeout', 'sandbox_refused', 'started', 'state', 'success', 'unknown', 'verdict', 'version', 'version_id']

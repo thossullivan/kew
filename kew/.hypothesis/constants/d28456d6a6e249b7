@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/scripts/model_catalog_docs.py
-# hypothesis_version: 6.170.40
-
-[' |', ' | ', ', ', '--check', '__main__', 'checkedAt', 'evidence', 'id', 'kew.toml', 'kind', 'model', 'models', 'openrouter', 'priced', 'provider', 'replacement', 'reviewedAt', 'routed', 'schema', 'shutdown', 'status', 'store_true', 'url', 'utf-8', '| ']

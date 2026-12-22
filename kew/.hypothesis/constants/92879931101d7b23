@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/review_launcher.py
-# hypothesis_version: 6.170.40
-
-['CommandOutcome', 'adversarial review', 'conflicted', 'container', 'credential_missing', 'failed', 'failure', 'github', 'head_moved', 'image', 'integrated', 'launch', 'launch_failed', 'model-eol: %s', 'model_eol', 'network', 'not provisioned', 'pending', 'provisioned', 'refused', 'review: %s (for %s)', 'review_stream_failed', 'runner', 'runtime', 'sandbox_refused', 'snapshot_models', 'stream', 'switchyard']

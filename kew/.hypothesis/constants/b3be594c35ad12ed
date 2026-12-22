@@ -1,4 +1,0 @@
-# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_artifacts.py
-# hypothesis_version: 6.170.40
-
-[' ORDER BY id ASC', '_T', 'attempt_number', 'byte_length', 'created_at', 'digest', 'expires_at', 'expires_at <= ?', 'kind', 'kind = ?', 'locator', 'mark_artifact_purged', 'purge_reason', 'purged_at', 'purged_at IS NULL', 'record_artifact', 'run_id', 'run_id = ?', 'storage', 'terminal_at']
