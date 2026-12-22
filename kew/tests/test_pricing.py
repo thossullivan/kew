@@ -108,6 +108,35 @@ def test_codex_cold_route_uses_cache_creation_premium():
     assert cost == pytest.approx(1024 * 10.0 * 1.25 / 1_000_000)
 
 
+@pytest.mark.parametrize(
+    ("model", "price", "read_mult"),
+    [
+        ("gpt-6-luna", (0.10, 0.50), 0.10),
+        ("gpt-6.2-sol", (2.0, 10.0), 0.05),
+        ("gpt-6.3-astra", (8.0, 40.0), 0.05),
+    ],
+)
+def test_gpt_6_codex_models_carry_list_prices_and_cache_rates(
+    model: str,
+    price: tuple[float, float],
+    read_mult: float,
+) -> None:
+    """GPT-6 Codex catalog entries resolve to their own list prices and cache rates."""
+    assert resolve_pricing_key(model, PRICES) == model
+    assert PRICES[model] == price
+    params = get_model_cache_params(model, "openai")
+    assert params.read_mult == read_mult
+    assert params.write_mult == 1.0
+    input_price, output_price = price
+    cost = estimate_cost(
+        model, input_tokens=100, cache_read_tokens=100, output_tokens=100
+    )
+    assert cost == pytest.approx(
+        (100 * input_price + 100 * input_price * read_mult + 100 * output_price)
+        / 1_000_000
+    )
+
+
 def test_model_pricing_has_known_models():
     """PRICES should contain pricing for common Claude models."""
     assert "claude-sonnet-4" in PRICES

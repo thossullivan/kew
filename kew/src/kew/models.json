@@ -1,6 +1,6 @@
 {
   "schema": "kew/models@1",
-  "reviewedAt": "2026-10-08",
+  "reviewedAt": "2026-12-22",
   "models": [
     {
       "id": "claude-fable-5",
@@ -469,6 +469,108 @@
             "kind": "provider-lifecycle-doc",
             "url": "https://developers.openai.com/api/docs/deprecations",
             "checkedAt": "2026-12-14"
+          }
+        ]
+      },
+      "routable": true,
+      "default_lanes": [],
+      "aliases": []
+    },
+    {
+      "id": "gpt-6-luna",
+      "display_name": "GPT-6 Luna",
+      "provider": "openai",
+      "runner": "codex",
+      "price": {
+        "input_per_mtok": 0.1,
+        "output_per_mtok": 0.5,
+        "cache_read_multiplier": 0.1,
+        "tiers": [
+          {
+            "above_prompt_tokens": 272000,
+            "input_per_mtok": 0.2,
+            "output_per_mtok": 0.75
+          }
+        ]
+      },
+      "price_source": "first-party",
+      "lifecycle": {
+        "status": "ok",
+        "shutdown": null,
+        "replacement": null,
+        "evidence": [
+          {
+            "kind": "provider-lifecycle-doc",
+            "url": "https://developers.openai.com/api/docs/deprecations",
+            "checkedAt": "2026-12-22"
+          }
+        ]
+      },
+      "routable": true,
+      "default_lanes": [],
+      "aliases": []
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "display_name": "GPT-6.2 Sol",
+      "provider": "openai",
+      "runner": "codex",
+      "price": {
+        "input_per_mtok": 2.0,
+        "output_per_mtok": 10.0,
+        "cache_read_multiplier": 0.05,
+        "tiers": [
+          {
+            "above_prompt_tokens": 272000,
+            "input_per_mtok": 4.0,
+            "output_per_mtok": 15.0
+          }
+        ]
+      },
+      "price_source": "first-party",
+      "lifecycle": {
+        "status": "ok",
+        "shutdown": null,
+        "replacement": null,
+        "evidence": [
+          {
+            "kind": "provider-lifecycle-doc",
+            "url": "https://developers.openai.com/api/docs/deprecations",
+            "checkedAt": "2026-12-22"
+          }
+        ]
+      },
+      "routable": true,
+      "default_lanes": [],
+      "aliases": []
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "display_name": "GPT-6.3 Astra",
+      "provider": "openai",
+      "runner": "codex",
+      "price": {
+        "input_per_mtok": 8.0,
+        "output_per_mtok": 40.0,
+        "cache_read_multiplier": 0.05,
+        "tiers": [
+          {
+            "above_prompt_tokens": 272000,
+            "input_per_mtok": 16.0,
+            "output_per_mtok": 60.0
+          }
+        ]
+      },
+      "price_source": "first-party",
+      "lifecycle": {
+        "status": "ok",
+        "shutdown": null,
+        "replacement": null,
+        "evidence": [
+          {
+            "kind": "provider-lifecycle-doc",
+            "url": "https://developers.openai.com/api/docs/deprecations",
+            "checkedAt": "2026-12-22"
           }
         ]
       },
