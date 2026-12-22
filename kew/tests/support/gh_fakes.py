@@ -144,6 +144,8 @@ class FakeForge:
             )
         if cmd[1:3] == ["api", "rate_limit"]:
             return subprocess.CompletedProcess(cmd, 0, "{}", "")
+        if cmd[1:3] == ["auth", "token"]:
+            return subprocess.CompletedProcess(cmd, 1, "", "not logged in")
         if cmd[1:3] == ["repo", "view"]:
             return subprocess.CompletedProcess(cmd, 0, f"{self.repo}\n", "")
         if any(arg.endswith("/check-runs?filter=all") for arg in cmd):
