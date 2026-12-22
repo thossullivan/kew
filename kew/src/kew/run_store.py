@@ -6064,6 +6064,8 @@ class SqliteRunStore(
                 event="host_stop_reconciled",
                 run_id=record.run_id,
                 issue_num=record.issue_num,
+                actor_type="policy",
+                actor_id="liveness-reconcile",
                 payload={
                     "reason": "Fleet stop completed: owner and attempt groups are dead"
                 },
@@ -6097,6 +6099,8 @@ class SqliteRunStore(
                 event="orphaned_run_reaped",
                 run_id=record.run_id,
                 issue_num=record.issue_num,
+                actor_type="policy",
+                actor_id="liveness-reconcile",
                 payload={
                     "reason": "Owner and attempt deaths reconciled before admission"
                 },
@@ -6158,6 +6162,8 @@ class SqliteRunStore(
                     event="contained_stop_reconciled",
                     run_id=record.run_id,
                     issue_num=record.issue_num,
+                    actor_type="policy",
+                    actor_id="liveness-reconcile",
                     payload={"reason": reason},
                 )
         return reconciled

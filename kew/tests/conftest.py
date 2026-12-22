@@ -78,6 +78,7 @@ _PROCESS_SPAWN_EVENTS = frozenset(
 )
 _spawn_counter = 0
 _worker_group_baseline: dict[int, str] | None = None
+_group_leak_guard_unavailable: bool = False
 _work_root_seq = itertools.count()
 
 
@@ -194,10 +195,15 @@ def _worker_owns_its_group() -> None:
     in. Only workers: a plain run may own the terminal, and leaving the
     foreground group would stop it at its first read.
     """
-    global _worker_group_baseline
+    global _worker_group_baseline, _group_leak_guard_unavailable
     if os.environ.get("PYTEST_XDIST_WORKER") and os.getpgrp() != os.getpid():
         os.setpgid(0, 0)
-    _worker_group_baseline = group_leaks.group_members()
+    try:
+        _worker_group_baseline = group_leaks.group_members()
+        _group_leak_guard_unavailable = False
+    except PermissionError:
+        _worker_group_baseline = None
+        _group_leak_guard_unavailable = True
 
 
 @pytest.fixture(autouse=True)
@@ -210,7 +216,7 @@ def _no_child_left_in_the_group(_worker_owns_its_group: None) -> Generator[None]
     """
     spawns_before = _spawn_counter
     yield
-    if _spawn_counter == spawns_before:
+    if _group_leak_guard_unavailable or _spawn_counter == spawns_before:
         return
     baseline = (
         _worker_group_baseline

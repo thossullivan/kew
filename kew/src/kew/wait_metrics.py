@@ -108,10 +108,19 @@ def _item_key(rec: _Record) -> str:
     return str(getattr(rec, "pr_url", None) or getattr(rec, "run_id", "unknown"))
 
 
+def _is_killed_or_reaped(rec: _Record) -> bool:
+    return (
+        getattr(rec, "status", None) == "killed"
+        or getattr(rec, "error_category", None) == "orphaned_pending_reaped"
+    )
+
+
 def _run_duration(rec: _Record) -> float:
     dur = getattr(rec, "duration_seconds", None)
     if isinstance(dur, (int, float)) and dur > 0:
         return float(dur)
+    if _is_killed_or_reaped(rec):
+        return 0.0
     start = _parse_ts(getattr(rec, "started_at", None))
     end = _parse_ts(getattr(rec, "finished_at", None))
     if start is not None and end is not None:
@@ -222,8 +231,11 @@ def _build_item_wait(
 ) -> ItemWait:
     authoring, non_authoring = _split_runs(runs)
     coding_sec = sum(_run_duration(r) for r in authoring)
-    first_start = _earliest_ts(authoring or runs, "started_at")
-    author_end = _latest_ts(authoring, "finished_at") or first_start
+    active_authoring = [
+        r for r in authoring if not _is_killed_or_reaped(r)
+    ] or authoring
+    first_start = _earliest_ts(active_authoring or runs, "started_at")
+    author_end = _latest_ts(active_authoring, "finished_at") or first_start
     ready_at = _first_ready_at(rounds)
     review_sec = _review_duration(author_end, ready_at, non_authoring)
     pr_url, pr_state = _latest_pr_info(runs)
