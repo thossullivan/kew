@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_prompts.py
+# hypothesis_version: 6.170.40
+
+[400, 403, 404, 409, 503, '/api/prompts', '/{role}', '/{role}/outcomes', '/{role}/retire', '/{role}/versions', 'active', 'prompts']

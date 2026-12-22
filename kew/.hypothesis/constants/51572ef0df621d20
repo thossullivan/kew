@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_readiness.py
+# hypothesis_version: 6.170.40
+
+['BEGIN IMMEDIATE', '_T', '_read_only', 'abandoned', 'attempt_number', 'auth_path', 'cleanup_acknowledged', 'container_name', 'containment', 'detail', 'endpoint', 'expired', 'failed', 'failure', 'field', 'fingerprint', 'hit', 'image_id', 'image_ref', 'inf', 'inference_provider', 'lease_expires_at', 'leased', 'leased_at', 'miss', 'observed_at', 'pending', 'pgid', 'planned_cost_source', 'planned_cost_usd', 'probe_id', 'profile_json', 'readiness probe', 'recorded_at', 'recorded_cost_source', 'recorded_cost_usd', 'requested_model', 'run_id', 'runner', 'runner_digest', 'runner_executable', 'runner_version', 'service_tier', 'session_id', 'settled_at', 'source', 'source_provider', 'state', 'succeeded', 'success', 'unavailable', 'value']

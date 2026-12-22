@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/runners/custom.py
+# hypothesis_version: 6.170.40
+
+['KEW_CUSTOM_API_KEY', 'activity', 'arg', 'cache_read_tokens', 'cost_usd', 'custom', 'host', 'init', 'input_tokens', 'message', 'model', 'native', 'output_tokens', 'permanent', 'result', 'session_id', 'step', 'tool', 'tool_use', 'type', 'usage']

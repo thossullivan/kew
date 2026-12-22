@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/shadow.py
+# hypothesis_version: 6.170.40
+
+['--days', '--json', '--kind', '--min-samples', '--outcome', '--pr-url', 'daily_usd', 'disabled', 'enabled', 'journal_path', 'observation', 'observations', 'outcome', 'policy', 'pr_url', 'report', 'review', 'route', 'schema', 'settle', 'settled_observations', 'status', 'targets', 'total_cost_usd', 'total_observations', 'updated']

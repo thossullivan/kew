@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/pr_text.py
+# hypothesis_version: 6.170.40
+
+[200, 60000, 65536, '"\'', '#', '&', '&#38;', '&#42;', '&#60;', '&#62;', '&#64;', '&#8203;', '(?<=[.!?])\\s+', '*', '.', '<', '<[^>]*>', '>', '@', 'Cause', 'Change', 'Proof', '[', '[&<>@*]', '\\1', ']', '^(?:[-*+]|\\d+[.)])\\s', '^\\s*(`{3,})\\s*$', '^\\s*[-*+]\\s+', '`', '`+', 'body', 'build', 'chore', 'ci', 'conventional', 'docs', 'feat', 'fix', 'perf', 'refactor', 'revert', 'sentence', 'style', 'test', 'testing', 'title', 'utf-8', '\u200b']

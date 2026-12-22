@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/sse.py
+# hypothesis_version: 6.170.40
+
+[b'\n', 0.5, 1800.0, 'failed', 'finished', 'rb', 'replace', 'seq', 'terminal', 'type', 'utf-8']

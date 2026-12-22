@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_dispatch.py
+# hypothesis_version: 6.170.40
+
+['\x00', '--all', '--detach', '--is-ancestor', '--name-only', '--no-ext-diff', '--no-renames', '--no-textconv', '-d', '-e', '-z', '.claude', '.codex', '.fx', '.fx.json', '.git', '.mcp.json', 'AGENTS.md', 'CLAUDE.local.md', 'CLAUDE.md', 'FETCH_HEAD', 'REVIEW_EPIC_REF', 'adversarial_review', 'attempt_number', 'budget_refused', 'cat-file', 'checkout', 'checkout-index', 'complexity', 'cost_usd', 'diff', 'dispatch_completed', 'dispatch_reviewer', 'dispatched', 'duration_seconds', 'error_category', 'exit_code', 'fleet_full', 'git', 'index', 'item_id', 'kew-review-', 'kew-review-mask-', 'lost_claim', 'merge-base', 'model', 'packaged default', 'read-tree', 'refs/kew/review/base', 'refs/kew/review/head', 'refused', 'reported_model', 'reservation_lost', 'reserved', 'rev-parse', 'run_kind', 'runner', 'tokens', 'tree', 'unresolved', 'update-ref']

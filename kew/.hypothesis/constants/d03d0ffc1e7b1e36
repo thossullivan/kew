@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/drive.py
+# hypothesis_version: 6.170.40
+
+['CLOCK_BOOTTIME', 'all', 'at', 'code', 'darwin', 'detail', 'drive', 'drive:exit', 'drive:hold', 'drive:paused', 'drive:stop', 'drive_restarted', 'epics', 'exited', 'gone', 'gone after reboot', 'heartbeat', 'host', 'not running', 'payload', 'pid', 'previous_heartbeat', 'previous_host', 'previous_pid', 'previous_started_at', 'previous_token', 'reason', 'restarts', 'running', 'seconds', 'since', 'stalled', 'started_at', 'token', '{}']

@@ -6,6 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from kew.cli import app
@@ -151,6 +152,65 @@ def test_govern_shadow_policy_records_and_shadow_report_reads_it(
     assert summary["total_observations"] == 1
     assert summary["would_auto_merge_count"] == 1
     assert summary["promotion_ready"] is False
+
+
+def test_shadow_settle_records_pr_outcome_once_in_policy_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _init_repo(tmp_path)
+    (tmp_path / "kew.toml").write_text(
+        '[project]\nname = "demo"\n[logging]\ndir = "./observations"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    pr_url = "https://github.com/example/demo/pull/101"
+    record = runner.invoke(
+        app,
+        ["govern", "shadow-policy", "--item", "101", "--pr-url", pr_url, "--record"],
+    )
+    assert record.exit_code == 0, record.output
+
+    settle = ["shadow", "settle", "--pr-url", pr_url, "--outcome"]
+    result = runner.invoke(app, [*settle, "clean_merge", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "schema": 1,
+        "pr_url": pr_url,
+        "outcome": "clean_merge",
+        "updated": 1,
+        "journal_path": str(
+            tmp_path.resolve() / "observations" / "shadow-observations.jsonl"
+        ),
+    }
+
+    repeat = runner.invoke(app, [*settle, "closed"])
+    assert repeat.exit_code == 0, repeat.output
+    assert "0 observations" in repeat.stdout
+    assert pr_url in repeat.stdout
+    assert "closed" in repeat.stdout
+
+    report = runner.invoke(app, ["shadow", "report", "--kind", "policy", "--json"])
+    assert report.exit_code == 0, report.output
+    summary = json.loads(report.stdout)
+    assert summary["settled_observations"] == 1
+    assert summary["clean_merge_count"] == 1
+
+
+@pytest.mark.parametrize(
+    ("pr_url", "outcome", "invalid_option"),
+    [
+        ("https://github.com/example/demo/pull/101", "merged", "--outcome"),
+        ("", "clean_merge", "--pr-url"),
+        ("   ", "reverted", "--pr-url"),
+    ],
+)
+def test_shadow_settle_rejects_invalid_input(
+    pr_url: str, outcome: str, invalid_option: str
+) -> None:
+    result = runner.invoke(
+        app, ["shadow", "settle", "--pr-url", pr_url, "--outcome", outcome]
+    )
+    assert result.exit_code == 2
+    assert invalid_option in result.output
 
 
 def test_govern_classify_loads_kew_toml_from_repo_dir_outside_cwd(

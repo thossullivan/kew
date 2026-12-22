@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/stop_recovery.py
+# hypothesis_version: 6.170.40
+
+[600, ')', '--add-label', '--format', '--json', '--remove-label', '--repo', '--type', '/', '0', '<no', 'RunRecord', '[0-9a-f]{64}', 'absent', 'agent_working', 'container', 'container_daemon', 'created', 'dead', 'docker', 'edit', 'exited', 'false', 'gh', 'github', 'in_progress', 'info', 'inspect', 'io.kew.ledger', 'io.kew.run', 'issue', 'labels', 'mismatch', 'name', 'owner is alive', 'podman', 'ready', 'repo', 'returncode', 'rm', 'running', 'stdout', 'stopped', 'tracker', 'true', 'unknown', 'utf-8', 'view', '{{.Id}}', '|']

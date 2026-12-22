@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_job.py
+# hypothesis_version: 6.170.40
+
+['0123456789abcdef', 'abandoned', 'absent', 'ambiguous', 'availability', 'available', 'awaiting_publication', 'branch', 'closed', 'commit', 'committed', 'conflict', 'delivery_repo', 'detail', 'generation', 'held', 'job_id', 'kew', 'kew@invalid.local', 'merged', 'no recorded step', 'obligations', 'observed_at', 'open', 'opened', 'pending', 'pj-', 'pr_create', 'pull_request', 'push', 'pushed', 'reconciled', 'ref', 'released', 'settled', 'superseded', 'unavailable', 'unknown', 'utf-8']

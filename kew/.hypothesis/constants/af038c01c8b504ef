@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/waits.py
+# hypothesis_version: 6.170.40
+
+[160, ' and ', ': \\[([\\w-]+)\\]', ';', 'awaiting a human arm', 'awaiting_no_change', 'awaiting_publication', 'blocked', 'budget_exhausted', 'cancelled', 'check the PR', 'checkout_over_quota', 'ci-stalled', 'ci_pending', 'continue', 'credential_missing', 'epic_complete', 'failed-terminal', 'held', 'held on budget', 'held on containment', 'host_free_space', 'host_restart', 'host_restart_reaped', 'image_unmapped', 'in_review', 'kew epic run {epic}', 'kew:ready', 'merge to resume', 'merge_ready', 'merged_unclosed', 'protected path ', 'proxy_unparseable', 'publication_held', 'raise the budget cap', 'review pending', 'review-stalled', 'review_crash', 'review_pr_closed', 'review_unparseable', 'runtime_unavailable', 'sandbox_refused', 'stalled', 'the held paths', 'the reviewer crashed', 'usage_limit_warning', '{', '}']

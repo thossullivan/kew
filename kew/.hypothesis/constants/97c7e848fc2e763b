@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/runners/governor.py
+# hypothesis_version: 6.170.40
+
+[1.0, 50000, '1', 'candidates', 'complex', 'containment_refusal', 'medium', 'model_pinned', 'name', 'no_routing_config', 'no_warm_alternatives', 'override', 'overriding', 'passthrough', 'recommend', 'simple']

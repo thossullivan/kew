@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/credential_handoff.py
+# hypothesis_version: 6.170.40
+
+[',', '1', ':', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'AWS_ACCESS_KEY_ID', 'AWS_DEFAULT_REGION', 'AWS_PROFILE', 'AWS_REGION', 'AWS_SESSION_TOKEN', 'CLOUD_ML_REGION', 'GOOGLE_CLOUD_PROJECT', 'KEW_FX_API_KEY', 'anthropic-api', 'bedrock', 'claude-code', 'codex', 'direct', 'fx', 'native', 'openrouter/', 'required_credentials', 'sidecar', 'switchyard', 'true', 'vertex']

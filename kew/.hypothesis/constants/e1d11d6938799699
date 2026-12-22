@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/security.py
+# hypothesis_version: 6.170.40
+
+[401, 403, '127.0.0.1', ':', ':443', ':80', 'DENY', '[', '[::1]', 'cache-control', 'forwarded', 'host', 'host not allowed', 'http', 'https', 'ignore', 'kew_session', 'localhost', 'no-cache', 'no-referrer', 'none', 'nosniff', 'origin', 'origin not allowed', 'pragma', 'referrer-policy', 'same-origin', 'sec-fetch-site', 'utf-8', 'via', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-port', 'x-forwarded-proto', 'x-forwarded-server', 'x-frame-options', 'x-kew-csrf', 'x-real-ip']

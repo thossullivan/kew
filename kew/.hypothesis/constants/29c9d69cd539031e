@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/hosts/lock.py
+# hypothesis_version: 6.170.40
+
+['[^A-Za-z0-9_.-]+', 'a+', 'host', 'pid', 'r', 'utf-8']

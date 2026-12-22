@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_models.py
+# hypothesis_version: 6.170.40
+
+['/api/models', 'aliases', 'complex', 'configured', 'default', 'default_lanes', 'display_name', 'id', 'input_per_mtok', 'lifecycle', 'medium', 'models', 'output_per_mtok', 'price', 'provider', 'replacement', 'retired', 'reviewed_at', 'routable', 'routed_lanes', 'runner', 'shutdown', 'simple', 'status']

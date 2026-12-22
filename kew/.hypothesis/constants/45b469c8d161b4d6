@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/subprocess_utils.py
+# hypothesis_version: 6.170.40
+
+[b'\n[... output omitted ...]\n', b'1\n', 2.0, 60.0, 1024, 65536, '--json', '--version', '-I', '-S', '-c', '-o', '-p', '.', 'ANTHROPIC_AUTH_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'GIT_ASKPASS', 'GIT_SSH_COMMAND', 'HTTP 5\\d\\d', 'KEW_ACTOR', 'LINEAR_API_KEY', 'O_NOFOLLOW', 'SSH_AGENT_PID', 'SSH_AUTH_SOCK', '[0-9a-f]{64}', 'ab', 'auth', 'broken pipe', 'claude', 'claude-code', 'coderabbit', 'codex', 'complex', 'connection refused', 'connection reset', 'curl', 'docker', 'fx', 'gcloud', 'gh', 'git', 'gtimeout', 'https://git-scm.com', 'i/o timeout', 'kew-boundary', 'kew-spawn-gate', 'loggedIn', 'login', 'lstart=', 'medium', 'openshell', 'pass_fds', 'podman', 'ps', 'rate limit', 'rb', 'replace', 'sh', 'simple', 'status', 'stderr', 'stdout', 'subprocess_deadline', 'timeout', 'unexpected eof', 'utf-8']

@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/structured_completion.py
+# hypothesis_version: 6.170.40
+
+[120.0, 400, 500, 4000, '/', '/chat/completions', 'Authorization', 'Content-Type', 'KEW_CUSTOM_API_KEY', 'POST', '```', 'application/json', 'assistant', 'choices', 'completion_tokens', 'content', 'ctx', 'decision', 'error', 'input', 'json_invalid', 'json_schema', 'loc', 'message', 'messages', 'model', 'name', 'prompt_tokens', 'replace', 'response_format', 'role', 'schema', 'stream', 'system', 'temperature', 'type', 'usage', 'user', 'utf-8']

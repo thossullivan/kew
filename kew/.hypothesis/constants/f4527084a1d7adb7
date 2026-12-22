@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_acceptance.py
+# hypothesis_version: 6.170.40
+
+['..', '/', 'BEGIN IMMEDIATE', '[0-9a-f]{64}', '[]', '\\', '_T', 'author_run_id', 'commit_sha', 'created_at', 'epic_ref', 'id', 'item_id', 'path', 'plan_sha', 'sha256', 'test_names', 'version']

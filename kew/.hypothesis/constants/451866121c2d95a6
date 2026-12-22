@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_runs.py
+# hypothesis_version: 6.170.40
+
+['AND run_kind != ? ', 'AND run_kind = ? ', 'BEGIN IMMEDIATE', '_T', 'attempt_pgid', 'attempt_start_time', 'attempt_start_token', 'completed_event_id', 'container_cidfile', 'container_id', 'container_name', 'container_runtime', 'dispatch', 'driver', 'driver_reconcile', 'epic_node_retry', 'epic_ref', 'estimated_cost_usd', 'id', 'issue_num', 'item_id', 'node', 'owner_boot_id', 'owner_command', 'owner_pid', 'owner_ppid', 'owner_start_time', 'owner_start_token', 'payload', 'pending', 'pgid', 'policy', 'policy_hash', 'reason', 'repo', 'save', 'save_over_dead_child', 'snapshot', 'source', '{}']

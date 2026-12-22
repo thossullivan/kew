@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/sweep.py
+# hypothesis_version: 6.170.40
+
+[5.0, 60.0, 'failed', 'graphql_calls', 'interval_s', 'kew-sweep', 'last_attempt_at', 'last_ok_at', 'last_result', 'last_sweep_at', 'ok', 'partial', 'query_failures', 'rate_limit', 'reason']

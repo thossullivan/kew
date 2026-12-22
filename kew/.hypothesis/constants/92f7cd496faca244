@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_delta.py
+# hypothesis_version: 6.170.40
+
+[600, '...', 'NEEDS_CHANGES', 'NEEDS_FULL', 'READY', '`', '`+', 'delta', 'full', 'id', 'location', 'merge_verify', 'operator_send_back', 'pre_review_gate', 'severity', 'summary', 'utf-8']

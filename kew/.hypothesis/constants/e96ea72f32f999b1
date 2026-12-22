@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/pinned_pytest_plugins.py
+# hypothesis_version: 6.170.40
+
+['-', '-p', '1', 'KEW_HELD_OUT_REPORT', 'KEW_HELD_OUT_TRUSTED', '[-_.]+', '_pytest', 'anyio', 'anyio.pytest_plugin', 'asyncio', 'execnet', 'hash', 'kew_held_out_', 'name', 'package', 'packages', 'pluggy', 'plugins', 'pytest', 'pytest-asyncio', 'pytest-cov', 'pytest-xdist', 'pytest_asyncio', 'pytest_cov', 'pytest_cov.plugin', 'refused', 'sdist', 'source', 'version', 'versions', 'wheels', 'xdist', 'xdist.plugin']

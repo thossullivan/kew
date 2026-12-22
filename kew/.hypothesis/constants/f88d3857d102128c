@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_liveness.py
+# hypothesis_version: 6.170.40
+
+[' AND ', '_txn_lock', 'absent', 'actor_id', 'actor_type', 'admission_owner_dead', 'attempt_pgid', 'container_id', 'container_name', 'epic_ref', 'error_category', 'host_stop_reconciled', 'issue_num', 'item_id', 'killed', 'live_pending', 'liveness-reconcile', 'never_started', 'orphaned_run_reaped', 'payload', 'pending', 'pinned', 'policy', 'reason', 'repo', 'reservation_run_id', 'rule', 'run %s retained: %s', 'run_id', 'runtime', 'started_at', 'state']

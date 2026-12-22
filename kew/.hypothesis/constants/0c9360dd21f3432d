@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/red_main_check.py
+# hypothesis_version: 6.170.40
+
+['KEW_RED_MAIN_REPORT', 'absent', 'ascii', 'else', 'fi', 'kew', 'kew-red-main:', 'passed']

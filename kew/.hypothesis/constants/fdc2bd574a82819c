@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/scripts/comment_scan.py
+# hypothesis_version: 6.170.40
+
+['#', '*.py', '--check', '--initial', '--lower', '__main__', 'bank decreases only', 'comment_history.json', 'files', 'print the verdict', 'ratchets', 'src', 'store_true', 'tests', 'utf-8']

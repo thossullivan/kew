@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/credential_reconciliation.py
+# hypothesis_version: 6.170.40
+
+[100, 300, 'credential-issuer', 'credential_issuer', 'expires_at', 'issuance', 'issuer', 'key_hash', 'limit_usd', 'name', 'next_attempt_at', 'openrouter', 'pending', 'phase', 'policy', 'reason', 'retry_count', 'revocation', 'revocation_pending', 'revoked', 'run_id', 'sandbox_resolved', 'warned']

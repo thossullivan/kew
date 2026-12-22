@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/prompt_profiles.py
+# hypothesis_version: 6.170.40
+
+[4000, '<', 'ActiveProfile', 'BUILT_IN', 'MAX_BODY_CHARS', 'MIN_COMPARABLE', 'OverrideDenied', 'PROFILE_ROLES', 'PromptOutcomesDTO', 'PromptProfileRefused', 'REVIEWER_ROLE', 'SqliteRunStore', 'StaleGeneration', '^ {0,3}(```|~~~|<)', 'a code fence', 'active', 'actor', 'addendum_refusal', 'adversarial_review', 'an HTML block', 'approve', 'block_opener_refusal', 'body_sha256', 'built-in', 'can_decide', 'current_generation', 'decide_refusal', 'decline', 'dispatch', 'generation', 'implementer', 'launch_addendum', 'none', 'outcomes', 'preview_addendum', 'preview_profile', 'previous_generation', 'propose', 'proposed', 'retire', 'retired_version', 'reviewer', 'role', 'version']

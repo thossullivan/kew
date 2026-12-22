@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/attention.py
+# hypothesis_version: 6.170.40
+
+[256, 1000, ' :—-', ' ;,:—–-', ' — ', '/(\\d+)/?$', ';', '\\s*[—-]\\s*raise\\s.*$', '^\\S+ — ', 'approval', 'attention', 'attention:epic_holds', 'awaiting approval', 'awaiting_no_change', 'awaiting_publication', 'basis', 'branch', 'changes_requested', 'checks_failing', 'ci-stalled', 'declined', 'epic_ref', 'estimate_usd', 'external', 'head_oid', 'held', 'id', 'in_flight', 'in_review', 'issue_num', 'item_id', 'judgment_unknown', 'latest_node_pr_facts', 'list_by_items', 'list_pending', 'merge-verify', 'merge_conflict', 'merge_decision', 'merge_ready', 'merge_state', 'merge_state_at', 'none', 'pr_url', 'reason', 'remote_unavailable', 'review-stalled', 'review_in_flight', 'review_round_due', 'status', 'stuck', 'terminal_failure', 'the needs-you set', 'work_exception']

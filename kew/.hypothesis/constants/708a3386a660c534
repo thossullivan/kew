@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/staleness.py
+# hypothesis_version: 6.170.40
+
+[120, 86400, '\x00', '--abbrev-ref', '--count', '--show-toplevel', '.', '.cache', 'Accept', 'HEAD', 'HEAD..origin/main', 'KEW_NO_UPDATE_CHECK', 'application/json', 'breaker', 'budget', 'detached HEAD', 'dir_info', 'direct_url.json', 'editable', 'field', 'file://', 'git', 'info', 'kew', 'kew-cli', 'kew/pyproject.toml', 'latest', 'origin/HEAD', 'origin/main', 'origin/master', 'project', 'rev-list', 'rev-parse', 'security', 'show', 'ts', 'url', 'utf-8', 'version']

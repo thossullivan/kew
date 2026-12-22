@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/artifact_receipt.py
+# hypothesis_version: 6.170.40
+
+[' WHERE run_id = ?', ',', ', ', '0123456789abcdef', ':', '?', 'ArtifactLineage', 'ArtifactReceipt', 'BEGIN IMMEDIATE', 'PromotedLike', 'RECEIPT_SEALED_EVENT', 'ReceiptAttestation', 'ReceiptConflictError', 'ReceiptError', 'ReceiptMissingError', 'ReceiptSealedError', 'ReceiptValueError', 'ReceiptVerification', '_T', 'artifact_receipt', 'attempt_number', 'attestation_kind', 'base_sha', 'chain_head', 'host', 'id', 'locator', 'package_digest', 'payload', 'receipt_digest', 'run_id', 'seal_package_receipt', 'sealed_at', 'sha256:', 'source_id', 'source_kind', 'terminal', 'through_seq', 'timestamp', 'tree_sha', 'utf-8', 'verification', '{}']

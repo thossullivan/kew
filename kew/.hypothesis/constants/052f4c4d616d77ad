@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/labels.py
+# hypothesis_version: 6.170.40
+
+['--add-label', '--body', '--color', '--description', '--json', '--label', '--limit', '--remove-label', '--repo', '--state', '0E8A16', '1000', '1D76DB', 'B60205', 'BFD4F2', 'C2E0C6', 'D93F0B', 'E99695', 'FBCA04', 'OPEN', 'PR created by agent', 'Ready for merge', 'already_claimed', 'body', 'claimed', 'close', 'comment', 'comments', 'complex', 'create', 'created', 'edit', 'failed', 'fetch_failed', 'gh', 'gh issue view failed', 'github', 'issue', 'label', 'labels', 'list', 'medium', 'name', 'not_ready', 'number', 'number,title,labels', 'open', 'pr', 'race_detected', 'ready', 'repo', 'returncode', 'simple', 'state', 'state,url,comments', 'stderr', 'title', 'updated', 'url', 'view']

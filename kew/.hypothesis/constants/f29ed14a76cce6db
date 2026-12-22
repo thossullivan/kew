@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_integrity.py
+# hypothesis_version: 6.170.40
+
+[200, '\x00', "'''", '(', ')', '--', '--format=%x00%H', '--method', '--name-only', '--no-renames', '--reverse', '.', '.py', ':\\s', 'GET', '[A-Za-z]{2}', '[\\w./()\\[\\]+@-]+', '\\s--?\\s', '\\s–\\s', '\\s—\\s', '```', '```text', 'api', 'body', 'declared: ', 'diff', 'gh', 'git', 'log', 'merge-base', 'replace', 'show', 'utf-8', '{}']

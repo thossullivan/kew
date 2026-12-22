@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/merge_queue_attention.py
+# hypothesis_version: 6.170.40
+
+['contract_amended', 'declaration_edited', 'head_held', 'main_red', 'main_unverified', 'merge_queue_notice', 'message', 'pr_number', 'reason', 'repo', 'review_withdrawn', 'sha']

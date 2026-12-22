@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/proof_gate.py
+# hypothesis_version: 6.170.40
+
+[300, 1024, ',', ':', '^[0-9a-f]{128}$', '^[0-9a-f]{40}$', '^[0-9a-f]{64}$', 'admit_count', 'antt', 'artifacts', 'before', 'behavioral', 'certificate', 'checks_below_min', 'checks_executed', 'checks_failed', 'created_at_utc', 'failed_checks', 'forbid', 'formal', 'hypothesis', 'invariant', 'kani', 'kind', 'lean4', 'log', 'name', 'path', 'playwright', 'proof-receipt/0.1', 'prover', 'prover_not_allowed', 'prover_version', 'rattle', 'receipt_expired', 'receipt_in_future', 'receipt_invalid', 'receipt_missing', 'receipt_too_large', 'schema', 'screenshot', 'sha256', 'signature_invalid', 'sorry_count', 'spec', 'spec_tree_sha256', 'target_commit_sha', 'target_repo', 'target_repo_mismatch', 'trace', 'tree_sha256_mismatch', 'unapproved_axioms', 'utf-8', 'verifier_key_id', 'verify.proof_gate', 'video']

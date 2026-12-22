@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/delegate/claim.py
+# hypothesis_version: 6.170.40
+
+['budget_exceeded', 'dispatched', 'fleet_full', 'kew:ready', 'lost_claim', 'queued_fleet_full', 'refusal comment', 'refused', 'reservation_replaced', 'skipped_lost_claim', 'skipped_reassigned', 'stateId', 'stateName']

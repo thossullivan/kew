@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/prompts.py
+# hypothesis_version: 6.170.40
+
+[',', '--file', '--generation', '--json', 'Profile version.', 'ROLE', 'VERSION', 'active', 'active_version', 'approve', 'base_prompt', 'body', 'body_sha256', 'by', 'decline', 'dispatch.db', 'effective_prompt', 'generation', 'list', 'none', 'outcome', 'profile', 'profile_applies', 'propose', 'proposed', 'proposed_versions', 'reason', 'refusal', 'refused', 'retire', 'role', 'show', 'source', 'state', 'success', 'utf-8', 'variant', 'version']

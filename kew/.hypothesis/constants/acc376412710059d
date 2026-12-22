@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_requests.py
+# hypothesis_version: 6.170.40
+
+[100, 600, ' or ', '%Y%m%dT%H%M%S%f', ', ', '--model', '\\1<redacted>@', 'command', 'complex', 'console launchpad', 'continue', 'dispatch', 'done', 'epic', 'failed', 'human', 'kew', 'medium', 'model', 'queued', 'refused', 'request_id', 'retired', 'retry', 'run_request:', 'run_request_active:', 'run_request_key:', 'run_request_queued', 'running', 'simple', 'source', 'state', 'superseded', 'superseded_by', 'the drive runs only ', 'unhold', 'unknown', 'waited_at', 'waited_seconds']

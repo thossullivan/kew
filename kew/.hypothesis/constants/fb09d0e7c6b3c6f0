@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/provenance.py
+# hypothesis_version: 6.170.40
+
+['--porcelain', 'HEAD', 'git', 'kew', 'orchestrator_commit', 'orchestrator_dirty', 'orchestrator_version', 'pyproject.toml', 'rev-parse', 'site-packages', 'status']

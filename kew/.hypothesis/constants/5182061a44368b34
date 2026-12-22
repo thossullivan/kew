@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/flight/evidence.py
+# hypothesis_version: 6.170.40
+
+[256, 1024, 'AVAILABLE', 'ArtifactDiff', 'ArtifactFile', 'ChangeKind', 'DIM_ARTIFACT_DIFF', 'DIM_ARTIFACT_SEAL', 'DIM_DIFF_LINE_COUNTS', 'DIM_HOST_SEQUENCE', 'DIM_RUNNER_PROGRESS', 'DIM_RUNNER_USAGE', 'ERROR', 'EventOrigin', 'EvidenceAvailability', 'FlightEvent', 'FlightGap', 'FlightTimeline', 'MAX_FILE_TEXT_BYTES', 'MAX_TOTAL_TEXT_BYTES', 'OBSERVED', 'TelemetryMode', 'UNAVAILABLE', 'UNOBSERVED', 'activity_only', 'artifact_diff', 'artifact_node_id', 'artifact_seal', 'attestation', 'available', 'build_artifact_diff', 'changed', 'deleted', 'diff_line_counts', 'error', 'evidence', 'host_sequence', 'kew.artifact_receipt', 'missing', 'observed', 'runner_progress', 'runner_usage', 'structured', 'unavailable', 'unobserved', 'utf-8']

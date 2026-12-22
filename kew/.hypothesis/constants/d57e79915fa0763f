@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/continuation_recovery.py
+# hypothesis_version: 6.170.40
+
+['abandonment_identity', 'birth_field', 'branch', 'category', 'checkout', 'checkout_id', 'checkout_removed', 'checkout_replaced', 'continuing', 'device', 'dispatch', 'dispatch-checkout', 'dispatch_child_died', 'dispatch_started', 'driver_reconcile', 'epic_ref', 'generation', 'inode', 'item_id', 'loop_', 'nonce', 'original_run_id', 'outcome', 'policy', 'publication_base', 'publication_intent', 'reason', 'rebound_from', 'rebound_reason', 'refused', 'replacing_epic_ref', 'state', 'terminal', 'token', 'unknown', 'use kew epic abandon', 'worker_launched']

@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/risk_tier.py
+# hypothesis_version: 6.170.40
+
+['(?:.*/)?', '*', '**', '**/', '**/*.dockerfile', '**/*.lock', '**/.dockerignore', '**/Dockerfile*', '**/compose.y*ml', '**/conftest.py', '**/docker-compose*', '**/docker/**', '**/kew.toml', '**/package-lock.json', '**/pnpm-lock.yaml', '**/provision/**', '**/provisioning*', '**/pyproject.toml', '**/scripts/**', '**/uv.lock', '.*', './', '.github/actions/**', '.github/workflows/**', '/', '[^/]*', '\\', '\\Z', 'conftest', 'critical', 'docker', 'docker/**', 'elevated', 'human_required', 'kew.toml', 'lockfiles', 'provisioning', 'pyproject', 'routine', 'scripts', 'scripts/**', 'standing_rule', 'workflows']

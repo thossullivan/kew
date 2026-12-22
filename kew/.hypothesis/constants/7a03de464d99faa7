@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/palette_ask.py
+# hypothesis_version: 6.170.40
+
+[160, 200, 300, 'DispatchConfig', 'budget.daily_usd', 'entries', 'id', 'label', 'palette-ask', 'palette_ask', 'palette_ranking', 'question', 'serve', 'value_json', '…']

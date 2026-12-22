@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/linear/client.py
+# hypothesis_version: 6.170.40
+
+[2.0, 30.0, 401, 403, 429, 500, 599, '/graphql', '; ', 'AUTHENTICATION_ERROR', 'Authorization', 'Content-Type', 'POST', 'RATELIMITED', 'api.linear.app', 'application/json', 'authentication', 'code', 'could not find', 'data', 'entity not found', 'errors', 'extensions', 'issueUpdate', 'message', 'mutation', 'query', 'rate limited', 'replace', 'success', 'utf-8', 'variables']

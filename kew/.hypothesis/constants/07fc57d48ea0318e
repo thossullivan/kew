@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/_boundary.py
+# hypothesis_version: 6.170.40
+
+[15.0, '--commit', '--exclude', '--key-id', '--kind', '--pubkey-hex', '--repo-dir', '--sig-hex', '--version', 'HEAD', 'backend', 'broken_at_id', 'count', 'head_hash', 'kew-boundary', 'ok', 'path', 'proof', 'python', 'replace', 'rust', 'security', 'tree-hash', 'utf-8', 'verify-audit-chain', 'verify-ed25519', 'verify-receipt', 'version']

@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_work.py
+# hypothesis_version: 6.170.40
+
+[255, ':memory:', 'BEGIN', 'BEGIN DEFERRED', '_read_snapshot_local', 'attempt_number', 'ci_fix', 'delegation', 'delivery_repo', 'dispatch', 'dispatch-admission', 'epic_ref', 'github', 'inside', 'item_id', 'linear', 'loop', 'node_id', 'owner_command', 'owner_pid', 'owner_ppid', 'owner_start_time', 'owner_start_token', 'pgid', 'pinned', 'policy', 'recorded_at', 'reservation_run_id', 'resolve', 'review_remediation', 'run_id', 'source_tracker', 'sqlite_errorcode']

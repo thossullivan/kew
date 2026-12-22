@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/domain.py
+# hypothesis_version: 6.170.40
+
+['blocked', 'done', 'failed', 'in_progress', 'in_review', 'queued', 'ready', 'todo']

@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/rename_repo.py
+# hypothesis_version: 6.170.40
+
+['--apply', '--from', '--from-name-reused', 'Nothing was written.', 'api', 'dispatch.db', 'full_name', 'gh', 'gh exited non-zero', 'pursuing', 'scheduler_heartbeat', '{}']

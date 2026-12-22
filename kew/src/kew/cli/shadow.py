@@ -1,4 +1,4 @@
-"""`kew shadow` command group: passive shadow-mode status and counterfactual reports."""
+"""Inspect shadow observations, record PR outcomes, and report results."""
 
 from __future__ import annotations
 
@@ -13,9 +13,11 @@ from kew.cli._apps import shadow_app
 from kew.progress import _error
 from kew.shadow import (
     VALID_SHADOW_KINDS,
+    VALID_SHADOW_OUTCOMES,
     compute_shadow_report,
     load_shadow_observations,
     render_shadow_report,
+    settle_shadow_observations,
     shadow_journal_path,
     shadow_report_to_dict,
 )
@@ -59,6 +61,51 @@ def shadow_status(
         f"Observations: {payload['total_observations']} "
         f"({payload['settled_observations']} settled)"
     )
+
+
+@shadow_app.command("settle")
+def shadow_settle(
+    pr_url: Annotated[
+        str,
+        typer.Option("--pr-url", help="PR URL recorded with the observations."),
+    ],
+    outcome: Annotated[
+        str,
+        typer.Option("--outcome", help="PR outcome: clean_merge, reverted, or closed."),
+    ],
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print one JSON document on stdout."),
+    ] = False,
+) -> None:
+    """Record the PR outcome for matching unsettled shadow observations."""
+    if not pr_url.strip():
+        _error("--pr-url must not be empty")
+        raise typer.Exit(2)
+    if outcome not in VALID_SHADOW_OUTCOMES:
+        _error(f"--outcome must be one of: {', '.join(sorted(VALID_SHADOW_OUTCOMES))}")
+        raise typer.Exit(2)
+
+    config = _c.load_config()
+    journal = shadow_journal_path(config.logging.dir)
+    try:
+        updated = settle_shadow_observations(journal, outcomes_by_pr={pr_url: outcome})
+    except OSError as exc:
+        _error(f"Cannot settle shadow observations in {journal}: {exc}")
+        raise typer.Exit(2) from None
+
+    if json_output:
+        payload = {
+            "schema": 1,
+            "pr_url": pr_url,
+            "outcome": outcome,
+            "updated": updated,
+            "journal_path": str(journal),
+        }
+        typer.echo(json.dumps(payload, indent=2))
+        return
+    noun = "observation" if updated == 1 else "observations"
+    typer.echo(f"Settled {updated} {noun} for {pr_url} ({outcome}).")
 
 
 @shadow_app.command("report")

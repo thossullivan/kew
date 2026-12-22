@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/nightly.py
+# hypothesis_version: 6.170.40
+
+[30.0, 3600, '--no-tags', '--verify', '; ', 'already filed as', 'failed', 'fetch', 'filed', 'filed as', 'image-scan', 'incomplete', 'main', 'main-bisect', 'origin', 'passed', 'rev-parse']

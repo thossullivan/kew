@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/gc.py
+# hypothesis_version: 6.170.40
+
+[200, 420, '\x00', '--', '--force', '--head', '--json', '--porcelain', '--repo', '--state', '-C', '-z', '.generation', '.lock', 'CLOSED', 'Checkout', 'MERGED', 'OPEN', 'PR', 'a+', 'agent', 'gh', 'gh printed no state', 'git', 'headRefName', 'image', 'issue', 'item', 'list', 'number', 'open', 'pr', 'pr_number', 'prune', 'remove', 'repo', 'review', 'rm', 'sandbox', 'state', 'str | None', 'this repository', 'unreadable on disk', 'utf-8', 'view', 'worktree', 'worktree ']

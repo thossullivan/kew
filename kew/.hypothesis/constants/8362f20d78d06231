@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_environment.py
+# hypothesis_version: 6.170.40
+
+[10.0, 30.0, 120.0, 900.0, -400, 512, 1024, 4096, ' | ', ',', '--all-groups', '--filter', '--format', '--link-mode', '--locked', '--no-managed-python', '--no-sync', '--offline', '--project', '-I', '-S', '-a', '-c', '-f', '.git', '.kew-*', '.venv', '/', '/usr/local/bin/uv', 'O_CLOEXEC', 'by signal', 'copy', 'environment check', 'kew', 'kew-interpreter ', 'kill', 'none', 'poll', 'ps', 'python', 'pyvenv.cfg', 'rb', 'returncode', 'rm', 'run', 'st_blocks', 'stdout', 'sync', 'uv sync', 'uv.lock', 'wait', 'wb', 'work', '{{.Names}}']

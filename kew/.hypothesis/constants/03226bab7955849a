@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/dispatch_preflight.py
+# hypothesis_version: 6.170.40
+
+['budget_exceeded', 'budget_preflight', 'dispatch', 'reason', 'refused', 'reservation_replaced', 'sandbox_containment']

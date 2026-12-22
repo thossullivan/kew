@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_repository.py
+# hypothesis_version: 6.170.40
+
+[300, 448, '\x00', '-', '--', '--bare', '--depth', '--no-tags', '--quiet', '--unshallow', '--verify', '-C', '-F', '-c', '-p', '-r', '-t', '-z', '.extraHeader', '0', '1', 'CanonicalRepository', 'CommitFacts', 'CommitIntentLike', 'GIT_ASKPASS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'HostGitPreparation', 'PromotedTree', 'SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE', '[^/@:]+@[^/@:]+:\\S+', 'ascii', 'blob', 'cat-file', 'commit', 'commit-tree', 'commit_tree', 'core.fsmonitor=false', 'exact_commit', 'exact_tree', 'fetch', 'fetch_commit', 'git', 'git-home', 'git-hooks', 'http.', 'https', 'init', 'ls-tree', 'parent', 'promote', 'promote.index', 'promote.verify.index', 'provision', 'read_commit', 'replace', 'rev-parse', 'shallow', 'the fetch timed out', 'tree', 'utf-8']

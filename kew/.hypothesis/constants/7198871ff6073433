@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/scorecard.py
+# hypothesis_version: 6.170.40
+
+[0.05, 0.2, 0.8, 2.0, '*', 'DEMOTE', 'HOLD', 'INSUFFICIENT', 'PROMOTE', '\\|', 'acceptance_author', 'adversarial_review', 'ci_fix', 'complex', 'dispatch', 'medium', 'planned_cost_usd', 'readiness_probe', 'resolve', 'review', 'review_remediation', 'review_stage', 'run_kind', 'simple', 'status', 'success', 'unknown', '|', '—']

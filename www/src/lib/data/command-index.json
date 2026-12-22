@@ -3046,6 +3046,38 @@
       ]
     },
     {
+      "command": "kew shadow settle",
+      "path": [
+        "shadow",
+        "settle"
+      ],
+      "help": "Record the PR outcome for matching unsettled shadow observations.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--pr-url"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--outcome"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew shadow status",
       "path": [
         "shadow",

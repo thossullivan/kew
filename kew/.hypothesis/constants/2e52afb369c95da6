@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_shadow.py
+# hypothesis_version: 6.170.40
+
+[448, 'STATUS_DIVERGENT', 'STATUS_FAILED', 'STATUS_MATCH', 'STATUS_REFUSED', 'ShadowOutcome', 'artifact', 'canonical.git', 'compare_publication', 'divergent', 'failed', 'match', 'provision_canonical', 'refused', 'review_required', 'shadow.index']

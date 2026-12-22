@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/acceptance_dispute.py
+# hypothesis_version: 6.170.40
+
+[2000, 'acceptance_amended', 'acceptance_dispute:', 'acceptance_disputed', 'agent', 'author_run_id', 'commit', 'contract_sha256', 'contract_version', 'dispute', 'epic_ref', 'forbid', 'new_sha256', 'new_version', 'node', 'old_sha256', 'old_version', 'path', 'plan_sha', 'reason', 'referred', 'run_id', 'unknown']

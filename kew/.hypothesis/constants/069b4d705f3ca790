@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/security.py
+# hypothesis_version: 6.170.40
+
+['"', '# managed-by: kew', '$', 'Bash', 'Edit', 'PreToolUse', 'Write', '\\', '\\"', '\\$', '\\\\', '\\`', '\\n', '\\r', '_templates', '`', 'agent/issue-', 'command', 'hooks', 'main', 'matcher', 'security-guard.sh', 'type']

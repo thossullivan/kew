@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/work_dirs.py
+# hypothesis_version: 6.170.40
+
+[100, 448, '.kew-work-root', '.lock', 'KEW_WORK_ROOT', 'awaiting_publication', 'checkout', 'held_publication', 'kew-', 'locks', 'pending', 'publication_base', 'unscoped', 'utf-8', 'verify.lease']

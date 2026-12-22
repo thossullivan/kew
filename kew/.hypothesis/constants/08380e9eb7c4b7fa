@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/policy.py
+# hypothesis_version: 6.170.40
+
+[4096, ',', '.git', ':', 'HEAD', 'O_NOCTTY', 'absent', 'agent_max_budget_usd', 'approval', 'approvers', 'breaker_enabled', 'breaker_min_samples', 'budget', 'commondir', 'complex', 'daily_usd', 'default', 'fleet_max_concurrent', 'gitdir', 'label', 'limits', 'medium', 'model', 'objects', 'parallel_max_workers', 'path', 'per_issue_usd', 'refs', 'retry_max_attempts', 'routing', 'run_reports', 'runner', 'security', 'security_hook', 'sha256', 'simple', 'sink_path', 'threshold_usd', 'unreadable', 'utf-8', 'version', 'weekly_usd']

@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/dashboard.py
+# hypothesis_version: 6.170.40
+
+[20.0, 30.0, 60.0, '--json', '--label', '--limit', '--repo', '--state', '1000', ':', 'assemble', 'banner', 'caps', 'complex', 'default', 'estimated_cost_usd', 'file', 'finished_at', 'fleet', 'gh', 'issue', 'labels', 'list', 'medium', 'model', 'name', 'number', 'number,title,labels', 'open', 'queue_candidates', 'ready_queue', 'recent_completions', 'returncode', 'routing', 'simple', 'title']

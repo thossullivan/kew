@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_audit.py
+# hypothesis_version: 6.170.40
+
+['DEGRADED', 'MERGED_UNREVIEWED', 'PRE_POLICY', 'UNPARSEABLE', 'acceptance_executed', 'acceptance_reason', 'actor', 'base_commit', 'base_ref', 'blocking', 'effective_prompt_sha', 'epic-driver', 'error_category', 'failure_layer', 'head_sha', 'human', 'item_id', 'max_review_usd', 'max_rounds', 'policy', 'pr_number', 'prompt_artifact_sha', 'refusal', 'review_mode', 'reviewer_model', 'round', 'run_records', 'sidecar_digest', 'spend_source', 'spend_usd', 'verdict']

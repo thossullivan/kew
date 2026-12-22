@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_credentials.py
+# hypothesis_version: 6.170.40
+
+[1.25, 300, '+00:00', 'GH_TOKEN', 'GITHUB_TOKEN', 'KEW_CUSTOM_API_KEY', 'KEW_FX_API_KEY', 'LEMONADE_API_KEY', 'Z', 'already absent', 'attempt_number', 'credential-issuer', 'credential_issuer', 'daily_cap_usd', 'daily_remaining_usd', 'driver', 'expires_at', 'inherited', 'issuance', 'issuance pending', 'issued_by', 'issuer unavailable', 'key_hash', 'limit_usd', 'name', 'no provisioning key', 'per_issue_cap_usd', 'phase', 'policy', 'prelaunch_protocol', 'reason', 'revocation', 'revocation_pending', 'revoked', 'runtime_cap_usd', 'sandbox_resolved', 'secret_sha256', 'unsupported route', 'weekly_cap_usd', 'weekly_remaining_usd']

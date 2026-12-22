@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/model_eol_snapshot.py
+# hypothesis_version: 6.170.40
+
+['(?<=\\d)\\.(?=\\d)', '-', '.json', '/', 'EvidenceRecord', 'LifecycleEntry', 'LifecycleRegistry', 'REGISTRY_SCHEMA', 'RegistryError', 'RegistryRow', 'RetiredModelError', '\\d{4}-\\d{2}-\\d{2}', 'anthropic', 'check_lifecycle', 'checkedAt', 'date_precision', 'evidence', 'google', 'https://', 'id', 'kind', 'lifecycle registry', 'load_registry', 'model-eol/0.1', 'model_eol', 'models', 'ok', 'openai', 'openrouter/', 'parse_registry', 'provider', 'provider-catalog', 'registry model id', 'registry model row', 'registry reviewedAt', 'replacement', 'retired', 'retired_model_reason', 'retiring', 'reviewedAt', 'router-catalog', 'scheduled', 'schema', 'shutdown', 'snapshot_models', 'snapshot_path', 'spec', 'status', 'tentative', 'untracked', 'url', 'utf-8', 'watch']

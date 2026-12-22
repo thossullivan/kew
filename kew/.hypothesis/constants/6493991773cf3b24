@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/pricing.py
+# hypothesis_version: 6.170.40
+
+[0.1, 0.25, 0.5, 1.0, 1.25, 300, 600, 1024, 32768, 1000000, '(?<=\\d)\\.(?=\\d)', '-', '/', '1', 'anthropic', 'claude', 'claude-', 'custom/', 'explicit', 'gemini', 'gemini-', 'gemma-', 'google', 'gpt', 'gpt-', 'implicit', 'implicit+explicit', 'local/', 'none', 'o1-', 'o3-', 'o4-', 'ollama/', 'openai', 'openrouter/', '|']

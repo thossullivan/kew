@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_dispatch.py
+# hypothesis_version: 6.170.40
+
+['/api/dispatch', '/resolve', 'complex', 'dispatch', 'dispatch_resolver', 'implement', 'medium', 'remediation', 'review', 'simple']

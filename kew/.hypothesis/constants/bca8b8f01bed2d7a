@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_report_sink.py
+# hypothesis_version: 6.170.40
+
+[500, 1024, '## Attested events', '*.md', '--', '---', '.', '.-', '.tmp', '0', ': ', '[^A-Za-z0-9._-]+', '[\x7f-\x9f\u2028\u2029]', 'asserts_removed', 'attempts', 'branch', 'cache_read_tokens', 'changed_expected', 'commit_sha', 'complexity', 'cost_usd', 'dispatch', 'duration_seconds', 'error_category', 'evidence', 'exported_at', 'false', 'finished_at', 'host-publication', 'input_tokens', 'integrity_flags', 'issue', 'item_id', 'merged', 'model', 'outcome', 'output_tokens', 'permalink', 'policy', 'pr_url', 'publication_intent', 'repo', 'reported_model', 'review_cycles', 'run_id', 'run_kind', 'runner', 'schema', 'self_check', 'skips_added', 'started_at', 'status', 'strict', 'test_only_fix_round', 'tests_touched', 'title', 'total_tokens', 'true', 'unknown', 'utf-8', 'w']

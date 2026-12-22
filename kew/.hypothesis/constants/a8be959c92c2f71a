@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/hosts/local.py
+# hypothesis_version: 6.170.40
+
+[0.05, 5.0, 30.0, '--quiet', '-c', 'TMPDIR', 'checkout', 'clone', 'git', 'kew-host-local-', 'local', 'sh', 'tmp']

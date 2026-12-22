@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/credential_evidence.py
+# hypothesis_version: 6.170.40
+
+['%s: run=%s', 'credential-issuer', 'pending', 'policy', 'refused', 'sandbox_resolved']

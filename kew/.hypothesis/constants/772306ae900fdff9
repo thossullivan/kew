@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/delegate.py
+# hypothesis_version: 6.170.40
+
+[5.0, ' [DRY RUN]', '--dry-run', 'LINEAR_API_KEY', 'assignee', 'delegation', 'dispatch.db', 'id', 'issue', 'labels', 'linear', 'name', 'nodes', 'project', 'state', 'watch']

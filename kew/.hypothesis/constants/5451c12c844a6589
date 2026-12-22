@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/public_log.py
+# hypothesis_version: 6.170.40
+
+[300, '-', '.', '<address>', '<gcp-resource>', '<internal-host>', '<ip>', '<operator-host>', '<redacted PEM block>', '[0-9A-Fa-f]{1,4}', '[\\w.+-]+@<ip>', '[^A-Za-z0-9_.-]+', '\\bgs://[^/\\s\'\\"]+', 'gs://<bucket>', 'localhost']

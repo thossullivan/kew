@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/scripts/demo_world_timings.py
+# hypothesis_version: 6.170.40
+
+[1.0, 1000, '*.md', '---', '--config', '--corpus', '--out', '--source', '<coarse>', '<run kind>', '__main__', 'by_run_kind', 'cache_read_tokens', 'corpus', 'cost_usd', 'demo', 'duration_minutes', 'duration_seconds', 'fake', 'frontend', 'inclusive', 'input_tokens', 'is not coarsened', 'is out of range', 'median', 'min_runs', 'output_tokens', 'p90', 'run_id', 'run_kind', 'runs', 'source', 'status', 'success', 'success_rate', 'timings', 'timings.json', 'utf-8', 'world']

@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/model_catalog.py
+# hypothesis_version: 6.170.40
+
+['(row)', 'above_prompt_tokens', 'aliases', 'cache_ttl_seconds', 'checkedAt', 'claude-code', 'codex', 'complex', 'custom', 'date_precision', 'default', 'default_lanes', 'display_name', 'duplicate id', 'earliest', 'evidence', 'exact', 'first-party', 'fx', 'https://', 'id', 'input_per_mtok', 'kew/models@1', 'kind', 'lifecycle', 'lifecycle.evidence', 'lifecycle.shutdown', 'lifecycle.status', 'medium', 'models', 'models.json', 'must be a JSON array', 'openrouter', 'output_per_mtok', 'price', 'price.input_per_mtok', 'price.tiers', 'price_source', 'provider', 'replacement', 'reviewedAt', 'routable', 'runner', 'schema', 'shutdown', 'simple', 'status', 'tentative', 'tiers', 'url', 'utf-8']

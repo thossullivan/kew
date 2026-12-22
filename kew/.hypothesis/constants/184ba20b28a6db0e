@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_epics.py
+# hypothesis_version: 6.170.40
+
+[200, 404, 500, 1000, '/api/epics', '/{epic_ref}', '/{epic_ref}/stream', '/{epic_ref}/ticks', '/{epic_ref}/timeline', 'content', 'epic not found', 'epics', 'node not found', 'text/event-stream']

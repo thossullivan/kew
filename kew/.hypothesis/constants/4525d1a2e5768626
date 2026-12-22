@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/epic_node_states.py
+# hypothesis_version: 6.170.40
+
+['CLOSED', 'MERGED', 'cancelled', 'complete', 'done', 'merged-not-closed', 'merged_unclosed']

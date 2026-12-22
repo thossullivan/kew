@@ -12,6 +12,7 @@ Usage: kew shadow [OPTIONS] COMMAND [ARGS]...
 
 Commands:
   status  Show configured shadow targets and recorded observation counts.
+  settle  Record the PR outcome for matching unsettled shadow observations.
   report  Summarize counterfactual shadow observations and promotion readiness.
 ```
 
@@ -27,6 +28,37 @@ Options:
 Reports whether `[shadow]` is enabled, its daily spend cap, which targets
 (`policy`, `review`, `route`) are active, the journal path
 (`<logging.dir>/shadow-observations.jsonl`), and recorded observation counts.
+
+## kew shadow settle
+
+Use the same PR URL that you supplied to `kew govern shadow-policy --pr-url ... --record`.
+Choose `clean_merge` for a merge that stands, `reverted` for a reverted merge, or `closed` for an unmerged PR.
+
+```bash
+kew shadow settle --pr-url https://github.com/example/demo/pull/101 --outcome clean_merge --json
+kew shadow report --kind policy --json
+```
+
+Both `--pr-url` and `--outcome` are required.
+The command updates all unsettled observations with that exact PR URL in the configured journal.
+It preserves earlier settlements.
+Run one journal writer at a time because settlement rewrites the journal.
+
+By default, the command prints the number of observations it settled, the PR URL, and the outcome.
+With `--json`, it prints one JSON document on stdout.
+
+```json
+{
+  "schema": 1,
+  "pr_url": "https://github.com/example/demo/pull/101",
+  "outcome": "clean_merge",
+  "updated": 1,
+  "journal_path": "/project/logs/dispatch/shadow-observations.jsonl"
+}
+```
+
+If no unsettled observations match, the command returns exit code `0` with `updated` set to `0`.
+An empty PR URL or an unknown outcome returns exit code `2`.
 
 ## kew shadow report
 

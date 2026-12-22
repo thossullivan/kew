@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_health.py
+# hypothesis_version: 6.170.40
+
+[60.0, 503, '/api/health', '/api/readiness', '/env', 'as_seen_by', 'checked_at', 'epic_hub', 'health', 'health_reader', 'poller_count', 'readiness_cache', 'sweep', 'the serve process', 'vars']

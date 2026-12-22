@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/verify_selection_report.py
+# hypothesis_version: 6.170.40
+
+['-', '--first-parent', '.', '?', '[a-z][a-z0-9-]*', '_', 'add_typer', 'app', 'callback', 'cli', 'command', 'core cycle cut', 'kew', 'kew.cli', 'main', 'name', 'object', 'result_callback', 'rev-list', 'selected', 'setattr', 'thin kew.cli', 'today']

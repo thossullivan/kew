@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/nightly_scan.py
+# hypothesis_version: 6.170.40
+
+[160, 200, 600, '==> ', '==> gate:', '[│|]', 'advisory', 'gate error in', 'gate findings in', 'gated every image:', 'issue', 'reached no exit', 'reason', 'sha']

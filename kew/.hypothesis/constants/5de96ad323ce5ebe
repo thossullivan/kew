@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/wait_metrics.py
+# hypothesis_version: 6.170.40
+
+[50.0, 90.0, 100.0, 3600, 86400, 'Active coding', 'MERGED', 'OPEN', 'READY', 'READY_WITH_RESIDUALS', 'acceptance_author', 'adversarial_review', 'bottleneck_stage', 'ci_fix', 'coding', 'coding_seconds', 'days', 'dispatch', 'duration_seconds', 'effective_verdict', 'finished_at', 'generated_at', 'human_wait', 'human_wait_seconds', 'issue_num', 'item_id', 'items_analyzed', 'label', 'median_seconds', 'merged_items', 'none', 'p90_seconds', 'pending_human_wait', 'pending_items', 'pr_merged_at', 'pr_state', 'pr_url', 'readiness_probe', 'recorded_at', 'repo', 'resolve', 'review', 'review_and_verify', 'review_remediation', 'review_stage', 'run_id', 'run_kind', 'samples', 'schema', 'share_of_total_pct', 'stage', 'stages', 'started_at', 'total_seconds', 'triage', 'unknown', 'verdict']

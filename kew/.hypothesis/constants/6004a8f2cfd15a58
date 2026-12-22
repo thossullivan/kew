@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/held_out_selection.py
+# hypothesis_version: 6.170.40
+
+['\x00', '.py', '/', 'AC', 'RC', 'conftest.py', 'full', 'no test file changed', 'none', 'pytest', 'pytest.ini', 'selected', 'test_', 'tool']

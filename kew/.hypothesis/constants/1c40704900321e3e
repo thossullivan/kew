@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/nightly_agent.py
+# hypothesis_version: 6.170.40
+
+[420, '-', '--', '1', 'Background', 'EnvironmentVariables', 'Hour', 'KEW_DRIVE_AGENT', 'KEW_NIGHTLY_AGENT', 'Label', 'Minute', 'ProcessType', 'ProgramArguments', 'StandardErrorPath', 'StandardOutPath', 'WorkingDirectory', '[^A-Za-z0-9-]+', 'nightly', 'project', 'verify', 'verify-nightly.log']

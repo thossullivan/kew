@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/switchyard.py
+# hypothesis_version: 6.170.40
+
+[5.0, 200, 1024, '/', ':', 'GET', 'data', 'dry_run_failed', 'healthy', 'http', 'https', 'id', 'invalid-endpoint', 'malformed_response', 'missing_route', 'models_unavailable', 'ok', 'ready', 'status', 'tls_error', 'unhealthy', 'unreachable', 'wrong_version']

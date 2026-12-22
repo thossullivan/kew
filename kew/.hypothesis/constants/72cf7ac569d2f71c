@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_auth.py
+# hypothesis_version: 6.170.40
+
+[401, '/', '/api/auth', '/login', '/session', 'auth', 'authenticated', 'csrf_token', 'invalid token', 'kew_csrf', 'kew_session', 'strict']

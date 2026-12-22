@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/flight/timeline.py
+# hypothesis_version: 6.170.40
+
+['bash', 'cost_usd', 'done', 'edit', 'error', 'failed', 'finished', 'grep', 'init', 'input', 'ls', 'output', 'read', 'result', 'started', 'target', 'test', 'tokens', 'tool', 'tool_use', 'ts', 'type', 'write']

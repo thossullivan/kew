@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/drive_host_load.py
+# hypothesis_version: 6.170.40
+
+[100.0, 100, '(\\d+(?:\\.\\d+)?)M', '-n', '/proc/meminfo', '/usr/sbin/sysctl', ':', '; ', 'SwapFree', 'SwapTotal', 'calm', 'darwin', 'drive:host-load', 'reason', 'seconds', 'since', 'swap not read', 'sysctl', 'vm.swapusage']

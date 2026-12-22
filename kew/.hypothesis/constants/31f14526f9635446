@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/ledger_identity.py
+# hypothesis_version: 6.170.40
+
+[',', '.git', '.kew', '.tmp', '0123456789abcdef', ':', 'BEGIN IMMEDIATE', 'a+', 'binding_event_id', 'commondir', 'config', 'core', 'db_path', 'expected_anchor_hash', 'format_version', 'gitdir', 'human', 'kew', 'ledger.json', 'ledger.lock', 'ledger_id', 'new_path', 'old_path', 'project_root', 'reason', 'unknown', 'utf-8', 'w', 'worktree']

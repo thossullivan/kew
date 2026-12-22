@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_shadow_hook.py
+# hypothesis_version: 6.170.40
+
+[256, 512, 3600, '%Y%m%dT%H%M%S%f', '-C', 'EVIDENCE_DIR_NAME', 'HEAD', 'HEAD^{tree}', 'base_branch', 'base_sha', 'branch', 'broker_tree', 'canonical', 'deletions', 'detail', 'entries', 'evidence_basename', 'flag_count', 'flag_samples', 'git', 'image', 'item_id', 'legacy_tree', 'main', 'merge-base', 'orchestrator_commit', 'orchestrator_dirty', 'orchestrator_version', 'policy', 'publication-shadow', 'reason', 'rejection_count', 'rejection_samples', 'rev-parse', 'runner', 'runtime', 'schema_version', 'shadow', 'shadow.skipped', 'status']

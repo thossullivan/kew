@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_reservations.py
+# hypothesis_version: 6.170.40
+
+['BEGIN IMMEDIATE', '_T', 'abandon', 'abandoned', 'already_claimed', 'claim', 'claim_released', 'claim_undone', 'claimed', 'continuation_claim', 'continuation_claimed', 'continuation_release', 'continuing', 'evidence_identity', 'fleet_full', 'generation', 'human', 'item_id', 'lost_claim', 'node', 'not_found', 'policy', 'reason', 'release', 'released', 'reserved', 'restored_generation', 'state', 'terminal']

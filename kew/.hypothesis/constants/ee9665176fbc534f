@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/repomap.py
+# hypothesis_version: 6.170.40
+
+[1024, '\x00', ', ', '.', '.c', '.cc', '.coverage', '.cpp', '.cs', '.egg-info', '.eggs', '.env', '.git', '.go', '.h', '.hg', '.hpp', '.java', '.js', '.jsx', '.mypy_cache', '.next', '.nuxt', '.py', '.pytest_cache', '.rb', '.rs', '.ruff_cache', '.svn', '.tox', '.ts', '.tsx', '.venv', '.worktrees', '^\\s*class\\s+(\\w+)', '^\\s*def\\s+(\\w+)', '^\\s*module\\s+(\\w+)', '^func\\s+(\\w+)\\s*\\(', '__pycache__', 'async def', 'build', 'class', 'coverage', 'def', 'dist', 'enum', 'env', 'function', 'htmlcov', 'interface', 'method', 'module', 'node_modules', 'strict', 'struct', 'target', 'trait', 'type', 'utf-8', 'vendor', 'venv', '│']

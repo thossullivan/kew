@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/resolve_checks.py
+# hypothesis_version: 6.170.40
+
+[200, 384, 1024, 1800, '(?<![^\\s\\"\'(\\[=])(?:', '(\\d+)', ', ', '--exclude-standard', '--name-only', '--no-ext-diff', '--no-textconv', '--others', '.', '..', '.cjs', '.js', '.jsx', '.mjs', '.py', '.pyi', '.resolution.json', '.svelte', '.ts', '.tsx', '/', '/tmp/kew-check/tree/', ':\\d+:\\d+$', '; ', 'D', 'Error', 'Warn', '[\\w.@+(),:\\[\\]-]+', '^(?:stdout|stderr): ', 'check', 'command', 'd', 'diff', 'error|fail', 'frontend', 'ls-files', 'no output', 'output', 'python', 'since', 'summary', 'utf-8', 'version', 'w', '{paths}', '|', '…', '\ue000']

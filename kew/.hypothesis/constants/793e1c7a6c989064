@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/verify_suite.py
+# hypothesis_version: 6.170.40
+
+[3600, '--full was passed', 'digest', 'files', 'full', 'mode', 'reason', 'selector_version', 'tiered']

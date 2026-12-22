@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/review_detach.py
+# hypothesis_version: 6.170.40
+
+[300, '--base', '--facts', '--integration-only', '--run-id', '_review-node', 'admission_status', 'epic', 'failure', 'fleet_full', 'kew', 'labels', 'pending', 'reserved', 'review', 'review_stage_raised', 'success', 'utf-8']

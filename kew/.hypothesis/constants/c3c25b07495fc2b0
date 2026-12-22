@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/audit_chain.py
+# hypothesis_version: 6.170.40
+
+[',', '0', ':', 'count', 'entry_hash', 'id', 'ledger_id', 'prev', 'timestamp', 'utf-8', 'version']

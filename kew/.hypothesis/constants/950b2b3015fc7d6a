@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/sensitive_prompt.py
+# hypothesis_version: 6.170.40
+
+[384, 448, 65536, '.kew', '.prompt', '0123456789abcdef', 'artifact_kind', 'byte_length', 'compiled_prompt', 'digest', 'local_protected', 'private', 'prompts', 'retention', 'sha256:', 'storage', 'unavailable', 'utf-8']

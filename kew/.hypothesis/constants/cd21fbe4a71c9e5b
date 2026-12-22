@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/drive_code.py
+# hypothesis_version: 6.170.40
+
+[b'\x00', 600, '*', '.git', '.pyc', 'HEAD', '__pycache__', 'at', 'commondir', 'drive-refusal.json', 'drive_schema', 'gitdir:', 'identity', 'kew', 'kew-cli', 'ledger_schema', 'packed-refs', 'reason', 'ref:', 'site-packages', 'unknown', 'utf-8']

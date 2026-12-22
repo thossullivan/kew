@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/progress.py
+# hypothesis_version: 6.170.40
+
+['[dispatch]', 'assistant', 'claude_code_version', 'command', 'completed', 'content', 'description', 'done', 'duration_ms', 'elapsed_min', 'error', 'failed', 'file_path', 'hook_response', 'hook_started', 'init', 'initializing', 'initializing...', 'kew_display_muted', 'kew_line_scope', 'kew_problem_lines', 'last_tool_name', 'message', 'model', 'name', 'pattern', 'result', 'running...', 'status', 'subtype', 'summary', 'system', 'task_notification', 'task_progress', 'task_started', 'task_type', 'text', 'tool', 'tool_use', 'tool_uses', 'total_tokens', 'type', 'unknown', 'usage', '█', '██████', '██░░░░', '░', '░░░░░░']

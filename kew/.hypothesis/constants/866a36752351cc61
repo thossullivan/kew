@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/cli/schema.py
+# hypothesis_version: 6.170.40
+
+['--json', 'Sentinel', 'argument', 'arguments', 'choices', 'cli/exit-codes', 'command', 'commands', 'default', 'exit_codes', 'family', 'flags', 'help', 'hidden', 'is_flag', 'json', 'kew', 'multiple', 'name', 'option', 'options', 'path', 'reference', 'required', 'schema_version', 'type']

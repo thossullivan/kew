@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/model_wait.py
+# hypothesis_version: 6.170.40
+
+['assistant', 'cancelled', 'claude-code', 'completed', 'content', 'failed', 'id', 'init', 'killed', 'message', 'patch', 'result', 'status', 'stopped', 'subtype', 'system', 'task_id', 'task_notification', 'task_started', 'task_updated', 'tool_result', 'tool_use', 'tool_use_id', 'type', 'user', '{']

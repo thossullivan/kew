@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/epic_holds.py
+# hypothesis_version: 6.170.40
+
+[160, ' /', '...', '/', ':', '; ', '@', 'acceptance-disputed', 'admission_refused', 'an unrecorded head', 'budget:', 'budget_preflight', 'ci_pending', 'finding stands', 'findings stand', 'merge_claimed', 'merge_gate_reviewed:', 'merge_gate_touched', 'no output', 'pr_body_unreadable', 'publication_held', 'review_budget', 'review_crash', 'review_launch_failed', 'review_pr_closed', 'review_rate_limited', 'review_retrying', 'review_unparseable', 'sandbox_containment', 'this PR', 'unknown']

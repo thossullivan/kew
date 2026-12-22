@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/host_takeovers.py
+# hypothesis_version: 6.170.40
+
+['address', 'holder', 'host', 'host_lease_lapsed', 'list_audit_events', 'probe_audit_write', 'resource', 'taken_by', 'takeover_id']

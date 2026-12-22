@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/selector.py
+# hypothesis_version: 6.170.40
+
+[5.0, 100, '--json', '--label', '--limit', '--repo', '--state', '50', 'applied', 'body', 'cache-reorder', 'cache_reorder', 'claude-code', 'cluster_keys', 'complex', 'createdAt', 'epic:', 'gh', 'issue', 'labels', 'list', 'medium', 'name', 'number', 'number,title,labels', 'open', 'original_order', 'p?(\\d)', 'policy', 'pr', 'reordered', 'simple', 'tier', 'title', 'view']

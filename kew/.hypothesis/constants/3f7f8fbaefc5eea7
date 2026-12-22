@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_review_rounds.py
+# hypothesis_version: 6.170.40
+
+['BEGIN IMMEDIATE', 'READY', '_T', 'accept_review_round', 'item_id', 'record_review_round', 'retried_at']

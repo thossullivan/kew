@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/model_eol_feed.py
+# hypothesis_version: 6.170.40
+
+[86400.0, 256, 4096, 9007199254740991, 'DATE_PRECISIONS', 'EOL_FEED_SPEC', 'EvaluatedLifecycle', 'FeedDistribution', 'FeedError', 'FeedModelEntry', 'FeedPolicy', 'ModelEolFeed', '[\\x00-\\x1f\\x7f-\\x9f]', 'active', 'aliases', 'announced', 'date_precision', 'distributions', 'earliest', 'evaluate_feed_entry', 'exact', 'extended-access', 'feed generated', 'feed note', 'feed policy', 'feed policy source', 'feed publisher', 'feed source', 'generated', 'https://', 'id', 'legacy', 'min_notice_days', 'model-eol/0.1', 'models', 'note', 'notes', 'ok', 'parse_model_eol_feed', 'policy', 'publisher', 'replacement', 'replacement_note', 'replacement_options', 'retired', 'retiring', 'scheduled', 'shutdown', 'source', 'spec', 'status', 'tentative', 'via', 'watch']

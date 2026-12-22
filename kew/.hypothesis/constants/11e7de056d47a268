@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/model_inventory.py
+# hypothesis_version: 6.170.40
+
+['+00:00', '0.2.0', 'Z', 'count', 'first_seen', 'format', 'generated_at', 'id', 'last_seen', 'model-eol', 'models', 'reported', 'requested', 'source', 'usage', 'usage.first_seen', 'usage.last_seen', 'version']

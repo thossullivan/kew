@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/overlay.py
+# hypothesis_version: 6.170.40
+
+['APPROVED', 'CLOSED', 'COMPLETED', 'MERGED', 'NEEDS_CHANGES', 'NEEDS_FULL', 'READY', 'UNKNOWN', 'adversarial_review', 'agent-failed', 'awaiting_no_change', 'awaiting_publication', 'blocked', 'budget_exceeded', 'budget_stop', 'budget_stopped', 'cancelled', 'done', 'failed', 'failure', 'held', 'in_progress', 'in_review', 'killed', 'pending', 'queued', 'remediating', 'success', 'todo']

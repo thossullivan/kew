@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/plan_run.py
+# hypothesis_version: 6.170.40
+
+[1024, ' (reused)', '%Y%m%d-%H%M%S', ', ', '-', '--quiet', '--show-toplevel', '-e', '..', '.lock', 'agent', 'cat-file', 'complex', 'epic planning', 'executed', 'fetch', 'git', 'origin', 'planning', 'rev-parse']

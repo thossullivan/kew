@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_committed.py
+# hypothesis_version: 6.170.40
+
+[':memory:', '?mode=ro', 'BEGIN', 'RunRecord | None', '_conn', '_read_snapshot_local', '_writer_conn', 'connection', 'sqlite3.Connection']

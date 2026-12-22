@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/exit_signal.py
+# hypothesis_version: 6.170.40
+
+[134, 137, 240, ' | ', ', out of memory', 'SIGABRT', 'SIGKILL', 'incomplete', 'oom', 'permanent', 'resource', 'resource_cap', 'transient', 'wall_clock', 'watchdog_kill']

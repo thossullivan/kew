@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/publication_ignore.py
+# hypothesis_version: 6.170.40
+
+[102, 122, 123, 126, 127, 512, '!', '#', '*', '*?[\\', '-', '.gitignore', '/', '100644', '100755', ':', '?', 'IgnorePattern', 'IgnoreRules', '[', '[:', '\\', '\\/', ']', '^', 'alnum', 'alpha', 'anything', 'backslashreplace', 'blank', 'cntrl', 'digit', 'directories', 'graph', 'latin-1', 'literal', 'lower', 'one', 'parse_gitignore', 'print', 'punct', 'set', 'space', 'star', 'surrogateescape', 'trailing backslash', 'upper', 'utf-8', 'xdigit', 'ï»¿']

@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/evidence.py
+# hypothesis_version: 6.170.40
+
+['append_audit_event', 'artifact_kind', 'attempt_number', 'attested_by_host', 'byte_length', 'compiled_prompt', 'dedup_key', 'detail', 'digest', 'disposition', 'dropped', 'evidence.', 'evidence.artifact', 'evidence_kind', 'evidence_schema', 'expires_at', 'fact', 'facts', 'filtered', 'host', 'item_id', 'locator', 'metric', 'phase', 'preserved', 'producer_kind', 'producer_name', 'producer_version', 'prompt', 'prompt_text', 'raw', 'raw_output', 'reason', 'reasoning', 'refused', 'reverted', 'runner', 'safest_action', 'source', 'storage', 'subject', 'transcript', 'trusted_base_sha', 'unavailable', 'unit', 'value']

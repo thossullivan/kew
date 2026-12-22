@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/linear/tracker.py
+# hypothesis_version: 6.170.40
+
+['In Progress', 'assignee', 'assigneeId', 'backlog', 'body', 'commentCreate', 'comments', 'completed', 'description', 'id', 'identifier', 'input', 'issue', 'issueId', 'issueUpdate', 'issues', 'key', 'labels', 'linear', 'name', 'nodes', 'number', 'started', 'state', 'stateId', 'states', 'success', 'teams', 'title', 'triage', 'type', 'unstarted', 'url', 'viewer']

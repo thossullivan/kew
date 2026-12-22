@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_config.py
+# hypothesis_version: 6.170.40
+
+[400, 403, 404, 409, '.', '/api/config', '/budget', '/effective', '/human_review', '/overridable', '/{field}', 'budget.', 'config', 'config_path', 'default_value', 'effective', 'field', 'fields', 'file_value', 'override', 'reason', 'set_at', 'set_by', 'value', 'value_json', 'web']

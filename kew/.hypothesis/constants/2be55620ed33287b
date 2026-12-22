@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/service/audit.py
+# hypothesis_version: 6.170.40
+
+[30.0, 100, 200, 500, ',', ':', '_db_path', 'actor_id', 'actor_type', 'epic_node_ids', 'epic_ref', 'event', 'event_prefixes', 'id', 'issue_num', 'item_id', 'item_or_issue', 'nodes', 'payload', 'read_chain_head_key', 'read_chain_rows', 'run_id', 'since', 'snapshot', 'until', 'utf-8', '…']

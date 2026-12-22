@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_audit.py
+# hypothesis_version: 6.170.40
+
+['BEGIN', 'BEGIN IMMEDIATE', '_T', 'actor_id', 'actor_type', 'append_audit_event', 'chain_format', 'dedup_key', 'endpoint', 'event', 'id', 'issue_num', 'item_id', 'ledger_id', 'payload', 'policy_hash', 'prev_hash', 'probe_audit_write', 'repo', 'run_id', 'timestamp']

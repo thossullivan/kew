@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/serve/api_fleet.py
+# hypothesis_version: 6.170.40
+
+['/api/fleet', '/status', '/stop', 'fleet']

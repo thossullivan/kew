@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/review_status.py
+# hypothesis_version: 6.170.40
+
+[200, '-X', '-f', 'POST', 'READY', 'api', 'failure', 'gh', 'kew-review', 'pending', 'success']

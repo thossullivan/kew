@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/motion.py
+# hypothesis_version: 6.170.40
+
+['-', '_', 'achieved', 'adversarial_review', 'awaiting_no_change', 'awaiting_publication', 'blocked', 'budget_exceeded', 'budget_limited', 'budget_stop', 'budget_stopped', 'cancelled', 'done', 'epic', 'executing', 'failed', 'failure', 'flawed', 'held', 'idle', 'in_progress', 'in_review', 'killed', 'manual', 'needs_human', 'paused', 'pending', 'pursuing', 'queued', 'refused', 'remediating', 'run', 'running', 'settled', 'success', 'todo', 'unmet', 'waiting_human', 'waiting_kew', 'working']

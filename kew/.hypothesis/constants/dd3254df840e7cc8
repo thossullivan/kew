@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/runner_fields.py
+# hypothesis_version: 6.170.40
+
+[256, 500, ' redacted>', '<redacted-identity>', 'KEW_NEEDS_HUMAN:', 'aborted', 'api_error', 'ascii', 'backslashreplace', 'budget_exceeded', 'budget_stop', 'budget_stopped', 'circuit_breaker', 'completed', 'cost_anomaly', 'end_turn', 'error', 'error_category', 'error_max_budget_usd', 'error_max_turns', 'exception', 'failed', 'incomplete', 'invalid', 'killed', 'length', 'model', 'needs_human', 'oom_probe_status', 'permanent', 'proxy_lost', 'quota_exhausted', 'resource', 'resource_cap_code', 'runner', 'service_tier', 'stop', 'stop_reason', 'subtype', 'success', 'toolUse', 'tool_use', 'transient', 'unspecified', 'watchdog_budget', 'watchdog_kill']

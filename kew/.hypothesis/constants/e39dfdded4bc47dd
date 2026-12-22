@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/ci_fix.py
+# hypothesis_version: 6.170.40
+
+[200, 500, '(truncated)\n', '--body', '--json', '--log-failed', '--repo', 'CI fix', '\\1<redacted>@', 'action_run_id', 'agent', 'attempt', 'body', 'budget_exceeded', 'budget_stop', 'budget_stopped', 'canonical', 'ci-fix', 'ci-fix-attempt-', 'ci-fix.md.j2', 'ci_fix', 'ci_fix_completed', 'ci_fix_max_retries', 'comment', 'dispatch.db', 'error_category', 'executed', 'exit_code', 'failure', 'gh', 'github', 'hard_stop', 'headBranch', 'headRefName', 'headRefOid', 'host', 'item_id', 'linear', 'medium', 'name', 'number', 'outcome', 'policy', 'pr', 'pr_number', 'publication_allowed', 'publication_style', 'reason', 'run', 'stderr', 'stop_reason', 'success', 'timeout', 'title', 'view', 'wall_clock', 'warning']

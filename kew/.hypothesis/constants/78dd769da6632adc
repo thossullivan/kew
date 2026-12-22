@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/journal.py
+# hypothesis_version: 6.170.40
+
+[',', ':', 'UNKNOWN', 'closed', 'counts', 'dispatched', 'edges', 'epic-driver', 'epic_node_status', 'epic_ref', 'external', 'from', 'frontier', 'head_oid', 'held', 'id', 'merge_state', 'merge_state_at', 'merge_state_since', 'merge_state_status', 'merged', 'nodes', 'policy', 'pr_pushed_at', 'pr_url', 'reason', 'schema', 'signal', 'status', 'status_since', 'stuck', 'title', 'to', 'url']

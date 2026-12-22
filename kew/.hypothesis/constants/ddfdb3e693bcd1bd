@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/run_store_merge_queue.py
+# hypothesis_version: 6.170.40
+
+[' ORDER BY id', ':memory:', 'BEGIN IMMEDIATE', '_T', 'behavior_changes', 'claim_merge_entry', 'dropped', 'enqueue_merge', 'enqueued_at', 'expected_base', 'expected_tree', 'failed', 'failure', 'file:', 'head', 'id', 'kind', 'landed', 'landed_mismatch', 'landed_sha', 'mark_merge_reported', 'merge_unknown', 'merged', 'merging', 'owner', 'pr', 'queued', 'reason', 'record_landed_merge', 'record_unknown_merge', 'red_on', 'release_merge_entry', 'removed', 'repo', 'report_token', 'reported_at', 'requeue_merge_entry', 'requeues', 'session', 'settle_merge_entry', 'since', 'state', 'unverified', 'updated_at', 'verified_red']

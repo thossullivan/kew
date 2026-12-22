@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/graph/driver/attention_journal.py
+# hypothesis_version: 6.170.40
+
+['/pull/(\\d+)/?$', 'edges', 'external', 'head_oid', 'id', 'merge_state', 'nodes', 'pr_pushed_at', 'pr_url', 'signal', 'status', 'stuck']

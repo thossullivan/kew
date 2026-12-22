@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/merge_verdict.py
+# hypothesis_version: 6.170.40
+
+['NEEDS_CHANGES', 'READY', '[0-9a-fA-F]{40}', 'actor', 'actor_type', 'corrupt-verdict', 'credential_missing', 'error_category', 'head_sha', 'launch_failed', 'list_audit_events', 'malformed-head', 'merge-verdict', 'needs-changes', 'needs-full', 'pr', 'reason', 'runtime_timeout', 'sandbox_refused', 'unknown-verdict', 'unreadable-ledger', 'verdict', 'verdict_event_id']

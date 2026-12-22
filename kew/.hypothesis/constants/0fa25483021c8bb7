@@ -1,0 +1,4 @@
+# file: /Users/tomsullivan/Projects/kew/.worktrees/agent/issue-42/kew/src/kew/merged_main.py
+# hypothesis_version: 6.170.40
+
+[20.0, 60.0, 5000, '--format=%cI%x09%s', '--short', '\\(#(\\d+)\\)$', 'git', 'log', 'origin/main', 'rev-parse']
