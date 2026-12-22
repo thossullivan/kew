@@ -47,6 +47,7 @@ Normal successful writes, exports, and clean shutdowns return `0`.
 | `export` | Export or purge completed; no matching records | — | Missing database; invalid format, date, or option combination; configuration failure |
 | `finalize` | Run finalized; reconciled run's head claimed | Run state changed before the repair committed | Unknown run or state other than awaiting_publication; reconciled run whose head was not claimed; configuration failure |
 | `gc` | Listing printed; everything listed removed | A listed path or tag could not be removed | Issue or PR state unreadable; open PRs unreadable; unusable or unregistered ledger; work root or ledger scope refused; agent image inventory or runtime unreadable with `--images`; no git checkout with `--apply`; gh or git missing; configuration failure |
+| `govern` | Change eligible for auto-merge; offline proof receipt passed; shadow policy evaluated | Missing proofs, critical escalation, or refused proof receipt | Git diff or tree hash unreadable; `[verify.proof_gate]` unconfigured; configuration failure |
 | `health` | Healthy checks, with advisory warnings allowed | Failed health checks | Missing or unreadable run store; invalid window; configuration failure |
 | `hosts` | Host provisioned and its versions recorded; Named lease dropped | — | Unknown host; recipe kew does not ship; unreachable host; recipe self-check failure; Live lease holder on this machine; lease holder's job not proved stopped; configuration failure |
 | `ingest` | Metrics ingested; clean receiver shutdown | — | Missing, unreadable, or invalid input; ingestion failure; disabled receiver; configuration failure |
@@ -73,6 +74,7 @@ Normal successful writes, exports, and clean shutdowns return `0`.
 | `serve` | Server stopped cleanly; URL printed | — | Unsafe bind refusal; configuration failure |
 | `setup` | Setup completed | Setup check or installation findings | Label preflight unavailable; configuration failure |
 | `settle` | Never-started run reaped and its slot freed | — | Run outside the never-started rule (including an owner of unknown liveness), left unchanged; container removed for a run another process finished meanwhile; missing run; run no longer pending; configuration failure |
+| `shadow` | Shadow status or counterfactual report printed | — | Invalid `--kind`, `--days`, or `--min-samples`; configuration failure |
 | `skills` | Artifacts applied or current; no diff | Local modifications refused; diff found | Unknown artifact or missing selection; configuration failure |
 | `status` | Status read successfully; empty queue | — | Unknown run; invalid request; GitHub query failure; configuration failure |
 | `stop` | Fleet stopped; fleet already stopped | — | Configuration failure |

@@ -108,6 +108,8 @@ nav:
       - merge queue: cli/merge.md
       - approve: cli/approve.md
       - verify: cli/verify.md
+      - govern: cli/govern.md
+      - shadow: cli/shadow.md
     - Epics:
       - epic: cli/epic.md
       - drive: cli/drive.md

@@ -186,6 +186,16 @@ Each run's `estimated_cost_usd` counts toward the model that ran it, regardless 
 
 **Small-sample and honest-null handling.** Rows with 1 or 2 opened PRs are marked `*` in the merge-rate cell; rows with no opened PRs show `—`. Zero-denominator cells always render `—` (em dash), never `0%`. If a model has no opened PRs yet (fresh repo or only failed runs), it still lists with its runs and spend while merge rate, Reviews, and $/merged render `—`. If there are no runs at all in the window, the output renders a single line: `No model activity in the last N days.`
 
+**Quality-weighted performance review.** When `[run_reports]` is enabled and the run-report corpus records per-PR test-integrity observations (or when post-merge quality data is supplied), `kew report --models` expands with five additional columns:
+
+| Column | Definition |
+| --- | --- |
+| **Clean merge** | Merged PRs with zero recorded reverts and zero integrity flags (`clean_merged / opened`) |
+| **Reverts** | Merged PRs recorded as reverted after merge |
+| **Integrity** | Authored PRs carrying one or more test-, invariant-, or formal-spec integrity flags |
+| **$/clean PR** | Total model spend ÷ clean merged PRs |
+| **Grade** | Deterministic non-mutating recommendation (`PROMOTE`, `HOLD`, `DEMOTE`, or `INSUFFICIENT` below 10 opened PRs) |
+
 `--days` and `-o` apply as they do for the spend report. `--models --notify` is rejected with an error (webhook delivery is for the spend report, not the scorecard).
 
 **Illustrative output:**
@@ -320,4 +330,38 @@ kew's own `kew.toml` sets no `project.repo`, so name the repo to export:
 ```bash
 kew report provenance --features frontend/demo/features.toml \
     --out frontend/demo/provenance --repo OWNER/NAME
+```
+
+## Wait-time breakdown (`report waits`)
+
+`kew report waits` measures where admitted work waits across active coding, review and verification, and human approval/merge wait, and names the single largest bottleneck over the window.
+
+```text
+Usage: kew report waits [OPTIONS]
+
+Options:
+  --days INTEGER     Reporting window in days [default: 30]
+  -o, --output PATH  Write report to a file (default: stdout)
+  --json             Print one JSON document on stdout
+```
+
+Each stage reports item sample count, median duration, p90 duration, total duration, and share of total time:
+
+| Stage | What it measures |
+| --- | --- |
+| **Active coding** | Execution duration across authoring runs (`dispatch`) |
+| **Review & verification** | Authoring finish to first `READY` / `READY_WITH_RESIDUALS` review round (or non-authoring review/remediation/CI-fix duration when no review rounds exist) |
+| **Human approval & merge wait** | First ready/authoring handoff to `pr_merged_at` for merged PRs |
+| **Open PR human wait (live)** | Handoff timestamp to current time for PRs still `OPEN` (tracked separately so live queue pressure does not distort merged cycle time) |
+
+Requires a resolved repository; prints `Report repository unavailable. Set project.repo in kew.toml.` and exits `2` when unresolved. Outcome-sync availability follows the same rules as `kew report` (`--json` includes `{"outcome_sync": {"query_failures": N, "stale": true|false}}`).
+
+**Examples:**
+
+```bash
+# Last 30 days wait-time breakdown to stdout
+kew report waits
+
+# Machine-readable JSON for the last 14 days
+kew report waits --days 14 --json
 ```

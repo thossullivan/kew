@@ -122,6 +122,12 @@ These commands take `--json` and print one JSON document on stdout:
 | `kew audit tail --json` | Recent audit events |
 | `kew epic status --json` | Epic progress |
 | `kew epic watch --json` | Epic events that need an operator |
+| `kew report waits --json` | Stage wait-time breakdown and bottleneck |
+| `kew shadow status --json` | Active shadow targets and observation counts |
+| `kew shadow report --json` | Counterfactual shadow agreement and promotion readiness |
+| `kew govern classify --json` | Risk tier, integrity flags, and proof-bundle eligibility |
+| `kew govern verify --json` | Offline `proof-receipt/0.1` verification verdict |
+| `kew govern shadow-policy --json` | Passive counterfactual policy evaluation |
 | `kew skills list --json` | Installed agent skills |
 
 `kew dispatch --json`, `kew run --json` and `kew review --json` print one
