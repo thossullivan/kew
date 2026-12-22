@@ -6818,7 +6818,6 @@ _PACKAGED_AGENT_IMAGE_MANIFEST = {
     "docker/agent-fx.Dockerfile": False,
     "docker/agent-fx-entrypoint.sh": True,
     "docker/extract-artifact.sh": False,
-    "docker/verify-npm-overlay.js": False,
 }
 
 _AGENT_IMAGE_BUILD_INPUTS = tuple(

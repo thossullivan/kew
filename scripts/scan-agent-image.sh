@@ -215,8 +215,8 @@ if [[ ! "$SCAN_TAG" =~ ^(ci-scan|docker-[0123456789abcdef]{12})$ ]]; then
     exit 1
 fi
 IMAGES=(
-    "agent|docker/agent.Dockerfile|kew-agent:${SCAN_TAG}"
-    "agent|docker/agent-codex.Dockerfile|kew-agent-codex:${SCAN_TAG}"
+    "native-agent|docker/agent.Dockerfile|kew-agent:${SCAN_TAG}"
+    "native-agent|docker/agent-codex.Dockerfile|kew-agent-codex:${SCAN_TAG}"
     "native-agent|docker/agent-fx.Dockerfile|kew-agent-fx:${SCAN_TAG}"
 )
 # Derived from the array, never written out. The success line below said "both
@@ -619,6 +619,11 @@ print(os_pkgs, npm_pkgs, rust_pkgs)
             continue
         fi
         if [ "$policy" = "native-agent" ]; then
+            if [ "${npm_pkgs:-0}" -ne 0 ]; then
+                echo "scan-agent-image.sh: trivy inventoried ${npm_pkgs} npm packages in $image_id — native agent images must be Node-free (expected 0 npm packages)." >&2
+                image_failed "inventoried ${npm_pkgs} npm packages in a Node-free native agent image"
+                continue
+            fi
             echo "    scanner read $os_pkgs OS packages (Node-free native runner)"
         else
             if [ "${npm_pkgs:-0}" -lt "$MIN_NPM_PACKAGES" ]; then
