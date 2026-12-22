@@ -1238,7 +1238,7 @@ def _refused_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
         failure_layer="image",
         error_category="sandbox_refused",
         reason=(
-            "image kew-agent:docker-d07f33480fbe is not present in the local "
+            "image kew-agent:docker-a7ac435cb5a6 is not present in the local "
             "container runtime"
         ),
     )
