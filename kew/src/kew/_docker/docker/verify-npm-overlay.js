@@ -21,6 +21,7 @@ const BUNDLE = process.argv[2] || "/usr/lib/node_modules/npm/node_modules";
 const MIN_BUNDLE_ENTRIES = 50;
 const EXPECTED = {
   "brace-expansion": "5.0.11",
+  "http-cache-semantics": "4.3.0",
   "ip-address": "10.3.1",
   tar: "7.5.24",
   undici: "6.29.1",
@@ -156,6 +157,14 @@ fs.rmSync(work, { recursive: true, force: true });
 // ip-address: the proxy/agent path npm uses to reach a registry.
 const { Address4 } = load("ip-address");
 assert.strictEqual(new Address4("192.168.1.1").correctForm(), "192.168.1.1", "ip-address is broken");
+
+// http-cache-semantics: npm's make-fetch-happen cache validator.
+const CachePolicy = load("http-cache-semantics");
+const policy = new CachePolicy(
+  { url: "/pkg", method: "GET", headers: {} },
+  { status: 200, headers: { "cache-control": "max-age=60" } }
+);
+assert.strictEqual(policy.storable(), true, "http-cache-semantics is broken");
 
 exerciseUndici().then(
   () => {
