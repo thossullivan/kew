@@ -182,6 +182,51 @@ def test_routing_catalog_and_free_models_loads(tmp_path: Path) -> None:
         load_config(config_path=_write_config(tmp_path, model), env={})
 
 
+def test_priced_new_route_keeps_its_registry_gap_advisory(tmp_path: Path) -> None:
+    toml = _write_config(tmp_path, NEW_MODEL)
+    with toml.open("a", encoding="utf-8") as config_file:
+        config_file.write(f'\n[pricing.overrides]\n"{NEW_MODEL}" = [1.0, 2.0]\n')
+    config = load_config(config_path=toml, env={})
+    overrides = build_pricing_overrides(config.pricing.overrides)
+    assert (
+        estimate_cost(
+            NEW_MODEL, input_tokens=10**6, output_tokens=10**6, overrides=overrides
+        )
+        == 3.0
+    )
+    assert check_lifecycle([NEW_MODEL], config.model_eol.snapshot_models) == [
+        f"{NEW_MODEL}: registry gap (no curated lifecycle row)"
+    ]
+
+
+def test_only_usable_prices_allow_a_route_without_a_row(tmp_path: Path) -> None:
+    toml = _write_config(tmp_path, NEW_MODEL)
+    routing = toml.read_text(encoding="utf-8")
+    for rates in ("[]", "[1.0]", "[0, 0]", "[-1, 2]", "[nan, 1]", "[1, inf]"):
+        toml.write_text(
+            f'{routing}\n[pricing.overrides]\n"{NEW_MODEL}" = {rates}\n',
+            encoding="utf-8",
+        )
+        with pytest.raises(ConfigError) as excinfo:
+            load_config(config_path=toml, env={})
+        assert "[pricing.overrides]" in excinfo.value.fix
+    toml.write_text(
+        f'{routing}\n[pricing.overrides]\n"{NEW_MODEL}" = [true, false]\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="pricing.overrides"):
+        load_config(config_path=toml, env={})
+
+
+def test_pricing_override_does_not_waive_retirement(tmp_path: Path) -> None:
+    toml = _write_config(tmp_path, "claude-opus-4")
+    with toml.open("a", encoding="utf-8") as config_file:
+        config_file.write('\n[pricing.overrides]\n"claude-opus-4" = [1.0, 2.0]\n')
+    with pytest.raises(ConfigError, match="model is retired"):
+        load_config(config_path=toml, env={})
+    load_config(config_path=toml, env={}, allow_retired=True)
+
+
 def test_routed_lifecycle_rule_reads_the_snapshot_path_override(
     tmp_path: Path,
 ) -> None:

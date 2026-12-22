@@ -13,6 +13,7 @@ import shutil
 import subprocess
 from collections.abc import Sequence
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -20,6 +21,7 @@ from kew.subprocess_utils import TOOL_PATHS, preflight_tools, run_bytes
 
 if TYPE_CHECKING:
     from kew.audit_chain import ChainResult, ChainRow
+    from kew.model_eol_snapshot import RegistryRow
 
 _logger = logging.getLogger(__name__)
 _BOUNDARY_TIMEOUT = 15.0
@@ -164,6 +166,68 @@ def verify_audit_chain_preferred(rows: Sequence[ChainRow]) -> ChainResult:
             count=int(count_raw) if isinstance(count_raw, int) else len(rows),
         )
     return verify_chain(list(rows))
+
+
+def _decode_eol_rows(raw: bytes, payload: Any) -> tuple[RegistryRow, ...]:
+    """Require one sorted row per input id or alias before trusting the response."""
+    from pydantic import TypeAdapter
+
+    from kew.model_eol_snapshot import RegistryRow
+
+    rows = TypeAdapter(tuple[RegistryRow, ...]).validate_json(raw, strict=True)
+    names = sorted(
+        name
+        for model in payload["models"]
+        for name in (model["id"], *model.get("aliases", ()))
+    )
+    if [row.id for row in rows] != names or len(set(names)) != len(names):
+        raise ValueError("unexpected model ids or aliases")
+    statuses = {"ok", "watch", "scheduled", "retiring", "retired"}
+    if any(row.status not in statuses for row in rows):
+        raise ValueError("invalid lifecycle status")
+    return rows
+
+
+def eval_eol_feed_via_boundary(
+    payload: Any,
+    *,
+    via: str | None = None,
+    days: int = 90,
+    now_utc: datetime | None = None,
+    require_https_evidence: bool = True,
+) -> tuple[RegistryRow, ...] | None:
+    """Return evaluated rows, raise FeedError on rejection, or signal fallback."""
+    from kew.model_eol_feed import FeedError
+
+    args = ["eval-eol-feed", "--days", str(days)]
+    if via is not None:
+        args.extend(["--via", via])
+    if now_utc is not None:
+        args.extend(["--now", now_utc.astimezone(UTC).isoformat()])
+    if not require_https_evidence:
+        args.append("--allow-http-evidence")
+    try:
+        data = json.dumps(payload, allow_nan=False).encode()
+    except (TypeError, ValueError, RecursionError) as exc:
+        _logger.warning("kew-boundary eval-eol-feed input encoding failed: %s", exc)
+        return None
+    proc = _invoke_boundary(args, stdin=data)
+    if proc is None:
+        return None
+    if proc.returncode == 1:
+        raise FeedError(proc.stderr.decode(errors="replace").strip() or "invalid feed")
+    if proc.returncode != 0:
+        _logger.warning(
+            "kew-boundary eval-eol-feed exited %d: %s",
+            proc.returncode,
+            proc.stderr.decode(errors="replace").strip(),
+        )
+        return None
+    try:
+        return _decode_eol_rows(proc.stdout, payload)
+    except (ValueError, TypeError, KeyError) as exc:
+        _logger.warning("kew-boundary eval-eol-feed returned invalid rows: %s", exc)
+        return None
 
 
 def tree_hash_via_boundary(

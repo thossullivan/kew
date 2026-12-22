@@ -1,7 +1,8 @@
 """Differential Hypothesis parity checks between Rust `kew-boundary` and Python.
 
-Run via:
-    KEW_BOUNDARY_BIN=/path/to/kew-boundary uv run python ../crates/kew-boundary/scripts/check_parity.py
+Set KEW_BOUNDARY_BIN to the built binary. From kew/ run
+`uv run python ../crates/kew-boundary/scripts/check_parity.py`.
+Pass --eol-only to run the lifecycle checks in isolation.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -21,6 +23,7 @@ from hypothesis import strategies as st
 
 from kew import _ed25519
 from kew._boundary import (
+    eval_eol_feed_via_boundary,
     tree_hash_via_boundary,
     verify_audit_chain_via_boundary,
     verify_ed25519_via_boundary,
@@ -34,6 +37,7 @@ from kew.audit_chain import (
     entry_hash,
     verify_chain,
 )
+from kew.model_eol_feed import FeedError, feed_to_registry_rows, parse_model_eol_feed
 from kew.proof_gate import (
     ProofArtifactRef,
     ProofReceipt,
@@ -49,7 +53,7 @@ from kew.security_gate import (
     canonical_security_receipt_signing_bytes,
     verify_security_receipt_signature,
 )
-from kew.subprocess_utils import TOOL_PATHS, preflight_tools
+from kew.subprocess_utils import TOOL_PATHS, preflight_tools, run_bytes
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -70,7 +74,10 @@ def _rfc8032_sign(seed: bytes, message: bytes) -> tuple[bytes, bytes]:
     a |= 1 << 254
     prefix = digest[32:]
     pub = _encode_point(_ed25519._scalar_mult(a, _ed25519._BASE_POINT))
-    r = int.from_bytes(hashlib.sha512(prefix + message).digest(), "little") % _ed25519._L
+    r = (
+        int.from_bytes(hashlib.sha512(prefix + message).digest(), "little")
+        % _ed25519._L
+    )
     r_enc = _encode_point(_ed25519._scalar_mult(r, _ed25519._BASE_POINT))
     k = (
         int.from_bytes(hashlib.sha512(r_enc + pub + message).digest(), "little")
@@ -86,7 +93,9 @@ def _configure_boundary_binary() -> Path:
         path = Path(raw).resolve()
     else:
         target_dir = Path(
-            os.environ.get("CARGO_TARGET_DIR", REPO_ROOT / "crates" / "kew-boundary" / "target")
+            os.environ.get(
+                "CARGO_TARGET_DIR", REPO_ROOT / "crates" / "kew-boundary" / "target"
+            )
         )
         path = target_dir / "release" / "kew-boundary"
     if not path.is_file():
@@ -294,7 +303,8 @@ def _compare_extractors(
         check=False,
     )
     assert res_rs.returncode == expect_code, (
-        f"rust extract-artifact exited {res_rs.returncode} != {expect_code}: {res_rs.stderr}"
+        f"rust extract-artifact exited {res_rs.returncode} != {expect_code}: "
+        f"{res_rs.stderr}"
     )
     if shutil.which("jq") and shutil.which("sha256sum"):
         res_sh = subprocess.run(
@@ -306,7 +316,8 @@ def _compare_extractors(
             check=False,
         )
         assert res_sh.returncode == expect_code, (
-            f"bash extract-artifact exited {res_sh.returncode} != {expect_code}: {res_sh.stderr}"
+            f"bash extract-artifact exited {res_sh.returncode} != {expect_code}: "
+            f"{res_sh.stderr}"
         )
         if expect_code == 0:
             doc_rs = json.loads((out_rs / MANIFEST_NAME).read_text(encoding="utf-8"))
@@ -325,7 +336,8 @@ def _check_extract_artifact_parity(binary: Path) -> None:
         tmp = Path(td)
 
         # 1. Mixed workspace: committed, staged, unstaged, untracked, exec, rename,
-        # unusual names (spaces, quotes, non-ASCII, newline, pathspec magic), dedup blobs.
+        # unusual names (spaces, quotes, non-ASCII, newline, pathspec magic),
+        # dedup blobs.
         s1 = tmp / "mixed"
         s1.mkdir()
         repo, base = _make_git_repo(
@@ -373,7 +385,7 @@ def _check_extract_artifact_parity(binary: Path) -> None:
         verdict = filter_artifact(artifact, existing_modes={}, destination_paths=[])
         assert {r.rule for r in verdict.rejections} == {"colon"}
 
-        # 2. Non-empty output dir -> exit 7; bad base -> exit 4; inside checkout -> exit 11.
+        # 2. Non-empty output dir, bad base and output inside the checkout.
         res_nonempty = subprocess.run(
             [str(binary), "extract-artifact", base, str(out_rs)],
             cwd=repo,
@@ -382,7 +394,9 @@ def _check_extract_artifact_parity(binary: Path) -> None:
             check=False,
         )
         assert res_nonempty.returncode == 7
-        _compare_extractors(binary, repo, "not-a-commit", s1 / "bad-base", expect_code=4)
+        _compare_extractors(
+            binary, repo, "not-a-commit", s1 / "bad-base", expect_code=4
+        )
         res_inside = subprocess.run(
             [str(binary), "extract-artifact", base, str(repo / "nested-out")],
             cwd=repo,
@@ -443,12 +457,121 @@ def _check_extract_artifact_parity(binary: Path) -> None:
         _compare_extractors(binary, repo6, base6, s6 / "out", expect_code=6)
 
 
+def _compare_eol(
+    payload: dict,
+    *,
+    via: str | None = None,
+    days: int = 90,
+    allow_http: bool = False,
+    invalid: bool = False,
+) -> None:
+    now = datetime.fromisoformat("2026-03-01T01:30:00.123456+02:00")
+    args = ["kew-boundary", "eval-eol-feed", "--now", now.isoformat()]
+    if days != 90:
+        args.extend(["--days", str(days)])
+    if via is not None:
+        args.extend(["--via", via])
+    if allow_http:
+        args.append("--allow-http-evidence")
+    proc = run_bytes(args, stdin=json.dumps(payload).encode())
+    try:
+        feed = parse_model_eol_feed(payload, now_utc=now, check_future_generated=True)
+        rows = feed_to_registry_rows(
+            feed, via=via, days=days, now_utc=now, require_https_evidence=not allow_http
+        )
+    except FeedError:
+        assert invalid, payload
+        assert proc.returncode == 1 and proc.stderr and not proc.stdout, (payload, proc)
+        return
+    assert not invalid, payload
+    assert proc.returncode == 0, proc.stderr
+    expected = json.loads(json.dumps([asdict(row) for row in rows]))
+    assert json.loads(proc.stdout) == expected, (args, payload, proc.stdout, expected)
+    assert (
+        eval_eol_feed_via_boundary(
+            payload,
+            via=via,
+            days=days,
+            now_utc=now,
+            require_https_evidence=not allow_http,
+        )
+        == rows
+    )
+
+
+def _check_eol_parity() -> None:
+    feed = {
+        "spec": "model-eol/0.1",
+        "publisher": "Example",
+        "generated": "2026-03-01T01:00:00.1234567+02:00",
+        "source": "https://example.org/feed",
+        "policy": {"min_notice_days": 10, "source": "https://example.org/policy"},
+        "models": [
+            {"id": "z", "aliases": ["b", "a"], "replacement": "new"},
+            {"id": "watch", "announced": "2026-02-01"},
+            {"id": "today", "shutdown": "2026-02-28", "date_precision": "exact"},
+            {
+                "id": "soon",
+                "shutdown": "2026-03-02",
+                "date_precision": "earliest",
+                "replacement_options": ["next", "other"],
+                "source": "https://example.org/soon",
+                "distributions": [
+                    {
+                        "via": "partner",
+                        "status": "retired",
+                        "source": "https://example.org/partner",
+                    },
+                    {"via": "local", "status": "extended-access"},
+                ],
+            },
+            {"id": "later", "shutdown": "2027-01-01"},
+            {"id": "past", "shutdown": "2026-02-27"},
+            {"id": "estimate", "shutdown": "2025-01-01", "date_precision": "tentative"},
+        ],
+    }
+    _compare_eol(feed)
+    _compare_eol(feed, via="partner")
+    _compare_eol(feed, via="local")
+    _compare_eol(feed, days=1, via="unknown")
+    _compare_eol({**feed, "source": "http://example.org"}, allow_http=True)
+    _compare_eol(
+        {
+            "spec": feed["spec"],
+            "publisher": "X",
+            "generated": feed["generated"],
+            "models": [],
+        }
+    )
+    for change in (
+        {"spec": "model-eol/0.2"},
+        {"extra": False},
+        {"generated": "2026-03-01T23:30:00.123457Z"},
+        {"source": "http://example.org"},
+        {"models": [{"id": "bad", "shutdown": "2026-02-29"}]},
+        {"models": [{"id": "x", "aliases": ["y"]}, {"id": "y"}]},
+        {"models": [{"id": "x"}, {"id": "x"}]},
+        {"models": [{"id": "x", "aliases": ["a", "a"]}]},
+        {"models": [{**feed["models"][-1], "announced": "2024-12-01"}]},
+    ):
+        _compare_eol({**feed, **change}, invalid=True)
+    for args in (["--via"], ["--now", "today"], ["--days", "1.5"], ["--bogus"]):
+        proc = run_bytes(["kew-boundary", "eval-eol-feed", *args], stdin=b"{}")
+        assert proc.returncode == 2 and proc.stderr and not proc.stdout, proc
+    proc = run_bytes(["kew-boundary", "eval-eol-feed"], stdin=b"{")
+    assert proc.returncode == 1 and proc.stderr and not proc.stdout, proc
+
+
 def main() -> int:
     binary = _configure_boundary_binary()
     version = subprocess.run(
         [str(binary), "--version"], capture_output=True, text=True, check=True
     ).stdout.strip()
     print(f"Checking Rust/Python parity against {version} ({binary})...")
+    _check_eol_parity()
+    if sys.argv[1:] == ["--eol-only"]:
+        print("✓ Model lifecycle parity checks passed!")
+        return 0
     _check_ed25519_parity()
     _check_receipt_parity()
     _check_audit_chain_parity()

@@ -389,6 +389,29 @@ default = "claude-code"       # Required routing value; no source default
 # complex = { runner = "claude-code", model = "claude-opus-4-6" } # Intentional example
 ```
 
+### Routing a new model before a catalog release {#day-0-routing}
+
+Use the same model id in `[routing]` and `[pricing.overrides]`.
+Replace the example id and prices with your provider's values.
+
+```toml
+[routing]
+default = { runner = "claude-code", model = "claude-example" }
+
+[pricing.overrides]
+"claude-example" = [3.0, 15.0]
+```
+
+Enter numeric rates in USD per million tokens, with the input rate first and the output rate second.
+Both rates must be finite and nonnegative.
+At least one rate must be positive.
+Without a lifecycle row, kew requires this override for paid routes.
+Free local models such as `ollama/*` remain exempt.
+
+`kew model-eol check` and `kew doctor` still report a `registry gap` until the registry covers the model.
+A pricing override cannot waive retirement.
+Remove the override when you want to use the catalog price.
+
 ### Silent runs (`[agent] no_output_minutes`) {#agent-no-output-minutes}
 
 Beside `timeout_minutes`, `[agent]` takes `no_output_minutes` (default `15`).

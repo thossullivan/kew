@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,91 @@ def _install_fake_boundary(
     shim.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
     shim.chmod(0o755)
     monkeypatch.setitem(TOOL_PATHS, "kew-boundary", str(shim))
+
+
+def test_refresh_uses_boundary_rows_once_per_model_and_matches_aliases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kew.model_refresh import refresh_catalog
+
+    _install_fake_boundary(
+        tmp_path,
+        monkeypatch,
+        """
+import json, sys
+if sys.argv[1] != "eval-eol-feed":
+    sys.exit(2)
+model = json.load(sys.stdin)["models"][0]
+print(json.dumps([
+    dict(id=name, provider="anthropic", status="watch", shutdown=None,
+         replacement=None, date_precision=None, evidence=[])
+    for name in sorted([model["id"], *model["aliases"]])
+]))
+""",
+    )
+    feed = tmp_path / "feed.json"
+    feed.write_text(
+        json.dumps(
+            {
+                "spec": "model-eol/0.1",
+                "publisher": "Anthropic",
+                "generated": "2025-01-01T00:00:00Z",
+                "models": [{"id": "new", "aliases": ["claude-sonnet-5", "extra"]}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    catalog = Path(__file__).parent / "fixtures/model_catalog/catalog.json"
+    result = refresh_catalog(
+        json.loads(catalog.read_text(encoding="utf-8")),
+        eol_feeds=[str(feed)],
+        include_openrouter=False,
+    )
+    assert result.payload["models"][0]["lifecycle"]["status"] == "watch"
+    assert result.new_ids == []
+
+
+@pytest.mark.parametrize("body", ["raise SystemExit(2)", "print('bad')", "print('[]')"])
+def test_unexpected_feed_boundary_results_warn_and_use_python(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    body: str,
+) -> None:
+    from kew.model_eol_feed import parse_and_evaluate_feed
+
+    _install_fake_boundary(tmp_path, monkeypatch, body)
+    rows = parse_and_evaluate_feed(
+        {
+            "spec": "model-eol/0.1",
+            "publisher": "Example",
+            "generated": "2024-01-01T00:00:00Z",
+            "models": [{"id": "m", "shutdown": "2024-01-03"}],
+        },
+        now_utc=datetime(2024, 1, 1, tzinfo=UTC),
+        days=1,
+    )
+    assert [row.status for row in rows] == ["scheduled"]
+    assert "eval-eol-feed" in caplog.text
+
+
+def test_boundary_feed_rejection_is_final(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kew.model_eol_feed import FeedError, parse_and_evaluate_feed
+
+    _install_fake_boundary(
+        tmp_path, monkeypatch, 'import sys\nsys.exit("invalid feed from boundary")'
+    )
+    with pytest.raises(FeedError, match="invalid feed from boundary"):
+        parse_and_evaluate_feed(
+            {
+                "spec": "model-eol/0.1",
+                "publisher": "Example",
+                "generated": "2024-01-01T00:00:00Z",
+                "models": [],
+            }
+        )
 
 
 def test_boundary_bridge_returns_none_when_binary_absent(

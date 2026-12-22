@@ -1,7 +1,7 @@
 """Offline ``model-eol/0.1`` feed parser and 5-step lifecycle evaluator.
 
-Validates JSON documents against the ``model-eol/0.1`` schema and evaluates
-model lifecycle status strictly offline with standard-library code only.
+Prefer the Rust evaluator for complete feeds. The Python parser and
+evaluator remain independent, offline implementations.
 """
 
 from __future__ import annotations
@@ -590,6 +590,37 @@ def feed_to_registry_rows(
     return tuple(rows)
 
 
+def parse_and_evaluate_feed(
+    payload: Any,
+    *,
+    via: str | None = None,
+    days: int = DEFAULT_RETIRING_DAYS,
+    now_utc: datetime | None = None,
+    require_https_evidence: bool = True,
+) -> tuple[RegistryRow, ...]:
+    """Validate a feed and expand its rows using one UTC reference time."""
+    from kew._boundary import eval_eol_feed_via_boundary
+
+    now = datetime.now(UTC) if now_utc is None else now_utc.astimezone(UTC)
+    rows = eval_eol_feed_via_boundary(
+        payload,
+        via=via,
+        days=days,
+        now_utc=now,
+        require_https_evidence=require_https_evidence,
+    )
+    if rows is not None:
+        return rows
+    feed = parse_model_eol_feed(payload, now_utc=now, check_future_generated=True)
+    return feed_to_registry_rows(
+        feed,
+        via=via,
+        days=days,
+        now_utc=now,
+        require_https_evidence=require_https_evidence,
+    )
+
+
 __all__ = [
     "DATE_PRECISIONS",
     "DEFAULT_RETIRING_DAYS",
@@ -603,5 +634,6 @@ __all__ = [
     "ModelEolFeed",
     "evaluate_feed_entry",
     "feed_to_registry_rows",
+    "parse_and_evaluate_feed",
     "parse_model_eol_feed",
 ]
