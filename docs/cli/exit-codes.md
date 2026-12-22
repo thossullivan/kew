@@ -74,7 +74,7 @@ Normal successful writes, exports, and clean shutdowns return `0`.
 | `serve` | Server stopped cleanly; URL printed | — | Unsafe bind refusal; configuration failure |
 | `setup` | Setup completed | Setup check or installation findings | Label preflight unavailable; configuration failure |
 | `settle` | Never-started run reaped and its slot freed | — | Run outside the never-started rule (including an owner of unknown liveness), left unchanged; container removed for a run another process finished meanwhile; missing run; run no longer pending; configuration failure |
-| `shadow` | Shadow status or counterfactual report printed | — | Invalid `--kind`, `--days`, or `--min-samples`; configuration failure |
+| `shadow` | Printed status or report, or ran `shadow settle` with zero or more updates | — | Missing or blank `--pr-url`, missing or invalid `--outcome`, journal I/O failure during settlement, or invalid `--kind`, `--days`, or `--min-samples` |
 | `skills` | Artifacts applied or current; no diff | Local modifications refused; diff found | Unknown artifact or missing selection; configuration failure |
 | `status` | Status read successfully; empty queue | — | Unknown run; invalid request; GitHub query failure; configuration failure |
 | `stop` | Fleet stopped; fleet already stopped | — | Configuration failure |
