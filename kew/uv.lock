@@ -402,7 +402,6 @@ source = { editable = "." }
 dependencies = [
     { name = "jinja2" },
     { name = "pydantic" },
-    { name = "rich" },
     { name = "typer" },
 ]
 
@@ -438,7 +437,6 @@ requires-dist = [
     { name = "fastapi", marker = "extra == 'serve'", specifier = ">=0.115" },
     { name = "jinja2", specifier = ">=3.1.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
-    { name = "rich", specifier = ">=13.0.0" },
     { name = "typer", specifier = ">=0.15.0" },
     { name = "uvicorn", marker = "extra == 'serve'", specifier = ">=0.34" },
 ]
