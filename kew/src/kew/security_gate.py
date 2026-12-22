@@ -133,15 +133,13 @@ def parse_security_receipt(raw: bytes | str) -> SecurityReceipt:
     return SecurityReceipt.model_validate_json(text)
 
 
-def compute_git_tree_sha256(
-    repo_dir: Path,
-    commit: str = "HEAD",
+def _compute_git_tree_sha256_python(
+    root: Path,
+    commit: str,
     *,
-    exclude_paths: Sequence[str] = (".kew/security-receipt.json",),
-    env: dict[str, str] | None = None,
+    exclude_paths: Sequence[str],
+    env: dict[str, str] | None,
 ) -> str:
-    """Compute cycle-free SHA-256 of ``git ls-tree -r --full-tree -z <commit>``."""
-    root = repo_dir.resolve()
     proc = run_bytes(
         [
             "git",
@@ -184,6 +182,28 @@ def compute_git_tree_sha256(
         hasher.update(record)
         hasher.update(b"\x00")
     return hasher.hexdigest()
+
+
+def compute_git_tree_sha256(
+    repo_dir: Path,
+    commit: str = "HEAD",
+    *,
+    exclude_paths: Sequence[str] = (".kew/security-receipt.json",),
+    env: dict[str, str] | None = None,
+) -> str:
+    """Compute cycle-free SHA-256 of ``git ls-tree -r --full-tree -z <commit>``."""
+    root = repo_dir.resolve()
+    if env is None:
+        from kew._boundary import tree_hash_via_boundary
+
+        rust_digest = tree_hash_via_boundary(
+            root, commit=commit, exclude_paths=exclude_paths
+        )
+        if rust_digest is not None:
+            return rust_digest
+    return _compute_git_tree_sha256_python(
+        root, commit, exclude_paths=exclude_paths, env=env
+    )
 
 
 def canonical_security_receipt_signing_bytes(

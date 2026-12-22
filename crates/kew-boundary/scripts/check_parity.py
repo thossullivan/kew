@@ -45,8 +45,8 @@ from kew.publication_filter import filter_artifact
 from kew.security_gate import (
     SecurityReceipt,
     SeverityCounts,
+    _compute_git_tree_sha256_python,
     canonical_security_receipt_signing_bytes,
-    compute_git_tree_sha256,
     verify_security_receipt_signature,
 )
 from kew.subprocess_utils import TOOL_PATHS, preflight_tools
@@ -103,13 +103,13 @@ def _configure_boundary_binary() -> Path:
 )
 def _check_ed25519_parity(seed: bytes, message: bytes) -> None:
     pub, sig = _rfc8032_sign(seed, message)
-    py_ok = _ed25519.verify_ed25519(pub, message, sig)
+    py_ok = _ed25519.verify_ed25519_python(pub, message, sig)
     rs_ok = verify_ed25519_via_boundary(pub, message, sig)
     assert py_ok is True
     assert rs_ok is True
 
     tampered = message + b"\x00"
-    assert _ed25519.verify_ed25519(pub, tampered, sig) is False
+    assert _ed25519.verify_ed25519_python(pub, tampered, sig) is False
     assert verify_ed25519_via_boundary(pub, tampered, sig) is False
 
 
@@ -241,7 +241,9 @@ def _check_audit_chain_parity(
 
 def _check_tree_hash_parity() -> None:
     excludes = (".kew/security-receipt.json",)
-    py_hash = compute_git_tree_sha256(REPO_ROOT, commit="HEAD", exclude_paths=excludes)
+    py_hash = _compute_git_tree_sha256_python(
+        REPO_ROOT.resolve(), commit="HEAD", exclude_paths=excludes, env=None
+    )
     rs_hash = tree_hash_via_boundary(REPO_ROOT, commit="HEAD", exclude_paths=excludes)
     assert rs_hash == py_hash, f"tree-hash mismatch: py={py_hash} rs={rs_hash}"
 

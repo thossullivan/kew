@@ -109,3 +109,81 @@ sys.exit(2)
     }
 
     assert tree_hash_via_boundary(tmp_path) == "c" * 64
+
+
+def test_ed25519_tree_hash_and_audit_chain_prefer_boundary_and_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kew._boundary import boundary_status, verify_audit_chain_preferred
+    from kew._ed25519 import verify_ed25519
+    from kew.security_gate import compute_git_tree_sha256
+
+    calls_log = tmp_path / "calls.log"
+    script = f"""
+import json, pathlib, sys
+log = pathlib.Path({str(calls_log)!r})
+cmd = sys.argv[1]
+with log.open("a", encoding="utf-8") as fh:
+    fh.write(cmd + "\\n")
+if cmd == "--version":
+    print("kew-boundary 0.1.0")
+    sys.exit(0)
+if cmd == "verify-ed25519":
+    sys.exit(0 if sys.stdin.buffer.read() == b"rust-path" else 1)
+if cmd == "tree-hash":
+    print("d" * 64)
+    sys.exit(0)
+if cmd == "verify-audit-chain":
+    rows = json.loads(sys.stdin.read())
+    print(json.dumps({{
+        "ok": True,
+        "broken_at_id": None,
+        "head_hash": "e" * 64,
+        "count": len(rows),
+    }}))
+    sys.exit(0)
+sys.exit(2)
+"""
+    _install_fake_boundary(tmp_path, monkeypatch, script)
+
+    status = boundary_status()
+    assert status["backend"] == "rust"
+    assert status["version"] == "kew-boundary 0.1.0"
+
+    assert verify_ed25519(b"\x01" * 32, b"rust-path", b"\x02" * 64) is True
+    assert compute_git_tree_sha256(tmp_path) == "d" * 64
+
+    row = ChainRow(
+        id=1,
+        timestamp="2026-12-22T00:00:00+00:00",
+        event="dispatch.start",
+        run_id="r1",
+        issue_num=1,
+        repo="o/r",
+        actor_type="host",
+        actor_id="kew",
+        endpoint=None,
+        policy_hash=None,
+        payload=None,
+        prev_hash=GENESIS_PREV,
+        chain_format=CHAIN_FORMAT_LEGACY,
+    )
+    chain_res = verify_audit_chain_preferred([row])
+    assert chain_res.ok is True
+    assert chain_res.head_hash == "e" * 64
+    assert calls_log.read_text(encoding="utf-8").splitlines() == [
+        "--version",
+        "verify-ed25519",
+        "tree-hash",
+        "verify-audit-chain",
+    ]
+
+    monkeypatch.delitem(TOOL_PATHS, "kew-boundary", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    fallback_status = boundary_status()
+    assert fallback_status["backend"] == "python"
+    assert fallback_status["path"] is None
+    assert verify_ed25519(b"\x01" * 32, b"rust-path", b"\x02" * 64) is False
+    fallback_chain = verify_audit_chain_preferred([row])
+    assert fallback_chain.ok is True
+    assert fallback_chain.head_hash != "e" * 64

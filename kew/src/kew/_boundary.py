@@ -9,14 +9,17 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import subprocess
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from kew.audit_chain import ChainRow
 from kew.subprocess_utils import TOOL_PATHS, preflight_tools, run_bytes
+
+if TYPE_CHECKING:
+    from kew.audit_chain import ChainResult, ChainRow
 
 _logger = logging.getLogger(__name__)
 _BOUNDARY_TIMEOUT = 15.0
@@ -25,6 +28,8 @@ _BOUNDARY_TIMEOUT = 15.0
 def _ensure_boundary_tool() -> bool:
     if "kew-boundary" in TOOL_PATHS:
         return True
+    if shutil.which("kew-boundary") is None:
+        return False
     try:
         preflight_tools(required=())
     except (OSError, RuntimeError, ValueError) as exc:
@@ -47,6 +52,18 @@ def _invoke_boundary(
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         _logger.warning("kew-boundary invocation failed (%s): %s", args[0], exc)
         return None
+
+
+def boundary_status() -> dict[str, Any]:
+    """Report whether the constant-time Rust ``kew-boundary`` verifier is active."""
+    if not _ensure_boundary_tool():
+        return {"backend": "python", "path": None, "version": None}
+    path = TOOL_PATHS.get("kew-boundary")
+    proc = _invoke_boundary(["--version"])
+    version: str | None = None
+    if proc is not None and proc.returncode == 0:
+        version = proc.stdout.decode("utf-8", errors="replace").strip() or None
+    return {"backend": "rust", "path": path, "version": version}
 
 
 def verify_ed25519_via_boundary(
@@ -129,6 +146,24 @@ def verify_audit_chain_via_boundary(
         )
         return None
     return parsed if isinstance(parsed, dict) else None
+
+
+def verify_audit_chain_preferred(rows: Sequence[ChainRow]) -> ChainResult:
+    """Verify *rows* via ``kew-boundary`` when available, else pure Python."""
+    from kew.audit_chain import ChainResult, verify_chain
+
+    boundary = verify_audit_chain_via_boundary(rows)
+    if boundary is not None and isinstance(boundary.get("ok"), bool):
+        broken_raw = boundary.get("broken_at_id")
+        head_raw = boundary.get("head_hash")
+        count_raw = boundary.get("count")
+        return ChainResult(
+            ok=boundary["ok"],
+            broken_at_id=int(broken_raw) if isinstance(broken_raw, int) else None,
+            head_hash=str(head_raw) if isinstance(head_raw, str) else None,
+            count=int(count_raw) if isinstance(count_raw, int) else len(rows),
+        )
+    return verify_chain(list(rows))
 
 
 def tree_hash_via_boundary(
