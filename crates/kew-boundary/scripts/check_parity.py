@@ -9,8 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -38,6 +40,8 @@ from kew.proof_gate import (
     canonical_proof_receipt_signing_bytes,
     verify_proof_receipt_signature,
 )
+from kew.publication_artifact import MANIFEST_NAME, WORKSPACE_SCOPE, read_artifact
+from kew.publication_filter import filter_artifact
 from kew.security_gate import (
     SecurityReceipt,
     SeverityCounts,
@@ -242,6 +246,201 @@ def _check_tree_hash_parity() -> None:
     assert rs_hash == py_hash, f"tree-hash mismatch: py={py_hash} rs={rs_hash}"
 
 
+def _git_exec(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _make_git_repo(root: Path, files: dict[str, str]) -> tuple[Path, str]:
+    repo = root / "repo"
+    repo.mkdir()
+    _git_exec(repo, "init", "-q", ".")
+    _git_exec(repo, "config", "user.email", "t@example.com")
+    _git_exec(repo, "config", "user.name", "T")
+    for name, content in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    _git_exec(repo, "add", "-A")
+    _git_exec(repo, "commit", "-qm", "base")
+    return repo, _git_exec(repo, "rev-parse", "HEAD")
+
+
+def _compare_extractors(
+    binary: Path,
+    repo: Path,
+    base: str,
+    out_root: Path,
+    *,
+    expect_code: int,
+    extra_env: dict[str, str] | None = None,
+) -> tuple[Path, Path]:
+    bash_script = REPO_ROOT / "docker" / "extract-artifact.sh"
+    out_rs = out_root / "rs-artifact"
+    out_sh = out_root / "sh-artifact"
+    env = {**os.environ, **extra_env} if extra_env else None
+    res_rs = subprocess.run(
+        [str(binary), "extract-artifact", base, str(out_rs)],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert res_rs.returncode == expect_code, (
+        f"rust extract-artifact exited {res_rs.returncode} != {expect_code}: {res_rs.stderr}"
+    )
+    if shutil.which("jq") and shutil.which("sha256sum"):
+        res_sh = subprocess.run(
+            ["bash", str(bash_script), base, str(out_sh)],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        assert res_sh.returncode == expect_code, (
+            f"bash extract-artifact exited {res_sh.returncode} != {expect_code}: {res_sh.stderr}"
+        )
+        if expect_code == 0:
+            doc_rs = json.loads((out_rs / MANIFEST_NAME).read_text(encoding="utf-8"))
+            doc_sh = json.loads((out_sh / MANIFEST_NAME).read_text(encoding="utf-8"))
+            assert doc_rs == doc_sh, (doc_rs, doc_sh)
+            blobs_rs = {p.name: p.read_bytes() for p in (out_rs / "blobs").iterdir()}
+            blobs_sh = {p.name: p.read_bytes() for p in (out_sh / "blobs").iterdir()}
+            assert blobs_rs == blobs_sh
+    if expect_code != 0:
+        assert not (out_rs / MANIFEST_NAME).exists()
+    return out_rs, out_sh
+
+
+def _check_extract_artifact_parity(binary: Path) -> None:
+    with tempfile.TemporaryDirectory(prefix="kew-extract-parity-") as td:
+        tmp = Path(td)
+
+        # 1. Mixed workspace: committed, staged, unstaged, untracked, exec, rename,
+        # unusual names (spaces, quotes, non-ASCII, newline, pathspec magic), dedup blobs.
+        s1 = tmp / "mixed"
+        s1.mkdir()
+        repo, base = _make_git_repo(
+            s1,
+            {
+                "keep.txt": "k\n",
+                "committed.txt": "before\n",
+                "staged.txt": "before\n",
+                "unstaged.txt": "before\n",
+                "removed.txt": "doomed\n",
+                "before.txt": "moved\n",
+                "uncached.txt": "still-here\n",
+            },
+        )
+        (repo / ".git" / "info" / "exclude").write_text(
+            "ignored.out\n", encoding="utf-8"
+        )
+        (repo / "committed.txt").write_text("same\n", encoding="utf-8")
+        (repo / "with space.txt").write_text("same\n", encoding="utf-8")
+        (repo / 'quote".txt').write_text("q\n", encoding="utf-8")
+        (repo / "café.txt").write_text("c\n", encoding="utf-8")
+        (repo / ":(top)").write_text("own\n", encoding="utf-8")
+        _git_exec(repo, "mv", "before.txt", "after.txt")
+        _git_exec(repo, "add", "-A")
+        _git_exec(repo, "commit", "-qm", "work")
+        (repo / "staged.txt").write_text("staged\n", encoding="utf-8")
+        _git_exec(repo, "add", "staged.txt")
+        (repo / "unstaged.txt").write_text("worktree\n", encoding="utf-8")
+        (repo / "removed.txt").unlink()
+        _git_exec(repo, "rm", "-q", "--cached", "uncached.txt")
+        (repo / "ignored.out").write_text("skip\n", encoding="utf-8")
+        script = repo / "bin.sh"
+        script.write_text("#!/bin/sh\n", encoding="utf-8")
+        script.chmod(0o755)
+
+        out_rs, _ = _compare_extractors(binary, repo, base, s1, expect_code=0)
+        artifact = read_artifact(out_rs)
+        assert artifact.scope == WORKSPACE_SCOPE
+        assert artifact.deletions == ("before.txt", "removed.txt")
+        entry_map = {e.path: e for e in artifact.entries}
+        assert entry_map["bin.sh"].mode == "100755"
+        assert artifact.content(entry_map[":(top)"]) == b"own\n"
+        assert artifact.content(entry_map["uncached.txt"]) == b"still-here\n"
+        assert entry_map["committed.txt"].sha256 == entry_map["with space.txt"].sha256
+        verdict = filter_artifact(artifact, existing_modes={}, destination_paths=[])
+        assert {r.rule for r in verdict.rejections} == {"colon"}
+
+        # 2. Non-empty output dir -> exit 7; bad base -> exit 4; inside checkout -> exit 11.
+        res_nonempty = subprocess.run(
+            [str(binary), "extract-artifact", base, str(out_rs)],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res_nonempty.returncode == 7
+        _compare_extractors(binary, repo, "not-a-commit", s1 / "bad-base", expect_code=4)
+        res_inside = subprocess.run(
+            [str(binary), "extract-artifact", base, str(repo / "nested-out")],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res_inside.returncode == 11
+
+        # 3. Symlink directory component -> exit 8, never reads outside target.
+        s2 = tmp / "symlink-dir"
+        s2.mkdir()
+        outside = s2 / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("never-leak\n", encoding="utf-8")
+        repo2, base2 = _make_git_repo(s2, {"a.txt": "1\n"})
+        (repo2 / "d").symlink_to(outside, target_is_directory=True)
+        out_s2, _ = _compare_extractors(binary, repo2, base2, s2 / "out", expect_code=8)
+        assert all(
+            b"never-leak" not in b.read_bytes() for b in (out_s2 / "blobs").iterdir()
+        )
+
+        # 4. Gitlink with no worktree dir -> exit 8.
+        s3 = tmp / "gitlink"
+        s3.mkdir()
+        repo3, base3 = _make_git_repo(s3, {"a.txt": "1\n"})
+        _git_exec(repo3, "update-index", "--add", "--cacheinfo", f"160000,{base3},sub")
+        _compare_extractors(binary, repo3, base3, s3 / "out", expect_code=8)
+
+        # 5. Tracked file replaced by FIFO -> exit 10 without hanging.
+        s4 = tmp / "fifo"
+        s4.mkdir()
+        repo4, base4 = _make_git_repo(s4, {"a.txt": "1\n"})
+        (repo4 / "a.txt").unlink()
+        os.mkfifo(repo4 / "a.txt")
+        _compare_extractors(binary, repo4, base4, s4 / "out", expect_code=10)
+
+        # 6. --assume-unchanged -> exit 9; unmerged path -> exit 6.
+        s5 = tmp / "assume"
+        s5.mkdir()
+        repo5, base5 = _make_git_repo(s5, {"a.txt": "1\n"})
+        _git_exec(repo5, "update-index", "--assume-unchanged", "a.txt")
+        _compare_extractors(binary, repo5, base5, s5 / "out", expect_code=9)
+
+        s6 = tmp / "unmerged"
+        s6.mkdir()
+        repo6, base6 = _make_git_repo(s6, {"a.txt": "one\n"})
+        trunk = _git_exec(repo6, "rev-parse", "--abbrev-ref", "HEAD")
+        _git_exec(repo6, "checkout", "-qb", "side")
+        (repo6 / "a.txt").write_text("side\n", encoding="utf-8")
+        _git_exec(repo6, "commit", "-am", "side")
+        _git_exec(repo6, "checkout", "-q", trunk)
+        (repo6 / "a.txt").write_text("trunk\n", encoding="utf-8")
+        _git_exec(repo6, "commit", "-am", "trunk")
+        subprocess.run(
+            ["git", "-C", str(repo6), "merge", "side"], capture_output=True, text=True
+        )
+        _compare_extractors(binary, repo6, base6, s6 / "out", expect_code=6)
+
+
 def main() -> int:
     binary = _configure_boundary_binary()
     version = subprocess.run(
@@ -252,6 +451,7 @@ def main() -> int:
     _check_receipt_parity()
     _check_audit_chain_parity()
     _check_tree_hash_parity()
+    _check_extract_artifact_parity(binary)
     print("✓ All Rust kew-boundary <-> Python differential parity checks passed!")
     return 0
 
