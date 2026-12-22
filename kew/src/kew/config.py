@@ -1853,6 +1853,9 @@ class EpicConfig(BaseModel):
         "**/demo/world/",
         "**/demo/leak-scan*",
         "**/demo/public-repo.json",
+        "**/Cargo.toml",
+        "**/Cargo.lock",
+        ".kew/*-receipt.json",
         ".github/workflows/",
         "kew.toml",
     ]

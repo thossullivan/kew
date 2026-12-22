@@ -1,0 +1,18 @@
+[package]
+name = "kew-boundary"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Constant-time cryptographic and integrity boundary binary for kew"
+publish = false
+
+[dependencies]
+ed25519-dalek = { version = "2", default-features = false, features = ["fast", "zeroize"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

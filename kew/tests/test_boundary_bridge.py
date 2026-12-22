@@ -1,0 +1,111 @@
+"""Boundary tests for the optional Python bridge to ``kew-boundary``."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from kew._boundary import (
+    tree_hash_via_boundary,
+    verify_audit_chain_via_boundary,
+    verify_ed25519_via_boundary,
+    verify_receipt_via_boundary,
+)
+from kew.audit_chain import CHAIN_FORMAT_LEGACY, GENESIS_PREV, ChainRow
+from kew.subprocess_utils import TOOL_PATHS
+
+
+def _install_fake_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    shim = tmp_path / "kew-boundary"
+    shim.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
+    shim.chmod(0o755)
+    monkeypatch.setitem(TOOL_PATHS, "kew-boundary", str(shim))
+
+
+def test_boundary_bridge_returns_none_when_binary_absent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delitem(TOOL_PATHS, "kew-boundary", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    assert verify_ed25519_via_boundary(b"\x01" * 32, b"msg", b"\x02" * 64) is None
+    assert verify_receipt_via_boundary("proof", b"{}", "00" * 32) is None
+    assert verify_audit_chain_via_boundary([]) is None
+    assert tree_hash_via_boundary(tmp_path) is None
+
+
+def test_boundary_bridge_roundtrips_ed25519_receipt_chain_and_tree_hash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = """
+import json, sys
+cmd = sys.argv[1]
+if cmd == "verify-ed25519":
+    msg = sys.stdin.buffer.read()
+    sys.exit(0 if msg == b"valid" else 1)
+if cmd == "verify-receipt":
+    out = {
+        "ok": True,
+        "spec": "proof-receipt/0.1",
+        "verifier_key_id": "k1",
+        "canonical_sha256": "a" * 64,
+        "error": None,
+    }
+    print(json.dumps(out))
+    sys.exit(0)
+if cmd == "verify-audit-chain":
+    rows = json.loads(sys.stdin.read())
+    out = {
+        "ok": True,
+        "broken_at_id": None,
+        "head_hash": "b" * 64,
+        "count": len(rows),
+    }
+    print(json.dumps(out))
+    sys.exit(0)
+if cmd == "tree-hash":
+    print("c" * 64)
+    sys.exit(0)
+sys.exit(2)
+"""
+    _install_fake_boundary(tmp_path, monkeypatch, script)
+
+    assert verify_ed25519_via_boundary(b"\x01" * 32, b"valid", b"\x02" * 64) is True
+    assert verify_ed25519_via_boundary(b"\x01" * 32, b"tampered", b"\x02" * 64) is False
+    assert verify_ed25519_via_boundary(b"short", b"valid", b"\x02" * 64) is False
+
+    receipt_res = verify_receipt_via_boundary(
+        "proof", json.dumps({"spec": "proof-receipt/0.1"}).encode(), "00" * 32
+    )
+    assert receipt_res is not None
+    assert receipt_res["ok"] is True
+
+    row = ChainRow(
+        id=1,
+        timestamp="2026-12-22T00:00:00+00:00",
+        event="dispatch.start",
+        run_id="r1",
+        issue_num=1,
+        repo="o/r",
+        actor_type="host",
+        actor_id="kew",
+        endpoint=None,
+        policy_hash=None,
+        payload=None,
+        prev_hash=GENESIS_PREV,
+        chain_format=CHAIN_FORMAT_LEGACY,
+    )
+    chain_res = verify_audit_chain_via_boundary([row])
+    assert chain_res == {
+        "ok": True,
+        "broken_at_id": None,
+        "head_hash": "b" * 64,
+        "count": 1,
+    }
+
+    assert tree_hash_via_boundary(tmp_path) == "c" * 64
