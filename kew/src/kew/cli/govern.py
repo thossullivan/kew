@@ -18,6 +18,7 @@ from typing import Annotated
 import typer
 
 from kew import cli as _c
+from kew._boundary import boundary_status
 from kew.cli._apps import govern_app
 from kew.command_outcome import (
     COULD_NOT_RUN_EXIT_CODE,
@@ -158,6 +159,7 @@ def govern_classify(
         "missing_proofs": list(verdict.missing_proofs),
         "escalation_reasons": list(verdict.escalation_reasons),
         "eligible_for_auto_merge": verdict.eligible_for_auto_merge,
+        "verifier_backend": boundary_status()["backend"],
     }
     if json_output:
         typer.echo(json.dumps(payload, indent=2))
@@ -172,6 +174,11 @@ def govern_classify(
     if not verdict.eligible_for_auto_merge:
         raise typer.Exit(FINDINGS_EXIT_CODE)
     raise typer.Exit(SUCCESS_EXIT_CODE)
+
+
+def _verifier_label() -> str:
+    info = boundary_status()
+    return str(info["version"] or info["backend"])
 
 
 def _resolve_tree_sha(
@@ -243,7 +250,10 @@ def govern_verify(
     else:
         status = "PASS" if verdict.passed else "FAIL"
         reasons = ", ".join(verdict.reasons) or "clean"
-        typer.echo(f"Proof gate: {status} ({verdict.prover or 'unknown'}: {reasons})")
+        typer.echo(
+            f"Proof gate: {status} ({verdict.prover or 'unknown'}: {reasons}) "
+            f"[verifier={_verifier_label()}]"
+        )
     raise typer.Exit(SUCCESS_EXIT_CODE if verdict.passed else FINDINGS_EXIT_CODE)
 
 

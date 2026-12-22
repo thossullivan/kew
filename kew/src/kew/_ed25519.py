@@ -76,8 +76,8 @@ def _point_equal(p1: _Point, p2: _Point) -> bool:
     return (x1 * z2 - x2 * z1) % _P == 0 and (y1 * z2 - y2 * z1) % _P == 0
 
 
-def verify_ed25519(public_key: bytes, message: bytes, signature: bytes) -> bool:
-    """Verify a raw 64-byte Ed25519 *signature* over *message* for *public_key*."""
+def verify_ed25519_python(public_key: bytes, message: bytes, signature: bytes) -> bool:
+    """Verify a raw 64-byte Ed25519 signature in pure Python using stdlib SHA-512."""
     if len(public_key) != 32 or len(signature) != 64:
         return False
     pub_point = _decode_point(public_key)
@@ -92,4 +92,18 @@ def verify_ed25519(public_key: bytes, message: bytes, signature: bytes) -> bool:
     return _point_equal(lhs, rhs)
 
 
-__all__ = ["verify_ed25519"]
+def verify_ed25519(public_key: bytes, message: bytes, signature: bytes) -> bool:
+    """Verify a raw 64-byte Ed25519 *signature* over *message* for *public_key*.
+
+    Uses the constant-time Rust ``kew-boundary`` binary when installed on
+    ``PATH``, falling back transparently to :func:`verify_ed25519_python`.
+    """
+    from kew._boundary import verify_ed25519_via_boundary
+
+    rust_result = verify_ed25519_via_boundary(public_key, message, signature)
+    if rust_result is not None:
+        return rust_result
+    return verify_ed25519_python(public_key, message, signature)
+
+
+__all__ = ["verify_ed25519", "verify_ed25519_python"]

@@ -42,7 +42,6 @@ from kew.audit_chain import (
     format_anchor,
     parse_anchors,
     verify_anchor_chain,
-    verify_chain,
 )
 from kew.audit_identity import (  # noqa: F401 — re-exported for callers
     CONTINUATION_IDENTITY_FIELDS,
@@ -1323,7 +1322,9 @@ def verify_cmd(
     with _open_registered_readonly(db_path) as store:
         rows = store.read_chain_rows()
         ledger_id = store.read_ledger_id()
-    result = verify_chain(rows)
+    from kew._boundary import verify_audit_chain_preferred
+
+    result = verify_audit_chain_preferred(rows)
     report: AnchorReport | None = None
     anchor_chain: AnchorChainResult | None = None
     if anchor_list is not None:
@@ -1456,7 +1457,9 @@ def _emit_verify(
 
 
 def _verified_anchor_head(rows: list[ChainRow]) -> tuple[ChainResult, str]:
-    result = verify_chain(rows)
+    from kew._boundary import verify_audit_chain_preferred
+
+    result = verify_audit_chain_preferred(rows)
     if not result.ok:
         typer.echo(
             f"Refusing to anchor: chain breaks at id {result.broken_at_id}.", err=True
