@@ -158,6 +158,43 @@ def test_stage_totals_are_non_negative_and_bottleneck_matches_max(
     assert report.merged_items == count
     assert all(s.total_seconds >= 0.0 for s in report.stages)
     assert all(s.median_seconds >= 0.0 for s in report.stages)
+
+
+def test_killed_reaped_run_does_not_inflate_active_coding_or_cycle_time() -> None:
+    """Killed runs with zero duration never count their reap delay as coding."""
+    killed_run = _run(
+        item_id="42",
+        issue_num=42,
+        status="killed",
+        error_category="orphaned_pending_reaped",
+        started_at=datetime(2026, 12, 22, 19, 57, tzinfo=UTC),
+        finished_at=datetime(2026, 12, 22, 20, 26, tzinfo=UTC),
+        duration_seconds=0.0,
+        pr_url=None,
+        pr_state=None,
+        pr_merged_at=None,
+    )
+    success_run = _run(
+        item_id="42",
+        issue_num=42,
+        status="success",
+        started_at=datetime(2026, 12, 22, 20, 26, tzinfo=UTC),
+        finished_at=datetime(2026, 12, 22, 20, 36, tzinfo=UTC),
+        duration_seconds=600.0,
+        pr_url="https://github.com/o/r/pull/46",
+        pr_state="MERGED",
+        pr_merged_at="2026-12-22T20:46:00+00:00",
+    )
+    report = wait_metrics.compute_wait_report(
+        [killed_run, success_run],
+        [],
+        now=datetime(2026, 12, 22, 21, 0, tzinfo=UTC),
+    )
+
+    assert len(report.item_waits) == 1
+    wait = report.item_waits[0]
+    assert wait.coding_seconds == pytest.approx(600.0)
+    assert wait.total_cycle_seconds == pytest.approx(1200.0)
     assert all(s.p90_seconds >= s.median_seconds for s in report.stages)
     non_zero = [s for s in report.stages if s.total_seconds > 0]
     if non_zero:

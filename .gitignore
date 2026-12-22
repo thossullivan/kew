@@ -9,6 +9,7 @@ build/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+.hypothesis/
 # Coverage-floor artifacts (#951): pytest --cov writes these on every CI/verify run
 .coverage
 .coverage.*

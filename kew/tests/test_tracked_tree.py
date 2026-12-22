@@ -114,3 +114,15 @@ def test_the_root_gitignore_covers_every_project_output_directory() -> None:
         "output, but the repo root does not exclude them — running the same "
         "tool from the root commits its output:\n  " + "\n  ".join(uncovered)
     )
+
+
+def test_root_gitignore_excludes_hypothesis_cache() -> None:
+    """Hypothesis cache directories are excluded at repo root and subpackages."""
+    for rel in (".hypothesis/", "kew/.hypothesis/constants/sample"):
+        result = subprocess.run(
+            ["git", "-C", str(scan_root()), "check-ignore", "-q", rel],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, f"{rel} must be ignored by root .gitignore"

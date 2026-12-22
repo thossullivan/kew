@@ -200,6 +200,8 @@ def _orphan_ready(
         else "orphaned_attempt_retained",
         run_id=record.run_id,
         issue_num=record.issue_num,
+        actor_type=LIVENESS_ACTOR[0],
+        actor_id=LIVENESS_ACTOR[1],
         payload={"attempt_pgid": record.attempt_pgid, "reason": "admission_owner_dead"},
     )
     return terminated
@@ -571,6 +573,8 @@ def _finalize_dead_pending(store: SqliteRunStore, proof: DeadPending) -> None:
             event="host_stop_reconciled",
             run_id=record.run_id,
             issue_num=record.issue_num,
+            actor_type=LIVENESS_ACTOR[0],
+            actor_id=LIVENESS_ACTOR[1],
             payload={
                 "reason": "Fleet stop completed: owner and attempt groups are dead"
             },
@@ -580,6 +584,8 @@ def _finalize_dead_pending(store: SqliteRunStore, proof: DeadPending) -> None:
         event="orphaned_run_reaped",
         run_id=record.run_id,
         issue_num=record.issue_num,
+        actor_type=LIVENESS_ACTOR[0],
+        actor_id=LIVENESS_ACTOR[1],
         payload={
             "reason": "Owner dead; authenticated attempts terminated before admission"
         },
