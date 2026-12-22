@@ -2,6 +2,7 @@
 
 use kew_boundary::audit_chain::{verify_chain, ChainRow};
 use kew_boundary::crypto::{decode_hex_fixed, verify_ed25519};
+use kew_boundary::extract_artifact::extract_workspace_artifact;
 use kew_boundary::receipt::{verify_receipt_bytes, ReceiptKind};
 use kew_boundary::tree_hash::compute_git_tree_sha256;
 use std::io::{self, Read};
@@ -19,9 +20,10 @@ fn main() -> ExitCode {
         Some("verify-receipt") => cmd_verify_receipt(&args[1..]),
         Some("verify-audit-chain") => cmd_verify_audit_chain(&args[1..]),
         Some("tree-hash") => cmd_tree_hash(&args[1..]),
+        Some("extract-artifact") => cmd_extract_artifact(&args[1..]),
         _ => {
             eprintln!(
-                "usage: kew-boundary <verify-ed25519|verify-receipt|verify-audit-chain|tree-hash|--version>"
+                "usage: kew-boundary <verify-ed25519|verify-receipt|verify-audit-chain|tree-hash|extract-artifact|--version>"
             );
             ExitCode::from(2)
         }
@@ -205,6 +207,28 @@ fn cmd_tree_hash(args: &[String]) -> ExitCode {
         Err(e) => {
             eprintln!("kew-boundary tree-hash: {e}");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn cmd_extract_artifact(args: &[String]) -> ExitCode {
+    if args.len() != 2 {
+        eprintln!("usage: kew-boundary extract-artifact <base-commit> <output-dir>");
+        return ExitCode::from(2);
+    }
+    let cwd = match std::env::current_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("extract: cannot determine current directory: {e}");
+            return ExitCode::from(9);
+        }
+    };
+    let output_dir = PathBuf::from(&args[1]);
+    match extract_workspace_artifact(&cwd, &args[0], &output_dir) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("{}", err.message);
+            ExitCode::from(err.code)
         }
     }
 }

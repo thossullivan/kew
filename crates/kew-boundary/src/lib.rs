@@ -3,6 +3,7 @@
 pub mod audit_chain;
 pub mod canonical;
 pub mod crypto;
+pub mod extract_artifact;
 pub mod receipt;
 pub mod timestamp;
 pub mod tree_hash;
