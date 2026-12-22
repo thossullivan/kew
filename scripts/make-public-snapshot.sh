@@ -73,7 +73,7 @@ found_gitleaks="$(gitleaks version)"
     || die "gitleaks is $found_gitleaks, not the pinned $pinned_gitleaks"
 
 commit="$(git -C "$ROOT" rev-parse HEAD)"
-work="$(mktemp -d)"
+work="$(mktemp -d || mktemp -d "${out}.work.XXXXXXXXXX")"
 cleanup() {
     rm -rf "$work" "$out/.git"
 }

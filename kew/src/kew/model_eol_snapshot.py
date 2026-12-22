@@ -20,27 +20,22 @@ import json
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from kew.model_catalog import (
+    _ALLOWED_EVIDENCE_KINDS,
+    _EVIDENCE_KEYS,
+    _ISO_DATE,
+    _KNOWN_STATUSES,
+    load_catalog,
+)
+
 REGISTRY_SCHEMA = "kew/model-lifecycle-registry@1"
-_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _REGISTRY_KEYS = frozenset({"schema", "reviewedAt", "models"})
 _ROW_KEYS = frozenset(
     {"id", "provider", "status", "shutdown", "replacement", "evidence"}
-)
-_EVIDENCE_KEYS = frozenset({"kind", "url", "checkedAt"})
-_ALLOWED_EVIDENCE_KINDS = frozenset(
-    {
-        "provider-lifecycle-doc",
-        "provider-announcement",
-        "provider-catalog",
-        "router-catalog",
-    }
-)
-_KNOWN_STATUSES = frozenset(
-    {"ok", "untracked", "watch", "scheduled", "retiring", "retired"}
 )
 _ACTIONABLE_STATUSES = frozenset({"scheduled", "watch", "retiring", "retired"})
 
@@ -208,8 +203,6 @@ def parse_registry(payload: Any) -> LifecycleRegistry:
 
 def catalog_lifecycle_rows() -> tuple[RegistryRow, ...]:
     """The packaged lifecycle rows: one per catalog id and declared alias."""
-    from kew.model_catalog import load_catalog
-
     return tuple(
         RegistryRow(
             id=model_id,
@@ -229,30 +222,27 @@ def catalog_lifecycle_rows() -> tuple[RegistryRow, ...]:
 
 
 def _load_eol_document(payload: Mapping[str, Any]) -> LifecycleRegistry:
-    from kew.model_eol_feed import feed_to_registry_rows, parse_model_eol_feed
+    from kew.model_eol_feed import EOL_FEED_SPEC, parse_and_evaluate_feed
 
-    parsed = parse_model_eol_feed(payload)
-    rows = feed_to_registry_rows(parsed, require_https_evidence=False)
+    rows = parse_and_evaluate_feed(payload, require_https_evidence=False)
+    generated = datetime.fromisoformat(payload["generated"]).astimezone(UTC)
     return LifecycleRegistry(
-        schema=parsed.spec,
-        reviewed_at=parsed.checked_at,
+        schema=EOL_FEED_SPEC,
+        reviewed_at=generated.date().isoformat(),
         rows=rows,
     )
 
 
 def _read_eol_file(path: Path) -> tuple[str, tuple[RegistryRow, ...]]:
-    from kew.model_eol_feed import feed_to_registry_rows, parse_model_eol_feed
-
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RegistryError(f"{path}: unreadable or invalid JSON") from exc
     try:
-        parsed = parse_model_eol_feed(payload)
-        rows = feed_to_registry_rows(parsed, require_https_evidence=False)
+        registry = _load_eol_document(payload)
     except RegistryError as exc:
         raise RegistryError(f"{path}: {exc}") from exc
-    return parsed.checked_at, rows
+    return registry.reviewed_at, registry.rows
 
 
 def _load_eol_directory(source: Path) -> LifecycleRegistry:

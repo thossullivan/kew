@@ -56,28 +56,35 @@ Two advisory lines mean different things and are worth reading carefully:
   known and covered, but no first-party lifecycle documentation has been
   reviewed for it yet. This exits `0`.
 
-Actionable statuses - `watch`, `scheduled`, `retiring`, `retired` - warn with
-the shutdown date and replacement when the registry records them, and also exit
-`0`. Lifecycle data is advisory: it never refuses a dispatch.
+The check reports `watch`, `scheduled`, `retiring`, and `retired` with any known shutdown date and replacement.
+These warnings alone return exit code `0`.
 
-A row's status never blocks anything; a missing row does in one place. A
-`[routing]` entry that names a model with no lifecycle row at all is refused
-when the configuration loads.
+To route a new paid model before its lifecycle row ships, set its exact id in `[pricing.overrides]`.
+See the [routing example](../configuration.md#day-0-routing) for both token rates.
+Without that override, kew rejects a paid route with no lifecycle row at configuration load.
+The override leaves the `registry gap` warning in both this check and `kew doctor`.
+This check still exits with code `1` for that gap.
+
+Pricing cannot waive retirement.
+By default, kew refuses a retired model after its confirmed shutdown date.
+Use `[model_eol].allow_retired_models` for an explicit waiver.
 
 ## Where the registry comes from
 
-The packaged registry is the default source and needs no configuration. A
-project can substitute its own document with the single retained option:
+The packaged registry is the default source and needs no configuration.
+Set `snapshot_path` to use your own registry.
 
 ```toml
 [model_eol]
 snapshot_path = "model-lifecycle-registry.json"
 ```
 
-`snapshot_path` is an **explicit override only**. Leave it unset and the
-packaged registry is used; set it and that file replaces the packaged one
-entirely. An override that does not parse against the strict contract below
-fails loudly rather than silently degrading to partial lifecycle data.
+An override replaces the entire packaged registry.
+You can also specify a `model-eol/0.1` feed or a directory of JSON feeds.
+Both local feeds and catalog refresh reject `generated` timestamps more than 24 hours ahead of UTC.
+Local feeds can use HTTP evidence URLs.
+Catalog refresh requires HTTPS evidence URLs.
+kew uses `kew-boundary eval-eol-feed` when available and otherwise evaluates feeds in Python.
 
 ## The registry contract
 
@@ -146,13 +153,9 @@ can attest.
 
 ## Current coverage
 
-Every row of the model catalog, `kew/src/kew/models.json`, carries a lifecycle,
-so every model id kew prices or routes has a lifecycle row, and so does each
-alias a row declares. The catalog's top-level `reviewedAt` is the date the
-whole set was last reviewed. Adding a model is a catalog change: its row brings
-its price, its routing facts, and its lifecycle together. A `[routing]` entry
-that names a model with no lifecycle row is refused when the configuration
-loads.
+Every model in `kew/src/kew/models.json` has a lifecycle row that also covers its aliases.
+The catalog's `reviewedAt` field gives the last review date for the full set.
+Project pricing overrides add no lifecycle rows.
 
 The list below is generated from the catalog by
 `kew/scripts/model_catalog_docs.py`; the evidence behind each status is in the

@@ -14,19 +14,13 @@ validation error names the row and the field, so a bad edit points at its line.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from functools import cache
 from pathlib import Path
 from typing import Any
-
-from kew.model_eol_snapshot import (
-    _ALLOWED_EVIDENCE_KINDS,
-    _EVIDENCE_KEYS,
-    _ISO_DATE,
-    _KNOWN_STATUSES,
-)
 
 CATALOG_SCHEMA = "kew/models@1"
 CATALOG_FILENAME = "models.json"
@@ -58,6 +52,19 @@ _TIER_KEYS = frozenset({"above_prompt_tokens", "input_per_mtok", "output_per_mto
 _LIFECYCLE_KEYS = frozenset({"status", "shutdown", "replacement", "evidence"})
 _LIFECYCLE_OPTIONAL_KEYS = frozenset({"date_precision"})
 _DATE_PRECISIONS = frozenset({"exact", "earliest", "tentative"})
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_EVIDENCE_KEYS = frozenset({"kind", "url", "checkedAt"})
+_ALLOWED_EVIDENCE_KINDS = frozenset(
+    {
+        "provider-lifecycle-doc",
+        "provider-announcement",
+        "provider-catalog",
+        "router-catalog",
+    }
+)
+_KNOWN_STATUSES = frozenset(
+    {"ok", "untracked", "watch", "scheduled", "retiring", "retired"}
+)
 
 
 class CatalogError(ValueError):

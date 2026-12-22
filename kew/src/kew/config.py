@@ -18,6 +18,7 @@ from pydantic import (
     BaseModel,
     Field,
     PrivateAttr,
+    StrictFloat,
     TypeAdapter,
     ValidationError,
     ValidationInfo,
@@ -144,6 +145,8 @@ def _invalid_value_fix(key: str, error: Mapping[str, Any], expectation: str) -> 
     if error_type.startswith("int_"):
         return f"use an integer for {key}"
     if error_type.startswith(("float_", "decimal_")):
+        if key.startswith("[pricing].overrides."):
+            return "use numeric input and output rates in [pricing.overrides]"
         return f"use a number for {key}"
     if error_type == "literal_error" and error.get("ctx", {}).get("expected"):
         return f"choose {error['ctx']['expected']} for {key}"
@@ -1951,7 +1954,16 @@ class PricingConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    overrides: dict[str, list[float]] = {}
+    overrides: dict[str, list[StrictFloat]] = {}
+
+    def has_route_price(self, model: str) -> bool:
+        """Require a usable input/output price for an uncatalogued route."""
+        rates = self.overrides.get(model, [])
+        return (
+            len(rates) == 2
+            and all(math.isfinite(rate) and rate >= 0 for rate in rates)
+            and any(rates)
+        )
 
 
 _LIFECYCLE_ENTRIES = TypeAdapter(dict[str, LifecycleEntry])
@@ -3121,8 +3133,8 @@ def _require_routed_lifecycle_rows(
 
     The rows come from the model catalog, or the explicit
     ``[model_eol].snapshot_path`` override. Free local models (``ollama/*``)
-    are exempt here as they are from pricing. Missing routed rows and
-    non-tentative ``retired`` models past their shutdown date fail closed
+    are exempt here as they are from pricing. A missing routed row requires
+    an explicit price. Non-tentative ``retired`` models past shutdown fail closed
     unless explicitly waived in ``[model_eol].allow_retired_models`` or
     ``allow_retired=True`` (used only by read-only model-picker UIs so
     operators can see and migrate off a retired pin).
@@ -3153,12 +3165,15 @@ def _require_routed_lifecycle_rows(
         if is_free_model(entry.model):
             continue
         if _lookup_lifecycle_entry(entry.model, rows) is None:
+            if config.pricing.has_route_price(entry.model):
+                continue
             raise ConfigError(
                 path=config_path.resolve(),
                 key=f"routing.{lane}.model",
-                expectation="a model id with a lifecycle row in the model catalog",
-                fix=f"{entry.model}: registry gap (no curated lifecycle row); add "
-                "its row to kew/src/kew/models.json or route to a catalog model",
+                expectation="a model id with a lifecycle row or an explicit price",
+                fix=f"{entry.model}: registry gap (no curated lifecycle row). "
+                "Set input and output rates in [pricing.overrides] for this id "
+                "or route to a catalog model",
                 kind="invalid_value",
             )
         if not allow_retired:

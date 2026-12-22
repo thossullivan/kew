@@ -41,12 +41,8 @@ from kew.model_catalog import CatalogError, parse_catalog
 from kew.model_eol_feed import (
     EOL_FEED_SPEC as EOL_FEED_SPEC,
 )
-from kew.model_eol_feed import (
-    EvaluatedLifecycle,
-    FeedError,
-    evaluate_feed_entry,
-    parse_model_eol_feed,
-)
+from kew.model_eol_feed import FeedError, parse_and_evaluate_feed
+from kew.model_eol_snapshot import RegistryRow
 
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 OPENROUTER_PREFIX = "openrouter/"
@@ -257,32 +253,21 @@ def _feed_rows(
     source_label: str,
     *,
     now_utc: datetime | None = None,
-) -> tuple[list[EvaluatedLifecycle], list[str]]:
+) -> tuple[list[tuple[RegistryRow, tuple[str, ...]]], list[str]]:
+    """Keep each model and its aliases together in publisher order for merging."""
     try:
-        feed = parse_model_eol_feed(
-            payload, now_utc=now_utc, check_future_generated=True
-        )
+        rows = parse_and_evaluate_feed(payload, now_utc=now_utc)
     except FeedError as exc:
         return [], [f"{source_label}: {exc}"]
-    rows: list[EvaluatedLifecycle] = []
-    errors: list[str] = []
-    for entry in feed.models:
-        try:
-            rows.append(
-                evaluate_feed_entry(
-                    entry,
-                    feed,
-                    now_utc=now_utc,
-                    require_https_evidence=True,
-                )
-            )
-        except FeedError as exc:
-            errors.append(f"{source_label}: row {entry.id!r}: {exc}")
-    return rows, errors
+    by_id = {row.id: row for row in rows}
+    return [
+        (by_id[model["id"]], tuple(model.get("aliases", ())))
+        for model in payload["models"]
+    ], []
 
 
 def _lifecycle_of(
-    feed_row: EvaluatedLifecycle, existing_evidence: list[dict[str, Any]]
+    feed_row: RegistryRow, existing_evidence: list[dict[str, Any]]
 ) -> dict[str, Any]:
     evidence = (
         [
@@ -331,13 +316,13 @@ def _record_lifecycle_diff(
 
 def _merge_lifecycle(
     rows: list[dict[str, Any]],
-    feed_rows: list[EvaluatedLifecycle],
+    feed_rows: list[tuple[RegistryRow, tuple[str, ...]]],
     source_label: str,
     result: RefreshResult,
 ) -> None:
     by_name = {name: row for row in rows for name in (row["id"], *row["aliases"])}
-    for feed_row in feed_rows:
-        candidates = (feed_row.id, *feed_row.aliases)
+    for feed_row, aliases in feed_rows:
+        candidates = (feed_row.id, *aliases)
         row = next((by_name[name] for name in candidates if name in by_name), None)
         if row is None:
             result.new_ids.append((feed_row.id, source_label))

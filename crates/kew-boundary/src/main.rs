@@ -1,9 +1,11 @@
-//! `kew-boundary` CLI: zero-framework constant-time cryptographic verifier.
+//! `kew-boundary` CLI for verification, artifact extraction and lifecycle feeds.
 
 use kew_boundary::audit_chain::{verify_chain, ChainRow};
 use kew_boundary::crypto::{decode_hex_fixed, verify_ed25519};
 use kew_boundary::extract_artifact::extract_workspace_artifact;
+use kew_boundary::model_eol::{self, Options as EolOptions};
 use kew_boundary::receipt::{verify_receipt_bytes, ReceiptKind};
+use kew_boundary::timestamp::parse_rfc3339_micros;
 use kew_boundary::tree_hash::compute_git_tree_sha256;
 use std::io::{self, Read};
 use std::path::PathBuf;
@@ -21,9 +23,10 @@ fn main() -> ExitCode {
         Some("verify-audit-chain") => cmd_verify_audit_chain(&args[1..]),
         Some("tree-hash") => cmd_tree_hash(&args[1..]),
         Some("extract-artifact") => cmd_extract_artifact(&args[1..]),
+        Some("eval-eol-feed") => cmd_eval_eol_feed(&args[1..]),
         _ => {
             eprintln!(
-                "usage: kew-boundary <verify-ed25519|verify-receipt|verify-audit-chain|tree-hash|extract-artifact|--version>"
+                "usage: kew-boundary <verify-ed25519|verify-receipt|verify-audit-chain|tree-hash|extract-artifact|eval-eol-feed|--version>"
             );
             ExitCode::from(2)
         }
@@ -36,6 +39,58 @@ fn read_stdin_all() -> Result<Vec<u8>, String> {
         .read_to_end(&mut buf)
         .map_err(|e| format!("failed reading stdin: {e}"))?;
     Ok(buf)
+}
+
+fn eol_options(args: &[String]) -> Result<EolOptions, String> {
+    let mut options = EolOptions::default();
+    let mut seen = std::collections::HashSet::new();
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        if !seen.insert(flag) {
+            return Err(format!("duplicate argument {flag:?}"));
+        }
+        let mut value = || {
+            args.next()
+                .filter(|s| !s.is_empty() && !s.starts_with("--"))
+                .ok_or_else(|| format!("missing value for {flag}"))
+        };
+        match flag.as_str() {
+            "--via" => options.via = Some(value()?.clone()),
+            "--days" => options.days = value()?.parse().map_err(|_| "invalid --days")?,
+            "--now" => {
+                options.now =
+                    parse_rfc3339_micros(value()?).map_err(|e| format!("invalid --now: {e}"))?
+            }
+            "--allow-http-evidence" => options.allow_http_evidence = true,
+            _ => return Err(format!("unexpected argument {flag:?}")),
+        }
+    }
+    Ok(options)
+}
+
+fn cmd_eval_eol_feed(args: &[String]) -> ExitCode {
+    let options = match eol_options(args) {
+        Ok(options) => options,
+        Err(e) => {
+            eprintln!("kew-boundary eval-eol-feed: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let result = read_stdin_all().and_then(|bytes| {
+        let payload = serde_json::from_slice(&bytes).map_err(|e| format!("invalid JSON: {e}"))?;
+        let rows = model_eol::evaluate(&payload, &options)?;
+        serde_json::to_writer(io::stdout().lock(), &rows).map_err(|e| e.to_string())
+    });
+    match result {
+        Ok(()) => {
+            println!();
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("kew-boundary eval-eol-feed: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn cmd_verify_ed25519(args: &[String]) -> ExitCode {

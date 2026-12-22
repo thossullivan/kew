@@ -6,29 +6,58 @@
 ///
 /// Rejects naive timestamps (missing `Z` or `±HH:MM` offset).
 pub fn normalize_utc_micros(raw: &str) -> Result<String, String> {
-    let s = raw.trim();
-    let bytes = s.as_bytes();
-    if bytes.len() < 20 {
-        return Err("timestamp too short".into());
+    let (total_secs, micros) = parse_timestamp(raw.trim(), false)?;
+    let utc_days = total_secs.div_euclid(86_400);
+    let secs_of_day = total_secs.rem_euclid(86_400) as u32;
+    let (uy, um, ud) = civil_from_days(utc_days);
+    let uh = secs_of_day / 3_600;
+    let umin = (secs_of_day % 3_600) / 60;
+    let usec = secs_of_day % 60;
+
+    Ok(format!(
+        "{uy:04}-{um:02}-{ud:02}T{uh:02}:{umin:02}:{usec:02}.{micros:06}Z"
+    ))
+}
+
+/// Parse the feed's strict RFC 3339 profile to UTC microseconds since the epoch.
+pub fn parse_rfc3339_micros(raw: &str) -> Result<i64, String> {
+    let (seconds, micros) = parse_timestamp(raw, true)?;
+    Ok(seconds * 1_000_000 + i64::from(micros))
+}
+
+pub(crate) fn parse_iso_date(s: &str) -> Result<i64, String> {
+    if !s.is_ascii() || s.len() != 10 || s.as_bytes()[4] != b'-' || s.as_bytes()[7] != b'-' {
+        return Err("invalid calendar date".into());
     }
-    if bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || (bytes[10] != b'T' && bytes[10] != b't' && bytes[10] != b' ')
-    {
+    let year = parse_u32(&s[0..4])? as i32;
+    let month = parse_u32(&s[5..7])?;
+    let day = parse_u32(&s[8..10])?;
+    if !(1..=9999).contains(&year) || day == 0 || day > days_in_month(year, month) {
+        return Err("calendar date out of range".into());
+    }
+    Ok(days_from_civil(year, month, day))
+}
+
+fn parse_timestamp(s: &str, strict: bool) -> Result<(i64, u32), String> {
+    let bytes = s.as_bytes();
+    if !s.is_ascii() || bytes.len() < 20 {
+        return Err("invalid timestamp".into());
+    }
+    if bytes[10] != b'T' && (strict || !matches!(bytes[10], b't' | b' ')) {
         return Err("invalid date-time separator".into());
     }
     if bytes[13] != b':' || bytes[16] != b':' {
         return Err("invalid time separator".into());
     }
 
-    let year: i32 = parse_u32(&s[0..4])? as i32;
-    let month: u32 = parse_u32(&s[5..7])?;
-    let day: u32 = parse_u32(&s[8..10])?;
+    let days = parse_iso_date(&s[..10])?;
     let hour: u32 = parse_u32(&s[11..13])?;
     let minute: u32 = parse_u32(&s[14..16])?;
     let second: u32 = parse_u32(&s[17..19])?;
 
-    validate_ymd_hms(year, month, day, hour, minute, second)?;
+    if hour > 23 || minute > 59 || second > 59 {
+        return Err("time out of range".into());
+    }
 
     let rest = &s[19..];
     let (micros, tz_part) = if let Some(after_dot) = rest.strip_prefix('.') {
@@ -37,31 +66,29 @@ pub fn normalize_utc_micros(raw: &str) -> Result<String, String> {
             return Err("empty fractional seconds".into());
         }
         let frac = &after_dot[..frac_len];
-        let micros = parse_micros(frac)?;
+        let micros = parse_micros(if strict {
+            &frac[..frac_len.min(6)]
+        } else {
+            frac
+        })?;
         (micros, &after_dot[frac_len..])
     } else {
         (0u32, rest)
     };
 
+    if strict && tz_part != "Z" && tz_part.len() != 6 {
+        return Err("expected Z or ±HH:MM".into());
+    }
     let offset_seconds = parse_tz_offset(tz_part)?;
-    let days = days_from_civil(year, month, day);
     let total_secs =
         days * 86_400 + i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second)
             - i64::from(offset_seconds);
 
-    let utc_days = total_secs.div_euclid(86_400);
-    let secs_of_day = total_secs.rem_euclid(86_400) as u32;
-    let (uy, um, ud) = civil_from_days(utc_days);
+    let (uy, _, _) = civil_from_days(total_secs.div_euclid(86_400));
     if !(1..=9999).contains(&uy) {
         return Err("UTC year out of range".into());
     }
-    let uh = secs_of_day / 3_600;
-    let umin = (secs_of_day % 3_600) / 60;
-    let usec = secs_of_day % 60;
-
-    Ok(format!(
-        "{uy:04}-{um:02}-{ud:02}T{uh:02}:{umin:02}:{usec:02}.{micros:06}Z"
-    ))
+    Ok((total_secs, micros))
 }
 
 fn parse_u32(slice: &str) -> Result<u32, String> {
@@ -130,27 +157,6 @@ fn days_in_month(year: i32, month: u32) -> u32 {
     }
 }
 
-fn validate_ymd_hms(
-    year: i32,
-    month: u32,
-    day: u32,
-    hour: u32,
-    minute: u32,
-    second: u32,
-) -> Result<(), String> {
-    if !(1..=9999).contains(&year)
-        || !(1..=12).contains(&month)
-        || day == 0
-        || day > days_in_month(year, month)
-        || hour > 23
-        || minute > 59
-        || second > 59
-    {
-        return Err("calendar date or time out of range".into());
-    }
-    Ok(())
-}
-
 /// Howard Hinnant's civil-to-days algorithm (days since 1970-01-01).
 fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
     let y = i64::from(year) - if month <= 2 { 1 } else { 0 };
@@ -164,7 +170,7 @@ fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
 }
 
 /// Howard Hinnant's days-to-civil algorithm (inverse of `days_from_civil`).
-fn civil_from_days(z: i64) -> (i32, u32, u32) {
+pub(crate) fn civil_from_days(z: i64) -> (i32, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097) as u64;
