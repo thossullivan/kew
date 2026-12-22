@@ -1,21 +1,4 @@
-"""Static contract tests for the Codex agent image.
-
-``docker/agent-codex.Dockerfile`` is the image the OpenShell pilot launches for
-``codex`` nodes, and three of its properties are load-bearing in a way reading
-the file quickly does not reveal:
-
-* the Codex version is PINNED. ``@latest`` would let an unreviewed CLI inside
-  the containment boundary on any rebuild, with no diff to review;
-* ``kew-openshell-launch`` is installed, and nothing else can launch the image.
-  Under ``[sandbox] runtime = "openshell"`` the ENTRYPOINT never runs, so the
-  launcher is not a fallback — it is the only path, and it is where the
-  placeholder ``auth.json`` is written;
-* the Dockerfile and ``docker/openshell/policy-codex.yaml`` name the SAME native
-  binary. Under ``enforce`` a policy that misnames it governs nothing that can
-  reach the API, so every contained dispatch fails closed on its first model
-  call. The enforcement/allowlist properties of that policy live in
-  tests/test_openshell_policy.py; what is checked here is the Dockerfile side.
-"""
+"""Static contract tests for the Node-free Codex agent image."""
 
 from __future__ import annotations
 
@@ -36,34 +19,32 @@ def _dockerfile() -> str:
 
 
 def _joined() -> str:
-    """The Dockerfile with ``\\``-continuations folded into single lines."""
+    """Return the Dockerfile with line continuations folded into single lines."""
     return re.sub(r"\\\n\s*", " ", _dockerfile())
 
 
-def test_the_codex_cli_is_pinned_to_an_exact_version() -> None:
-    installs = re.findall(r"@openai/codex@(\S+)", _joined())
+def test_the_codex_cli_is_pinned_to_an_exact_release_tag() -> None:
+    urls = re.findall(
+        r"https://github\.com/openai/codex/releases/download/([^/\s]+)/codex-",
+        _joined(),
+    )
 
-    assert installs, "the Codex image installs no @openai/codex at all"
-    for pin in installs:
-        assert re.fullmatch(r"\d+\.\d+\.\d+", pin), (
-            f"@openai/codex must be pinned to an exact version, got {pin!r} — "
-            "an unpinned CLI enters the containment boundary with no diff to "
-            "review and no CVE for the image scan to catch"
+    assert urls, "the Codex image downloads no pinned openai/codex release archive"
+    for tag in urls:
+        assert re.fullmatch(r"rust-v\d+\.\d+\.\d+", tag), (
+            f"Codex release tag must be pinned to an exact version, got {tag!r}"
         )
 
 
-def test_the_codex_install_runs_no_package_scripts() -> None:
-    """The package declares none, so running them could only add surface."""
-    install = next(line for line in _joined().splitlines() if "@openai/codex@" in line)
-
-    assert "--ignore-scripts" in install
+def test_the_codex_image_installs_no_node_or_npm() -> None:
+    text = _dockerfile()
+    assert "deb.nodesource.com" not in text
+    assert "npm install" not in text
+    assert "verify-npm-overlay" not in text
 
 
 def test_the_image_ships_the_publication_producer() -> None:
-    """Element 6 of docs/sandbox-entrypoint-contract.md, for every image.
-
-    Without it publication silently depends on which runner was chosen.
-    """
+    """Every agent image must ship the artifact extraction script."""
     assert (
         "COPY --chown=agent:agent --chmod=0755 docker/extract-artifact.sh "
         "/usr/local/bin/kew-extract-artifact"
@@ -72,8 +53,12 @@ def test_the_image_ships_the_publication_producer() -> None:
 
 @pytest.mark.parametrize("arch", ["arm64", "amd64"])
 def test_the_arch_case_covers_both_debian_architectures(arch: str) -> None:
-    """`dpkg --print-architecture` spellings, not the triples they map to."""
-    assert re.search(rf"^\s*{arch}\) native_binary=", _dockerfile(), re.MULTILINE)
+    """Verify both Debian dpkg architecture spellings pin a target and SHA-256."""
+    assert re.search(
+        rf"^\s*{arch}\) target=(?:aarch64|x86_64)-unknown-linux-musl;",
+        _dockerfile(),
+        re.MULTILINE,
+    )
 
 
 def test_the_packaged_dockerfile_matches_the_repository_copy() -> None:

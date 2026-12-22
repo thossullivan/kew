@@ -245,19 +245,17 @@ class TestAgentDockerfileShape:
         )
 
     def test_claude_code_cli_installed(self, content: str) -> None:
-        assert "@anthropic-ai/claude-code@2.1.295" in content
-        assert "@anthropic-ai/claude-code-linux-arm64" in content
-        assert "@anthropic-ai/claude-code-linux-x64" in content
-        assert '"$native_package@2.1.295"' in content
-        assert "npm install -g --ignore-scripts" in content
-        installer = "node /usr/lib/node_modules/@anthropic-ai/claude-code/install.cjs"
-        assert installer in content
+        assert "claude-code-linux-$target-2.1.295.tgz" in content
+        assert "sha256sum --check --status" in content
+        assert "package/claude" in content
+        assert "/usr/local/bin/claude" in content
+        assert "npm install" not in content
 
     def test_claude_native_package_selection_fails_closed(self, content: str) -> None:
         assert "dpkg --print-architecture" in content
-        assert re.search(r"arm64\).*claude-code-linux-arm64", content)
-        assert re.search(r"amd64\).*claude-code-linux-x64", content)
-        assert "unsupported Claude Code image architecture" in content
+        assert re.search(r"arm64\)\s*target=arm64;", content)
+        assert re.search(r"amd64\)\s*target=x64;", content)
+        assert "no Claude Code build is pinned for" in content
         selection = re.search(r'(case "\$arch" in .*? esac)', content)
         assert selection is not None
         refused = subprocess.run(
@@ -267,7 +265,7 @@ class TestAgentDockerfileShape:
             check=False,
         )
         assert refused.returncode != 0
-        assert "unsupported Claude Code image architecture: riscv64" in refused.stderr
+        assert "no Claude Code build is pinned for riscv64" in refused.stderr
 
     def test_claude_startup_guard_runs_as_final_user(self, content: str) -> None:
         instructions = [
@@ -766,7 +764,6 @@ def _scan_trivy(version: str) -> str:
         {
             "Results": [
                 {"Class": "os-pkgs", "Type": "debian", "Packages": []},
-                {"Class": "lang-pkgs", "Type": "node-pkg", "Packages": []},
             ]
         }
     ).replace("[]", f"[{packages}]")

@@ -438,7 +438,7 @@ def _refused_launcher():
             failure_layer="image",
             error_category="sandbox_refused",
             reason=(
-                "image kew-agent:docker-a7ac435cb5a6 is not present in the "
+                "image kew-agent:docker-af2b9d079ba7 is not present in the "
                 "local container runtime"
             ),
         )

@@ -44,7 +44,6 @@ RUNTIME_FILES = {
     "kew/_docker/docker/agent-fx.Dockerfile",
     "kew/_docker/docker/agent.Dockerfile",
     "kew/_docker/docker/extract-artifact.sh",
-    "kew/_docker/docker/verify-npm-overlay.js",
     "kew/models.json",
     "kew/hosts/provision/trivy.pin",
     "kew/py.typed",

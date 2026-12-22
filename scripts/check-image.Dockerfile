@@ -55,6 +55,30 @@ RUN : "${SEMGREP_VERSION:?build with scripts/build-check-image.sh}" \
     /opt/kew-check/bin/semgrep --version && \
     rm -rf /tmp/uv-build-cache
 
+# --- Node.js 22 (for frontend checks and ui-check Chromium) ---
+# Agent runtime images are Node-free; only the offline check image installs
+# Node 22 via nodesource with its SHA-256-checked signing key.
+RUN curl -fsSL -o /tmp/nodesource.asc \
+        https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key && \
+    if ! printf '%s  %s\n' \
+        b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d \
+        /tmp/nodesource.asc | sha256sum --check --status; then \
+        echo 'the nodesource signing key does not match its pinned SHA-256' >&2; exit 1; \
+    fi && \
+    install -D -m 0644 /tmp/nodesource.asc /etc/apt/keyrings/nodesource.asc && \
+    rm -f /tmp/nodesource.asc && \
+    printf '%s\n' \
+        'deb [signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_22.x nodistro main' \
+        | tee /etc/apt/sources.list.d/nodesource.list >/dev/null && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends nodejs=22.23.4-1nodesource1 && \
+    rm -rf /var/lib/apt/lists/* && \
+    node_version="$(node --version)" && \
+    if [ "$node_version" != v22.23.4 ]; then \
+        echo "expected nodesource Node v22.23.4, got $node_version" >&2; exit 1; \
+    fi && \
+    if ! command -v npm >/dev/null; then echo 'npm missing from the nodejs install' >&2; exit 1; fi
+
 # --- The frontend's node_modules and the ui-checks' Chromium ---
 RUN export NPM_CONFIG_CACHE=/tmp/npm-build-cache && \
     cd /opt/kew-check/frontend && \

@@ -29,6 +29,7 @@ _REPO_ROOT = Path(__file__).parent.parent.parent
 _DOCKERFILE_DIRS = (
     _REPO_ROOT / "docker",
     _REPO_ROOT / "kew" / "src" / "kew" / "_docker" / "docker",
+    _REPO_ROOT / "scripts",
 )
 _DOCKERFILES = sorted(p for d in _DOCKERFILE_DIRS for p in d.glob("*.Dockerfile"))
 
@@ -117,7 +118,9 @@ def test_the_lint_flags_a_pipe_to_shell_without_pipefail() -> None:
 
 
 _AGENT_IMAGE_DOCKERFILES = [p for p in _DOCKERFILES if p.name.startswith("agent")]
-_AGENT_DOCKERFILES = [p for p in _DOCKERFILES if "deb.nodesource.com" in p.read_text()]
+_NODESOURCE_DOCKERFILES = [
+    p for p in _DOCKERFILES if "deb.nodesource.com" in p.read_text()
+]
 _TRIVY_PIN = _REPO_ROOT / "kew" / "src" / "kew" / "hosts" / "provision" / "trivy.pin"
 
 
@@ -321,18 +324,7 @@ def test_every_remote_install_input_is_pinned_by_digest(
         after = run.calls[run.calls.index(curls[-1]) + 1 :]
         assert after[0][0] == "sha256sum", after
     assert downloaded == 2
-
-    if dockerfile.name != "agent-fx.Dockerfile":
-        node = _run_step(tmp_path / "node", _step(dockerfile, "deb.nodesource.com"))
-        installs = [a for a in node.ran("apt-get") if a[1:2] == ["install"]]
-        assert installs
-        packages = [
-            arg for argv in installs for arg in argv if arg.startswith("nodejs")
-        ]
-        assert packages
-        assert all(
-            re.fullmatch(r"nodejs=22\.\d+\.\d+-1nodesource1", p) for p in packages
-        )
+    assert "deb.nodesource.com" not in dockerfile.read_text()
 
 
 @pytest.mark.parametrize("dockerfile", _AGENT_IMAGE_DOCKERFILES, ids=_ids)
@@ -368,7 +360,7 @@ def test_the_uv_step_refuses_an_unpinned_architecture(
     assert not run.ran("curl")
 
 
-@pytest.mark.parametrize("dockerfile", _AGENT_DOCKERFILES, ids=_ids)
+@pytest.mark.parametrize("dockerfile", _NODESOURCE_DOCKERFILES, ids=_ids)
 def test_an_unreachable_nodesource_fails_the_step(
     tmp_path: Path, dockerfile: Path
 ) -> None:
@@ -379,7 +371,7 @@ def test_an_unreachable_nodesource_fails_the_step(
     assert not result.ran("apt-get")
 
 
-@pytest.mark.parametrize("dockerfile", _AGENT_DOCKERFILES, ids=_ids)
+@pytest.mark.parametrize("dockerfile", _NODESOURCE_DOCKERFILES, ids=_ids)
 def test_a_nodesource_key_off_its_digest_fails_the_step(
     tmp_path: Path, dockerfile: Path
 ) -> None:
@@ -391,7 +383,7 @@ def test_a_nodesource_key_off_its_digest_fails_the_step(
     assert {argv[0] for argv in result.calls} == {"curl", "sha256sum"}
 
 
-@pytest.mark.parametrize("dockerfile", _AGENT_DOCKERFILES, ids=_ids)
+@pytest.mark.parametrize("dockerfile", _NODESOURCE_DOCKERFILES, ids=_ids)
 @pytest.mark.parametrize(
     ("node_version", "with_npm", "complaint"),
     [
@@ -413,7 +405,7 @@ def test_the_step_refuses_a_node_that_is_not_nodesource_22_with_npm(
     assert complaint in result.stderr
 
 
-@pytest.mark.parametrize("dockerfile", _AGENT_DOCKERFILES, ids=_ids)
+@pytest.mark.parametrize("dockerfile", _NODESOURCE_DOCKERFILES, ids=_ids)
 def test_the_step_passes_on_nodesource_22_with_npm(
     tmp_path: Path, dockerfile: Path
 ) -> None:
@@ -423,6 +415,10 @@ def test_the_step_passes_on_nodesource_22_with_npm(
         ["apt-get", "update"],
         ["apt-get", "install"],
     ]
+    installs = [a for a in result.ran("apt-get") if a[1:2] == ["install"]]
+    packages = [arg for argv in installs for arg in argv if arg.startswith("nodejs")]
+    assert packages
+    assert all(re.fullmatch(r"nodejs=22\.\d+\.\d+-1nodesource1", p) for p in packages)
 
 
 def _checked_files(run: _StepRun) -> dict[str, str]:
@@ -483,12 +479,7 @@ def test_the_harness_records_what_tee_writes(tmp_path: Path) -> None:
     assert run.written == {"/etc/x": ["a b", "c"], "/etc/y": ["a b", "c"]}
 
 
-_NODE_AGENT_IMAGE_DOCKERFILES = tuple(
-    p for p in _AGENT_IMAGE_DOCKERFILES if p.name != "agent-fx.Dockerfile"
-)
-
-
-@pytest.mark.parametrize("dockerfile", _NODE_AGENT_IMAGE_DOCKERFILES, ids=_ids)
+@pytest.mark.parametrize("dockerfile", _NODESOURCE_DOCKERFILES, ids=_ids)
 def test_the_nodesource_apt_source_trusts_only_the_checked_key(
     tmp_path: Path, dockerfile: Path
 ) -> None:
@@ -510,7 +501,7 @@ def test_the_nodesource_apt_source_trusts_only_the_checked_key(
         assert options.get("signed-by") in keyrings, (line, keyrings)
 
 
-@pytest.mark.parametrize("dockerfile", _NODE_AGENT_IMAGE_DOCKERFILES, ids=_ids)
+@pytest.mark.parametrize("dockerfile", _NODESOURCE_DOCKERFILES, ids=_ids)
 def test_the_nodesource_keyring_is_the_file_sha256sum_checked(
     tmp_path: Path, dockerfile: Path
 ) -> None:
@@ -532,16 +523,16 @@ def test_tar_extracts_the_uv_archive_sha256sum_checked(
     assert _tar_archive(tar) in _checked_files(run), (tar, run.checked)
 
 
-def test_every_agent_dockerfile_checks_the_one_verified_nodesource_key(
+def test_every_nodesource_dockerfile_checks_the_one_verified_nodesource_key(
     tmp_path: Path,
 ) -> None:
     digests = {}
-    for index, dockerfile in enumerate(_NODE_AGENT_IMAGE_DOCKERFILES):
+    for index, dockerfile in enumerate(_NODESOURCE_DOCKERFILES):
         run = _run_step(tmp_path / str(index), _step(dockerfile, "deb.nodesource.com"))
         assert run.returncode == 0, run.stderr
         (install,) = run.ran("install")
         digests[_ids(dockerfile)] = _checked_files(run)[install[-2]]
-    assert len(digests) == 4
+    assert len(digests) == 1
     assert digests == dict.fromkeys(digests, NODESOURCE_KEY_SHA256)
 
 
