@@ -71,9 +71,14 @@ def _parse_satisfied(raw: str) -> tuple[str, ...]:
     return tuple(p.strip() for p in raw.split(",") if p.strip())
 
 
-def _safe_load_config() -> DispatchConfig:
+def _repo_config_path(repo_dir: Path) -> Path | None:
+    candidate = repo_dir.resolve() / "kew.toml"
+    return candidate if candidate.is_file() else None
+
+
+def _safe_load_config(repo_dir: Path) -> DispatchConfig:
     try:
-        return _c.load_config()
+        return _c.load_config(_repo_config_path(repo_dir))
     except SystemExit as exc:
         _logger.warning(
             "govern: using default DispatchConfig because kew.toml was unavailable "
@@ -81,6 +86,15 @@ def _safe_load_config() -> DispatchConfig:
             exc.code,
         )
         return DispatchConfig()
+
+
+def _resolve_logging_dir(repo_dir: Path, raw_dir: str) -> Path:
+    configured = Path(raw_dir)
+    if configured.is_absolute():
+        return configured
+    if _repo_config_path(repo_dir) is not None:
+        return repo_dir.resolve() / configured
+    return configured
 
 
 @govern_app.command("classify")
@@ -110,9 +124,10 @@ def govern_classify(
     ] = False,
 ) -> None:
     """Classify a branch's risk tier, integrity flags, and proof-bundle eligibility."""
-    config = _safe_load_config()
+    root = repo_dir.resolve()
+    config = _safe_load_config(root)
     try:
-        paths, diff_text, head_sha = _read_branch_diff(repo_dir.resolve(), base, head)
+        paths, diff_text, head_sha = _read_branch_diff(root, base, head)
     except RuntimeError as exc:
         _error(f"kew govern classify: {exc}")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
@@ -202,13 +217,13 @@ def govern_verify(
     ] = False,
 ) -> None:
     """Verify an offline proof-receipt/0.1 artifact against [verify.proof_gate]."""
-    config = _c.load_config()
+    root = repo_dir.resolve()
+    config = _c.load_config(_repo_config_path(root))
     gate = config.verify.proof_gate
     if gate is None:
         _error("kew govern verify: [verify.proof_gate] is not configured in kew.toml.")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE)
 
-    root = repo_dir.resolve()
     target = receipt.resolve() if receipt is not None else (root / gate.receipt_path)
     raw = target.read_bytes() if target.is_file() else None
     try:
@@ -279,9 +294,10 @@ def govern_shadow_policy(
     ] = False,
 ) -> None:
     """Evaluate a branch against candidate policy tiers passively in shadow mode."""
-    config = _safe_load_config()
+    root = repo_dir.resolve()
+    config = _safe_load_config(root)
     try:
-        paths, diff_text, head_sha = _read_branch_diff(repo_dir.resolve(), base, head)
+        paths, diff_text, head_sha = _read_branch_diff(root, base, head)
     except RuntimeError as exc:
         _error(f"kew govern shadow-policy: {exc}")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
@@ -300,7 +316,8 @@ def govern_shadow_policy(
         extra_gate_paths=config.epic.merge_gate_paths,
     )
     if record:
-        append_shadow_observation(shadow_journal_path(config.logging.dir), obs)
+        log_dir = _resolve_logging_dir(root, config.logging.dir)
+        append_shadow_observation(shadow_journal_path(log_dir), obs)
     if json_output:
         typer.echo(json.dumps(asdict(obs), indent=2))
         return

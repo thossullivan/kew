@@ -73,8 +73,32 @@ def test_policy_shadow_holds_critical_change_and_agrees_with_live_hold() -> None
         ),
         now=NOW,
     )
-    assert obs.shadow_decision.startswith("WOULD_HOLD:")
+    assert obs.shadow_decision.startswith("WOULD_HOLD:human_required+missing:")
     assert obs.agreement == AGREE
+
+    all_proofs = evaluate_policy_shadow(
+        candidate_id="tiers-v2",
+        candidate_tiers=PolicyTiersConfig(),
+        item_id="44",
+        pr_url="https://github.com/o/r/pull/44",
+        head_sha="c" * 40,
+        live_decision="HELD:human_review",
+        touched_paths=["specs/Budget.lean"],
+        integrity_flags=(),
+        satisfied_proofs=(
+            "static",
+            "held_out_base",
+            "invariants",
+            "security_gate",
+            "adversarial_review_x2",
+        ),
+        now=NOW,
+    )
+    assert (
+        all_proofs.shadow_decision
+        == "WOULD_HOLD:human_required:formal_spec:specs/Budget.lean"
+    )
+    assert all_proofs.agreement == AGREE
 
 
 def test_shadow_journal_roundtrip_and_settlement(tmp_path: Path) -> None:

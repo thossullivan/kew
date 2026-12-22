@@ -114,6 +114,30 @@ def _gate_class_reason(path: str) -> str | None:
     return None
 
 
+def _critical_reason_for_path(
+    path: str,
+    *,
+    tiers: PolicyTiersConfig,
+    extra_gate_paths: Sequence[str],
+    acceptance_set: frozenset[str],
+) -> str | None:
+    if path in acceptance_set:
+        return f"acceptance_contract:{path}"
+    if is_formal_spec_path(path) or _matches_any(path, tiers.formal_spec_paths):
+        return f"formal_spec:{path}"
+    gate_reason = _gate_class_reason(path)
+    if gate_reason is not None:
+        return gate_reason
+    if _matches_any(path, tiers.critical.paths):
+        return f"critical_path:{path}"
+    if extra_gate_paths and _matches_any(path, extra_gate_paths):
+        return f"merge_gate_path:{path}"
+    protected = protected_path_reason(path)
+    if protected is not None:
+        return f"protected_path:{protected}:{path}"
+    return None
+
+
 def _critical_path_reasons(
     paths: Sequence[str],
     *,
@@ -123,20 +147,14 @@ def _critical_path_reasons(
 ) -> list[str]:
     reasons: list[str] = []
     for path in paths:
-        if path in acceptance_set:
-            reasons.append(f"acceptance_contract:{path}")
-        if is_formal_spec_path(path) or _matches_any(path, tiers.formal_spec_paths):
-            reasons.append(f"formal_spec:{path}")
-        gate_reason = _gate_class_reason(path)
-        if gate_reason is not None:
-            reasons.append(gate_reason)
-        if extra_gate_paths and _matches_any(path, extra_gate_paths):
-            reasons.append(f"merge_gate_path:{path}")
-        protected = protected_path_reason(path)
-        if protected is not None:
-            reasons.append(f"protected_path:{protected}:{path}")
-        if _matches_any(path, tiers.critical.paths):
-            reasons.append(f"critical_path:{path}")
+        reason = _critical_reason_for_path(
+            path,
+            tiers=tiers,
+            extra_gate_paths=extra_gate_paths,
+            acceptance_set=acceptance_set,
+        )
+        if reason is not None:
+            reasons.append(reason)
     return reasons
 
 

@@ -96,6 +96,11 @@ def test_frontend_change_classifies_elevated_and_requires_behavioral_ui_proof() 
         (["specs/Budget.lean"], (), "formal_spec"),
         (["contracts/meter.rtl"], (), "formal_spec"),
         (["kew/src/kew/sandbox.py"], (), "critical_path"),
+        (["kew/src/kew/security_gate.py"], (), "critical_path"),
+        (["kew/src/kew/risk_tier.py"], (), "critical_path"),
+        (["kew/src/kew/proof_gate.py"], (), "critical_path"),
+        (["kew/src/kew/test_integrity.py"], (), "critical_path"),
+        (["kew/src/kew/cli/govern.py"], (), "critical_path"),
         (
             ["kew/src/kew/wait_metrics.py"],
             ("hypothesis_examples_lowered",),
@@ -134,6 +139,19 @@ def test_acceptance_contract_modification_forces_critical() -> None:
     )
     assert classification.tier == TIER_CRITICAL
     assert any("acceptance_contract" in r for r in classification.escalation_reasons)
+
+
+def test_overlapping_critical_rules_emit_one_reason_per_path() -> None:
+    classification = classify_change(
+        ["kew.toml", "docker/agent.Dockerfile", "kew/pyproject.toml"],
+        extra_gate_paths=("kew.toml", "kew/pyproject.toml"),
+    )
+    assert classification.tier == TIER_CRITICAL
+    assert classification.escalation_reasons == (
+        "gate_class:kew.toml:kew.toml",
+        "gate_class:docker:docker/agent.Dockerfile",
+        "gate_class:pyproject:kew/pyproject.toml",
+    )
 
 
 @settings(max_examples=40)
