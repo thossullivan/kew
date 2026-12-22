@@ -68,6 +68,9 @@ _OPTIONAL_TOOLS = {
     "claude": "npm install -g @anthropic-ai/claude-code",
     "codex": "npm install -g @openai/codex",
     "fx": "brew install fx-agent",
+    "kew-boundary": (
+        "cargo build --release --manifest-path crates/kew-boundary/Cargo.toml"
+    ),
     "docker": "https://docs.docker.com/get-docker/",
     "podman": "https://podman.io/docs/installation",
     "openshell": "https://github.com/NVIDIA/openshell",

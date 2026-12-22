@@ -80,3 +80,6 @@ MagicMock/
 
 # Eval run output (never committed)
 kew/evals/*/results/
+
+# Rust build artifacts
+target/

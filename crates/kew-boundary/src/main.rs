@@ -1,0 +1,210 @@
+//! `kew-boundary` CLI: zero-framework constant-time cryptographic verifier.
+
+use kew_boundary::audit_chain::{verify_chain, ChainRow};
+use kew_boundary::crypto::{decode_hex_fixed, verify_ed25519};
+use kew_boundary::receipt::{verify_receipt_bytes, ReceiptKind};
+use kew_boundary::tree_hash::compute_git_tree_sha256;
+use std::io::{self, Read};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("--version") | Some("-V") => {
+            println!("kew-boundary {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
+        Some("verify-ed25519") => cmd_verify_ed25519(&args[1..]),
+        Some("verify-receipt") => cmd_verify_receipt(&args[1..]),
+        Some("verify-audit-chain") => cmd_verify_audit_chain(&args[1..]),
+        Some("tree-hash") => cmd_tree_hash(&args[1..]),
+        _ => {
+            eprintln!(
+                "usage: kew-boundary <verify-ed25519|verify-receipt|verify-audit-chain|tree-hash|--version>"
+            );
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn read_stdin_all() -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    io::stdin()
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("failed reading stdin: {e}"))?;
+    Ok(buf)
+}
+
+fn cmd_verify_ed25519(args: &[String]) -> ExitCode {
+    let mut pubkey_hex: Option<&str> = None;
+    let mut sig_hex: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--pubkey-hex" if i + 1 < args.len() => {
+                pubkey_hex = Some(&args[i + 1]);
+                i += 2;
+            }
+            "--sig-hex" if i + 1 < args.len() => {
+                sig_hex = Some(&args[i + 1]);
+                i += 2;
+            }
+            other => {
+                eprintln!("kew-boundary verify-ed25519: unexpected argument {other:?}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let (Some(pk_raw), Some(sig_raw)) = (pubkey_hex, sig_hex) else {
+        eprintln!("kew-boundary verify-ed25519: requires --pubkey-hex and --sig-hex");
+        return ExitCode::from(2);
+    };
+    let Ok(pk) = decode_hex_fixed::<32>(pk_raw) else {
+        eprintln!("kew-boundary verify-ed25519: invalid --pubkey-hex");
+        return ExitCode::from(2);
+    };
+    let Ok(sig) = decode_hex_fixed::<64>(sig_raw) else {
+        eprintln!("kew-boundary verify-ed25519: invalid --sig-hex");
+        return ExitCode::from(2);
+    };
+    let msg = match read_stdin_all() {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("kew-boundary verify-ed25519: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if verify_ed25519(&pk, &msg, &sig) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn cmd_verify_receipt(args: &[String]) -> ExitCode {
+    let mut kind: Option<ReceiptKind> = None;
+    let mut pubkey_hex: Option<&str> = None;
+    let mut key_id: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--kind" if i + 1 < args.len() => {
+                kind = match args[i + 1].as_str() {
+                    "proof" => Some(ReceiptKind::Proof),
+                    "security" => Some(ReceiptKind::Security),
+                    bad => {
+                        eprintln!("kew-boundary verify-receipt: unknown --kind {bad:?}");
+                        return ExitCode::from(2);
+                    }
+                };
+                i += 2;
+            }
+            "--pubkey-hex" if i + 1 < args.len() => {
+                pubkey_hex = Some(&args[i + 1]);
+                i += 2;
+            }
+            "--key-id" if i + 1 < args.len() => {
+                key_id = Some(&args[i + 1]);
+                i += 2;
+            }
+            other => {
+                eprintln!("kew-boundary verify-receipt: unexpected argument {other:?}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let (Some(receipt_kind), Some(pk_raw)) = (kind, pubkey_hex) else {
+        eprintln!("kew-boundary verify-receipt: requires --kind and --pubkey-hex");
+        return ExitCode::from(2);
+    };
+    let raw = match read_stdin_all() {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("kew-boundary verify-receipt: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let outcome = verify_receipt_bytes(receipt_kind, &raw, pk_raw, key_id);
+    if let Ok(text) = serde_json::to_string(&outcome) {
+        println!("{text}");
+    }
+    if outcome.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn cmd_verify_audit_chain(args: &[String]) -> ExitCode {
+    if !args.is_empty() {
+        eprintln!("kew-boundary verify-audit-chain: takes no positional arguments");
+        return ExitCode::from(2);
+    }
+    let raw = match read_stdin_all() {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("kew-boundary verify-audit-chain: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let rows: Vec<ChainRow> = match serde_json::from_slice(&raw) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("kew-boundary verify-audit-chain: invalid JSON rows: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let result = match verify_chain(&rows) {
+        Ok(res) => res,
+        Err(e) => {
+            eprintln!("kew-boundary verify-audit-chain: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Ok(text) = serde_json::to_string(&result) {
+        println!("{text}");
+    }
+    if result.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn cmd_tree_hash(args: &[String]) -> ExitCode {
+    let mut repo_dir = PathBuf::from(".");
+    let mut commit = "HEAD".to_string();
+    let mut excludes: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo-dir" if i + 1 < args.len() => {
+                repo_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--commit" if i + 1 < args.len() => {
+                commit = args[i + 1].clone();
+                i += 2;
+            }
+            "--exclude" if i + 1 < args.len() => {
+                excludes.push(args[i + 1].clone());
+                i += 2;
+            }
+            other => {
+                eprintln!("kew-boundary tree-hash: unexpected argument {other:?}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    match compute_git_tree_sha256(&repo_dir, &commit, &excludes) {
+        Ok(digest) => {
+            println!("{digest}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("kew-boundary tree-hash: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
