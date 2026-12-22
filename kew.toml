@@ -32,10 +32,10 @@ reasoning_effort = "xhigh"
 # `native` (Codex's own workspace-write sandbox, network off), so dispatch does
 # not depend on the agent container image. The model is priced in
 # kew/src/kew/pricing.py. The reviewer keeps its own route in [review] below.
-default = { runner = "codex", model = "gpt-5.6-sol" }
-simple = { runner = "codex", model = "gpt-5.6-sol" }
-medium = { runner = "codex", model = "gpt-5.6-sol" }
-complex = { runner = "codex", model = "gpt-5.6-sol" }
+default = { runner = "codex", model = "gpt-6.3-astra" }
+simple = { runner = "codex", model = "gpt-6.2-sol" }
+medium = { runner = "codex", model = "gpt-6.3-astra" }
+complex = { runner = "codex", model = "gpt-6.3-astra" }
 
 [budget]
 # The per-issue cap leaves room for retries above one run at the

@@ -1,6 +1,6 @@
 {
   "schema": "kew/model-lifecycle-view@1",
-  "reviewedAt": "2026-10-08",
+  "reviewedAt": "2026-12-22",
   "models": [
     {
       "id": "claude-opus-5",
@@ -19,7 +19,7 @@
       "priced": false
     },
     {
-      "id": "gpt-5.6-sol",
+      "id": "gpt-6.2-sol",
       "provider": "openai",
       "status": "ok",
       "shutdown": null,
@@ -28,7 +28,23 @@
         {
           "kind": "provider-lifecycle-doc",
           "url": "https://developers.openai.com/api/docs/deprecations",
-          "checkedAt": "2026-12-14"
+          "checkedAt": "2026-12-22"
+        }
+      ],
+      "routed": true,
+      "priced": false
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "provider": "openai",
+      "status": "ok",
+      "shutdown": null,
+      "replacement": null,
+      "evidence": [
+        {
+          "kind": "provider-lifecycle-doc",
+          "url": "https://developers.openai.com/api/docs/deprecations",
+          "checkedAt": "2026-12-22"
         }
       ],
       "routed": true,

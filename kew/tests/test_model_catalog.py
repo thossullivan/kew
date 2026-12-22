@@ -216,7 +216,9 @@ def test_each_lane_has_at_most_one_routable_default() -> None:
 
 
 def test_reviewed_at_parses_as_a_date() -> None:
-    assert load_catalog().reviewed_at == date(2026, 10, 8)
+    reviewed_at = load_catalog().reviewed_at
+    assert isinstance(reviewed_at, date)
+    assert reviewed_at == date.fromisoformat(_packaged()["reviewedAt"])
 
 
 @pytest.mark.parametrize(
