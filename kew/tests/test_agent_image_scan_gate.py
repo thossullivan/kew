@@ -1659,6 +1659,29 @@ def _write_brace_expansion(root: Path, version: str) -> Path:
     )
 
 
+def _write_http_cache_semantics(root: Path, version: str) -> Path:
+    return _fixture_package(
+        root,
+        "http-cache-semantics",
+        version,
+        """
+        "use strict";
+
+        class CachePolicy {
+          constructor(_req, res) {
+            this._res = res;
+          }
+
+          storable() {
+            return Boolean(this._res && this._res.status === 200);
+          }
+        }
+
+        module.exports = CachePolicy;
+        """,
+    )
+
+
 def _write_ip_address(root: Path, version: str) -> Path:
     return _fixture_package(
         root,
@@ -2052,6 +2075,7 @@ class TestOverlayVerifier:
         expected = _expected_versions()
         _write_balanced_match(root)
         _write_brace_expansion(root, expected["brace-expansion"])
+        _write_http_cache_semantics(root, expected["http-cache-semantics"])
         _write_ip_address(root, expected["ip-address"])
         _write_tar(root, expected["tar"])
         _write_undici(root, expected["undici"])

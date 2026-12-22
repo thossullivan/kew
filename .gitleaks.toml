@@ -151,3 +151,21 @@ regexes = [
     '''^sk\-placeholder0123456789$''',
     '''^placeholder123$''',
 ]
+
+# Offline receipt-gate tests pass the Python identifier `RFC8032_VERIFYING_KEY_HEX`
+# and the keyword argument `signature_hex=` in calls that trip generic-api-key's
+# entropy heuristic. AND of the two exact test paths and the two exact anchored
+# Python tokens: any real credential in either file stays reportable.
+[[allowlists]]
+description = "receipt-gate tests: Python identifier RFC8032_VERIFYING_KEY_HEX and signature_hex= keyword in two files, nothing else"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+paths = [
+    '''^kew/tests/test_eval_gate\.py$''',
+    '''^kew/tests/test_security_gate\.py$''',
+]
+regexes = [
+    '''^RFC8032_VERIFYING_KEY_HEX$''',
+    '''^signature_hex=$''',
+]

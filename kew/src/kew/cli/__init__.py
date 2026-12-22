@@ -47,6 +47,7 @@ from kew.cli._apps import (
     doctor_app,
     drive_app,
     epic_app,
+    govern_app,
     merge_app,
     model_eol_app,
     models_app,
@@ -57,6 +58,7 @@ from kew.cli._apps import (
     quota_app,
     run_request_app,
     serve_app,
+    shadow_app,
 )
 from kew.command_outcome import (
     COULD_NOT_RUN_EXIT_CODE,
@@ -299,6 +301,8 @@ app.add_typer(prompts_app, name="prompts")
 app.add_typer(quota_app, name="quota")
 app.add_typer(merge_app, name="merge")
 app.add_typer(run_request_app, name="run-request")
+app.add_typer(shadow_app, name="shadow")
+app.add_typer(govern_app, name="govern")
 
 report_app = typer.Typer(
     help="Outcome-linked spend reports and the evidence-pack export."
@@ -3776,6 +3780,32 @@ def report_sync() -> None:
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE)
 
 
+@report_app.command(name="waits")
+def report_waits(
+    days: Annotated[int, typer.Option("--days", help="Reporting window in days")] = 30,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Write report to a file (default: stdout)"),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print one JSON document on stdout"),
+    ] = False,
+) -> None:
+    """Measure where work waits across coding, review, and human approval stages."""
+    from kew.report import build_wait_report_result
+
+    if days < 1:
+        _error("--days must be at least 1")
+        raise typer.Exit(2)
+    config = load_config()
+    preflight_tools()
+    _require_report_repo(config)
+    result = build_wait_report_result(config=config, days=days, as_json=json_output)
+    _report_write(result.content, output, label="Wait-time report")
+    _report_availability(result.sync.query_failures)
+
+
 @report_app.command(name="provenance")
 def report_provenance(
     features: Annotated[
@@ -4584,6 +4614,7 @@ from kew.cli import doctor as _doctor_cmds  # noqa: E402,F401
 from kew.cli import drive as _drive_cmds  # noqa: E402,F401
 from kew.cli import epic as _epic_cmds  # noqa: E402
 from kew.cli import gc as _gc_cmds  # noqa: E402
+from kew.cli import govern as _govern_cmds  # noqa: E402,F401
 from kew.cli import init as _init_cmds  # noqa: E402
 from kew.cli import merge as _merge_cmds  # noqa: E402,F401
 from kew.cli import model_eol as _model_eol_cmds  # noqa: E402,F401
@@ -4597,6 +4628,7 @@ from kew.cli import rename_repo as _rename_repo_cmds  # noqa: E402
 from kew.cli import run_request as _run_request_cmds  # noqa: E402,F401
 from kew.cli import schema as _schema_cmds  # noqa: E402
 from kew.cli import serve as _serve_cmds  # noqa: E402,F401
+from kew.cli import shadow as _shadow_cmds  # noqa: E402,F401
 from kew.graph.adapters import make_github_source  # noqa: E402, F401
 from kew.graph.adapters.github_convention import (  # noqa: E402, F401
     GitHubConventionSource,

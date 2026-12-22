@@ -42,11 +42,18 @@ from kew.scorecard import (
     ComplexityRow,  # noqa: F401
     ModelRow,  # noqa: F401
     ModelScorecard,  # noqa: F401
+    PrQuality,
     _escape_cell,
     compute_model_scorecard,
     render_model_scorecard,
 )
 from kew.subprocess_utils import run
+from kew.wait_metrics import (
+    WaitReport,
+    compute_wait_report,
+    render_wait_report,
+    wait_report_to_dict,
+)
 
 
 def _parse_pr_states_payload(stdout: str) -> dict[str, str] | None:
@@ -1032,6 +1039,30 @@ def build_model_scorecard(
     return build_model_scorecard_result(config=config, days=days, now=now).content
 
 
+def _load_pr_quality(
+    config: DispatchConfig, records: Sequence[RunRecord]
+) -> dict[str, PrQuality]:
+    """Read per-PR integrity flags from the configured run-report corpus."""
+    if not config.run_reports.enabled:
+        return {}
+    corpus = Path(config.run_reports.sink_path).expanduser()
+    if not corpus.is_dir():
+        return {}
+    from kew.report_provenance import read_corpus_flags
+
+    flags_by_run = read_corpus_flags(corpus)
+    if not flags_by_run:
+        return {}
+    by_pr: dict[str, set[str]] = {}
+    for rec in records:
+        if rec.pr_url and rec.run_id in flags_by_run:
+            by_pr.setdefault(rec.pr_url, set()).update(flags_by_run[rec.run_id])
+    return {
+        url: PrQuality(integrity_flags=tuple(sorted(flags)))
+        for url, flags in by_pr.items()
+    }
+
+
 def build_model_scorecard_result(
     *, config: DispatchConfig, days: int, now: datetime | None = None
 ) -> ReportResult:
@@ -1045,7 +1076,59 @@ def build_model_scorecard_result(
         or _repo_from_pr_urls(_distinct_pr_urls(window.records))
         or "(unknown repo)"
     )
+    quality = _load_pr_quality(config, window.records)
     content = render_model_scorecard(
-        compute_model_scorecard(window.records), repo=repo, days=days, now=now
+        compute_model_scorecard(window.records, quality_by_pr=quality or None),
+        repo=repo,
+        days=days,
+        now=now,
     )
     return ReportResult(_with_outcome_warning(content, window.sync), window.sync)
+
+
+def _load_wait_rounds(store: RunStore, records: Sequence[RunRecord]) -> list[object]:
+    item_ids = {
+        str(r.item_id or r.issue_num) for r in records if (r.item_id or r.issue_num)
+    }
+    rounds: list[object] = []
+    for item_id in sorted(item_ids):
+        rounds.extend(store.list_review_rounds(item_id))
+    return rounds
+
+
+def build_wait_report_result(
+    *,
+    config: DispatchConfig,
+    days: int,
+    now: datetime | None = None,
+    as_json: bool = False,
+) -> ReportResult:
+    """Load window runs and review rounds and render the wait-time breakdown."""
+    if now is None:
+        now = datetime.now(UTC)
+    since = now - timedelta(days=days)
+    db_path = Path(config.logging.dir).resolve() / "dispatch.db"
+    if not db_path.exists():
+        records: list[RunRecord] = []
+        rounds: list[object] = []
+        sync = SyncResult()
+    else:
+        with _open_report_store(db_path) as store:
+            sync = sync_outcomes(store, config)
+            records = store.list_since(since)
+            rounds = _load_wait_rounds(store, records)
+    repo = (
+        config.project.repo
+        or _repo_from_pr_urls(_distinct_pr_urls(records))
+        or "(unknown repo)"
+    )
+    wait_report: WaitReport = compute_wait_report(records, rounds, now=now)
+    if as_json:
+        payload = wait_report_to_dict(wait_report, repo=repo, days=days, now=now)
+        payload["outcome_sync"] = {
+            "query_failures": sync.query_failures,
+            "stale": sync.query_failures > 0,
+        }
+        return ReportResult(json.dumps(payload, indent=2) + "\n", sync)
+    content = render_wait_report(wait_report, repo=repo, days=days, now=now)
+    return ReportResult(_with_outcome_warning(content, sync), sync)

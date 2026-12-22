@@ -1368,6 +1368,172 @@
       ]
     },
     {
+      "command": "kew govern classify",
+      "path": [
+        "govern",
+        "classify"
+      ],
+      "help": "Classify a branch's risk tier, integrity flags, and proof-bundle eligibility.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--base"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--head"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--repo-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--satisfied"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "kew govern shadow-policy",
+      "path": [
+        "govern",
+        "shadow-policy"
+      ],
+      "help": "Evaluate a branch against candidate policy tiers passively in shadow mode.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--item"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--base"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--head"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--repo-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--live-decision"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--pr-url"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--candidate-id"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--satisfied"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--record"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "kew govern verify",
+      "path": [
+        "govern",
+        "verify"
+      ],
+      "help": "Verify an offline proof-receipt/0.1 artifact against [verify.proof_gate].",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--receipt"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--repo-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--tree-sha"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew health",
       "path": [
         "health"
@@ -2348,6 +2514,39 @@
       "options": []
     },
     {
+      "command": "kew report waits",
+      "path": [
+        "report",
+        "waits"
+      ],
+      "help": "Measure where work waits across coding, review, and human approval stages.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--days"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--output",
+            "-o"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew resolve",
       "path": [
         "resolve"
@@ -2801,6 +3000,63 @@
         {
           "flags": [
             "--agents-md"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "kew shadow report",
+      "path": [
+        "shadow",
+        "report"
+      ],
+      "help": "Summarize counterfactual shadow observations and promotion readiness.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--kind"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--days"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--min-samples"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "kew shadow status",
+      "path": [
+        "shadow",
+        "status"
+      ],
+      "help": "Show configured shadow targets and recorded observation counts.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--json"
           ],
           "is_flag": true,
           "required": false

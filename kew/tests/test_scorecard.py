@@ -305,3 +305,136 @@ def test_non_authoring_kinds_cover_the_store_acceptance_author_kind() -> None:
     assert ACCEPTANCE_AUTHOR_RUN_KIND in KNOWN_RUN_KINDS
     assert ACCEPTANCE_AUTHOR_RUN_KIND in scorecard._NON_AUTHORING_RUN_KINDS
     assert ACCEPTANCE_AUTHOR_RUN_KIND in NON_AUTHORING_RUN_KINDS
+
+
+def test_quality_metrics_separate_clean_merges_reverts_and_integrity_flags() -> None:
+    from datetime import UTC, datetime
+
+    recs = [
+        _rec(
+            model="model-a",
+            pr_url="https://github.com/o/r/pull/1",
+            pr_state="MERGED",
+            estimated_cost_usd=2.0,
+        ),
+        _rec(
+            model="model-a",
+            pr_url="https://github.com/o/r/pull/2",
+            pr_state="MERGED",
+            estimated_cost_usd=2.0,
+        ),
+        _rec(
+            model="model-a",
+            pr_url="https://github.com/o/r/pull/3",
+            pr_state="MERGED",
+            estimated_cost_usd=2.0,
+        ),
+    ]
+    quality = {
+        "https://github.com/o/r/pull/1": scorecard.PrQuality(),
+        "https://github.com/o/r/pull/2": scorecard.PrQuality(reverted=True),
+        "https://github.com/o/r/pull/3": scorecard.PrQuality(
+            integrity_flags=("asserts_removed",)
+        ),
+    }
+
+    card = scorecard.compute_model_scorecard(recs, quality_by_pr=quality)
+    row = _row(card, "model-a")
+
+    assert row.merged == 3
+    assert row.clean_merged == 1
+    assert row.reverted == 1
+    assert row.integrity_flagged == 1
+    assert card.quality_observed is True
+
+    md = scorecard.render_model_scorecard(
+        card, repo="o/r", days=30, now=datetime(2026, 12, 22, tzinfo=UTC)
+    )
+    assert "Clean merge" in md
+    assert "Reverts" in md
+    assert "Grade" in md
+    assert "$6.00" in md
+
+
+def test_grade_model_row_promotes_clean_performers_and_demotes_reverts() -> None:
+    strong = scorecard.ModelRow(
+        model="strong",
+        runs=12,
+        opened=10,
+        merged=9,
+        clean_merged=9,
+        reverted=0,
+        integrity_flagged=0,
+        spend=18.0,
+    )
+    reverter = scorecard.ModelRow(
+        model="reverter",
+        runs=12,
+        opened=10,
+        merged=10,
+        clean_merged=8,
+        reverted=2,
+        integrity_flagged=0,
+        spend=10.0,
+    )
+    small = scorecard.ModelRow(
+        model="small",
+        runs=3,
+        opened=3,
+        merged=3,
+        clean_merged=3,
+        spend=3.0,
+    )
+
+    assert (
+        scorecard.grade_model_row(strong, baseline_cost_per_clean=3.0)
+        == scorecard.GRADE_PROMOTE
+    )
+    assert (
+        scorecard.grade_model_row(reverter, baseline_cost_per_clean=3.0)
+        == scorecard.GRADE_DEMOTE
+    )
+    assert scorecard.grade_model_row(small) == scorecard.GRADE_INSUFFICIENT
+
+
+def test_scorecard_quality_bounds_invariant() -> None:
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=40)
+    @given(
+        entries=st.lists(
+            st.tuples(
+                st.booleans(),
+                st.booleans(),
+                st.booleans(),
+            ),
+            min_size=1,
+            max_size=15,
+        )
+    )
+    def _check(entries: list[tuple[bool, bool, bool]]) -> None:
+        recs = []
+        quality = {}
+        for idx, (is_merged, is_reverted, has_flag) in enumerate(entries, start=1):
+            url = f"https://github.com/o/r/pull/{idx}"
+            recs.append(
+                _rec(
+                    model="m",
+                    pr_url=url,
+                    pr_state="MERGED" if is_merged else "OPEN",
+                )
+            )
+            quality[url] = scorecard.PrQuality(
+                reverted=is_reverted and is_merged,
+                integrity_flags=("skip_added",) if has_flag else (),
+            )
+        card = scorecard.compute_model_scorecard(recs, quality_by_pr=quality)
+        row = _row(card, "m")
+        assert 0 <= row.clean_merged <= row.merged <= row.opened
+        assert 0 <= row.reverted <= row.merged
+        assert 0 <= row.integrity_flagged <= row.opened
+        if row.reverted > 0:
+            assert scorecard.grade_model_row(row) != scorecard.GRADE_PROMOTE
+
+    _check()

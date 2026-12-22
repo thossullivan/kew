@@ -62,3 +62,12 @@ merge_claim_app = typer.Typer(
     help="Hold a PR head while you verify it, so the drive pushes nothing onto it."
 )
 merge_app.add_typer(merge_claim_app, name="claim")
+shadow_app = typer.Typer(
+    help="Passive shadow-mode status and counterfactual policy/review/route reports."
+)
+govern_app = typer.Typer(
+    help=(
+        "Standalone governance boundary: classify risk, verify receipts, and "
+        "run shadow checks."
+    )
+)

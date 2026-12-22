@@ -137,6 +137,12 @@ export const HOLD_SPECS: readonly HoldSpec[] = [
     action: 'fix the check its reason names, then {unhold} — it restarts the review cycle'
   },
   {
+    prefix: 'awaiting_security_certification',
+    category: 'review',
+    label: 'awaiting out-of-band security certification for the updated head',
+    action: 'certify the PR with kew publication certify, then {unhold}'
+  },
+  {
     prefix: 'review_sandbox_refused',
     category: 'sandbox',
     label: 'the review sandbox refused the launch',

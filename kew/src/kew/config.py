@@ -691,7 +691,7 @@ class SandboxConfig(BaseModel):
     enabled: bool | Literal["auto"] = "auto"
     allow_uncontained_flows: bool | None = Field(default=None, strict=True)
     runtime: str = "docker"
-    image: str = "kew-agent:docker-d07f33480fbe"
+    image: str = "kew-agent:docker-a7ac435cb5a6"
     images: dict[str, str] = {}
     check_image: str = ""
     check_image_inputs: list[str] = []
@@ -1250,6 +1250,108 @@ class SecurityGateConfig(BaseModel):
         return _validate_verifying_keys(value, section="verify.security_gate")
 
 
+class ProofGateConfig(BaseModel):
+    """``[verify.proof_gate]`` — offline proof-receipt gate (Lean/Rattle/PBT/UI)."""
+
+    model_config = {"extra": "forbid"}
+
+    receipt_path: str
+    allowed_provers: list[str] = [
+        "lean4",
+        "kani",
+        "rattle",
+        "antt",
+        "hypothesis",
+        "playwright",
+    ]
+    max_proof_age_days: int = 14
+    min_checks_executed: int = 1
+    require_zero_sorry: bool = True
+    require_zero_unapproved_axioms: bool = True
+    require_tree_match: bool = True
+    expected_target_repo: str | None = None
+    expected_spec_tree_sha256: str | None = None
+    require_signature: bool = True
+    verifying_keys: dict[str, str] = {}
+
+    @field_validator("receipt_path")
+    @classmethod
+    def relative_receipt_path(cls, value: str) -> str:
+        """Restrict the receipt path to a relative file path inside the checkout."""
+        return _validate_relative_receipt_path(value, section="verify.proof_gate")
+
+    @field_validator("allowed_provers")
+    @classmethod
+    def non_empty_allowed_provers(cls, value: list[str]) -> list[str]:
+        """Reject blank prover entries."""
+        cleaned = [entry.strip().lower() for entry in value if entry.strip()]
+        if not cleaned or len(cleaned) != len(value):
+            raise ValueError(
+                "verify.proof_gate.allowed_provers must contain non-empty prover names"
+            )
+        return list(dict.fromkeys(cleaned))
+
+    @field_validator("max_proof_age_days", mode="before")
+    @classmethod
+    def valid_max_proof_age_days(cls, value: Any) -> int:
+        """Require at least one day of proof receipt freshness window."""
+        return _validate_positive_int(
+            value,
+            field_name="max_proof_age_days",
+            section="verify.proof_gate",
+        )
+
+    @field_validator("min_checks_executed", mode="before")
+    @classmethod
+    def valid_min_checks_executed(cls, value: Any) -> int:
+        """Require at least one executed proof check."""
+        return _validate_positive_int(
+            value,
+            field_name="min_checks_executed",
+            section="verify.proof_gate",
+        )
+
+    @field_validator(
+        "require_zero_sorry",
+        "require_zero_unapproved_axioms",
+        "require_tree_match",
+        "require_signature",
+        mode="before",
+    )
+    @classmethod
+    def strict_bools(cls, value: Any, info: Any) -> bool:
+        """Require explicit booleans for proof gate toggles."""
+        return _validate_strict_bool(
+            value,
+            field_name=str(info.field_name or "flag"),
+            section="verify.proof_gate",
+        )
+
+    @field_validator("expected_target_repo")
+    @classmethod
+    def non_empty_expected_target_repo(cls, value: str | None) -> str | None:
+        """Reject blank target repo expectations."""
+        return _validate_optional_non_empty_str(
+            value, field_name="expected_target_repo", section="verify.proof_gate"
+        )
+
+    @field_validator("expected_spec_tree_sha256")
+    @classmethod
+    def valid_expected_spec_tree_sha256(cls, value: str | None) -> str | None:
+        """Require a 64-char lowercase hex SHA-256 digest when pinned."""
+        return _validate_optional_sha256(
+            value,
+            field_name="expected_spec_tree_sha256",
+            section="verify.proof_gate",
+        )
+
+    @field_validator("verifying_keys")
+    @classmethod
+    def valid_verifying_keys(cls, value: dict[str, str]) -> dict[str, str]:
+        """Validate ``verifier_key_id -> 64-char hex Ed25519 public key`` entries."""
+        return _validate_verifying_keys(value, section="verify.proof_gate")
+
+
 class VerifyConfig(BaseModel):
     """``[verify]`` — how ``kew verify`` runs one merge verification."""
 
@@ -1276,6 +1378,8 @@ class VerifyConfig(BaseModel):
     eval_gate: EvalGateConfig | None = None
 
     security_gate: SecurityGateConfig | None = None
+
+    proof_gate: ProofGateConfig | None = None
 
     @field_validator("commands")
     @classmethod
@@ -2431,6 +2535,122 @@ class PathsConfig(BaseModel):
     work_root: str = work_dirs.DEFAULT_WORK_ROOT
 
 
+class PolicyTierRuleConfig(BaseModel):
+    """One declarative risk-tier rule under ``[policy.tiers.<name>]``."""
+
+    model_config = {"extra": "forbid"}
+
+    paths: list[str] = []
+    required_proofs: list[str] = []
+    merge_mode: Literal["standing_rule", "human_required"] = "human_required"
+
+
+class PolicyTiersConfig(BaseModel):
+    """``[policy.tiers]`` — risk-tiered proof bundles and merge eligibility."""
+
+    model_config = {"extra": "forbid"}
+
+    routine: PolicyTierRuleConfig = Field(
+        default_factory=lambda: PolicyTierRuleConfig(
+            paths=[],
+            required_proofs=[
+                "static",
+                "held_out_base",
+                "invariants",
+                "adversarial_review",
+            ],
+            merge_mode="standing_rule",
+        )
+    )
+    elevated: PolicyTierRuleConfig = Field(
+        default_factory=lambda: PolicyTierRuleConfig(
+            paths=["frontend/**", "kew/src/kew/serve/**"],
+            required_proofs=[
+                "static",
+                "held_out_base",
+                "invariants",
+                "behavioral_ui",
+                "adversarial_review",
+            ],
+            merge_mode="standing_rule",
+        )
+    )
+    critical: PolicyTierRuleConfig = Field(
+        default_factory=lambda: PolicyTierRuleConfig(
+            paths=[
+                "kew/src/kew/publication_*.py",
+                "kew/src/kew/sandbox*.py",
+                "kew/src/kew/audit*.py",
+                "specs/**/*.lean",
+                "specs/**/*.rtl",
+                "specs/**/*.tla",
+            ],
+            required_proofs=[
+                "static",
+                "held_out_base",
+                "invariants",
+                "security_gate",
+                "adversarial_review_x2",
+            ],
+            merge_mode="human_required",
+        )
+    )
+    formal_spec_paths: list[str] = ["**/*.lean", "**/*.rtl", "**/*.tla"]
+
+
+class PolicyConfig(BaseModel):
+    """``[policy]`` — declarative risk-tier and proof-standard settings."""
+
+    model_config = {"extra": "forbid"}
+
+    tiers: PolicyTiersConfig = Field(default_factory=PolicyTiersConfig)
+
+
+class ShadowPolicyConfig(BaseModel):
+    """``[shadow.policy]`` — counterfactual shadow evaluation of merge policies."""
+
+    model_config = {"extra": "forbid"}
+
+    enabled: bool = False
+    candidate_tiers_file: str = ""
+
+
+class ShadowReviewConfig(BaseModel):
+    """``[shadow.review]`` — passive shadow reviewer evaluation."""
+
+    model_config = {"extra": "forbid"}
+
+    enabled: bool = False
+    sample_rate: float = Field(default=0.25, ge=0.0, le=1.0)
+    runner: str = ""
+    model: str = ""
+
+
+class ShadowRouteConfig(BaseModel):
+    """``[shadow.route]`` — passive shadow evaluation of a candidate route."""
+
+    model_config = {"extra": "forbid"}
+
+    enabled: bool = False
+    sample_rate: float = Field(default=0.10, ge=0.0, le=1.0)
+    complexities: list[str] = ["simple", "medium"]
+    runner: str = ""
+    model: str = ""
+
+
+class ShadowConfig(BaseModel):
+    """``[shadow]`` — generalized passive shadow-mode governance."""
+
+    model_config = {"extra": "forbid"}
+
+    enabled: bool = False
+    daily_usd: float = Field(default=25.0, ge=0.0)
+    evidence_retention: int = Field(default=20, ge=1)
+    policy: ShadowPolicyConfig = Field(default_factory=ShadowPolicyConfig)
+    review: ShadowReviewConfig = Field(default_factory=ShadowReviewConfig)
+    route: ShadowRouteConfig = Field(default_factory=ShadowRouteConfig)
+
+
 class DispatchConfig(BaseModel):
     """Root configuration model for kew."""
 
@@ -2479,6 +2699,8 @@ class DispatchConfig(BaseModel):
     inference_transport: InferenceTransportConfig = Field(
         default_factory=InferenceTransportConfig
     )
+    policy: PolicyConfig = Field(default_factory=PolicyConfig)
+    shadow: ShadowConfig = Field(default_factory=ShadowConfig)
 
     def fleet_concurrency(self) -> int:
         """The fleet-wide in-flight cap every admission check reads.
@@ -2532,7 +2754,11 @@ class DispatchConfig(BaseModel):
         """Auto-protect configured receipt gate paths in ``merge_gate_paths``."""
         existing = self.epic.merge_gate_paths
         extra: list[str] = []
-        for gate in (self.verify.eval_gate, self.verify.security_gate):
+        for gate in (
+            self.verify.eval_gate,
+            self.verify.security_gate,
+            self.verify.proof_gate,
+        ):
             if gate is None:
                 continue
             receipt_path = gate.receipt_path

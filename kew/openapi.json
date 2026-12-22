@@ -2161,6 +2161,16 @@
             ],
             "title": "Item Id"
           },
+          "proof_bundle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofBundleDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -4255,6 +4265,62 @@
           "name"
         ],
         "title": "PromptSourceDTO",
+        "type": "object"
+      },
+      "ProofBundleDTO": {
+        "description": "Host-classified risk tier and proof-standard checklist for one sealed run.",
+        "properties": {
+          "eligible_for_auto_merge": {
+            "default": false,
+            "title": "Eligible For Auto Merge",
+            "type": "boolean"
+          },
+          "escalation_reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Escalation Reasons",
+            "type": "array"
+          },
+          "merge_mode": {
+            "title": "Merge Mode",
+            "type": "string"
+          },
+          "missing_proofs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Proofs",
+            "type": "array"
+          },
+          "required_proofs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Proofs",
+            "type": "array"
+          },
+          "satisfied_proofs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Satisfied Proofs",
+            "type": "array"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "merge_mode"
+        ],
+        "title": "ProofBundleDTO",
         "type": "object"
       },
       "ProposeBody": {

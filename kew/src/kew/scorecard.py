@@ -9,7 +9,7 @@ type to Any rather than importing RunRecord.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -17,6 +17,25 @@ from typing import Any
 from kew.pr_states import MERGED, pr_states_by_url
 
 _Record = Any
+
+GRADE_PROMOTE = "PROMOTE"
+GRADE_HOLD = "HOLD"
+GRADE_DEMOTE = "DEMOTE"
+GRADE_INSUFFICIENT = "INSUFFICIENT"
+
+_MIN_GRADE_SAMPLE = 10
+_MAX_PROMOTE_INTEGRITY_RATE = 0.05
+_MIN_PROMOTE_CLEAN_RATE = 0.80
+_MAX_DEMOTE_REVERT_RATE = 0.05
+_MAX_DEMOTE_INTEGRITY_RATE = 0.20
+
+
+@dataclass(frozen=True)
+class PrQuality:
+    """Post-merge and integrity quality signals attached to one PR URL."""
+
+    reverted: bool = False
+    integrity_flags: tuple[str, ...] = ()
 
 
 @dataclass
@@ -27,6 +46,9 @@ class ComplexityRow:
     runs: int = 0
     opened: int = 0
     merged: int = 0
+    clean_merged: int = 0
+    reverted: int = 0
+    integrity_flagged: int = 0
     review_total: int = 0
     review_n: int = 0
     spend: float = 0.0
@@ -43,6 +65,9 @@ class ModelRow:
     runs: int = 0
     opened: int = 0
     merged: int = 0
+    clean_merged: int = 0
+    reverted: int = 0
+    integrity_flagged: int = 0
     review_total: int = 0
     review_n: int = 0
     spend: float = 0.0
@@ -55,6 +80,7 @@ class ModelRow:
 @dataclass
 class ModelScorecard:
     rows: list[ModelRow]
+    quality_observed: bool = False
 
 
 _NON_AUTHORING_RUN_KINDS = frozenset(
@@ -122,8 +148,33 @@ def _attribute_prs(records: Sequence[_Record]) -> list[_Record]:
     return [_authoring_run(group) for group in by_pr.values()]
 
 
+def _fold_quality(
+    rows: tuple[ModelRow, ComplexityRow],
+    *,
+    merged: bool,
+    quality: PrQuality | None,
+) -> None:
+    if quality is None:
+        return
+    flagged = bool(quality.integrity_flags)
+    reverted = merged and quality.reverted
+    clean = merged and not reverted and not flagged
+    for row in rows:
+        if flagged:
+            row.integrity_flagged += 1
+        if reverted:
+            row.reverted += 1
+        if clean:
+            row.clean_merged += 1
+
+
 def _add_pr(
-    model_row: ModelRow, cx_row: ComplexityRow, rep: _Record, *, merged: bool
+    model_row: ModelRow,
+    cx_row: ComplexityRow,
+    rep: _Record,
+    *,
+    merged: bool,
+    quality: PrQuality | None = None,
 ) -> None:
     """Fold one attributed PR's outcome into its author's model + complexity rows.
 
@@ -141,11 +192,14 @@ def _add_pr(
         model_row.review_n += 1
         cx_row.review_total += rep.review_cycles
         cx_row.review_n += 1
+    _fold_quality((model_row, cx_row), merged=merged, quality=quality)
 
 
 def _aggregate_rows(
-    records: Sequence[_Record], pr_reps: Sequence[_Record]
-) -> list[ModelRow]:
+    records: Sequence[_Record],
+    pr_reps: Sequence[_Record],
+    quality_by_pr: Mapping[str, PrQuality] | None = None,
+) -> tuple[list[ModelRow], bool]:
     rows: dict[str, ModelRow] = {}
 
     def buckets(model: str, complexity: str) -> tuple[ModelRow, ComplexityRow]:
@@ -167,13 +221,28 @@ def _aggregate_rows(
                 row.paired_spend += r.estimated_cost_usd
                 row.planned_n += 1
     states = pr_states_by_url(records)
+    quality_map = quality_by_pr or {}
+    quality_observed = False
     for rep in pr_reps:
         mr, cr = buckets(rep.model, rep.complexity)
-        _add_pr(mr, cr, rep, merged=states.get(rep.pr_url) == MERGED)
-    return sorted(rows.values(), key=lambda mr: mr.model)
+        quality = quality_map.get(rep.pr_url)
+        if quality is not None:
+            quality_observed = True
+        _add_pr(
+            mr,
+            cr,
+            rep,
+            merged=states.get(rep.pr_url) == MERGED,
+            quality=quality,
+        )
+    return sorted(rows.values(), key=lambda mr: mr.model), quality_observed
 
 
-def compute_model_scorecard(records: Sequence[_Record]) -> ModelScorecard:
+def compute_model_scorecard(
+    records: Sequence[_Record],
+    *,
+    quality_by_pr: Mapping[str, PrQuality] | None = None,
+) -> ModelScorecard:
     """Aggregate window runs into a per-model, per-complexity outcome scorecard.
 
     Operational kinds (:data:`_EXCLUDED_RUN_KINDS`) are dropped before anything
@@ -185,7 +254,73 @@ def compute_model_scorecard(records: Sequence[_Record]) -> ModelScorecard:
         for r in records
         if (getattr(r, "run_kind", None) or "dispatch") not in _EXCLUDED_RUN_KINDS
     ]
-    return ModelScorecard(rows=_aggregate_rows(scored, _attribute_prs(scored)))
+    rows, quality_observed = _aggregate_rows(
+        scored, _attribute_prs(scored), quality_by_pr=quality_by_pr
+    )
+    return ModelScorecard(rows=rows, quality_observed=quality_observed)
+
+
+def _cost_demotes(
+    row: ModelRow | ComplexityRow, baseline_cost_per_clean: float | None
+) -> bool:
+    if baseline_cost_per_clean is None or baseline_cost_per_clean <= 0:
+        return False
+    if row.clean_merged <= 0:
+        return row.merged > 0
+    return (row.spend / row.clean_merged) > (2.0 * baseline_cost_per_clean)
+
+
+def _cost_promotes(
+    row: ModelRow | ComplexityRow, baseline_cost_per_clean: float | None
+) -> bool:
+    if baseline_cost_per_clean is None or baseline_cost_per_clean <= 0:
+        return True
+    return row.clean_merged > 0 and (row.spend / row.clean_merged) <= (
+        baseline_cost_per_clean
+    )
+
+
+def _should_demote(
+    row: ModelRow | ComplexityRow, baseline_cost_per_clean: float | None
+) -> bool:
+    revert_rate = (row.reverted / row.merged) if row.merged else 0.0
+    integrity_rate = row.integrity_flagged / row.opened
+    if revert_rate > _MAX_DEMOTE_REVERT_RATE:
+        return True
+    if integrity_rate > _MAX_DEMOTE_INTEGRITY_RATE:
+        return True
+    if row.merged > 0 and row.clean_merged == 0:
+        return True
+    return _cost_demotes(row, baseline_cost_per_clean)
+
+
+def _should_promote(
+    row: ModelRow | ComplexityRow, baseline_cost_per_clean: float | None
+) -> bool:
+    integrity_rate = row.integrity_flagged / row.opened
+    clean_rate = row.clean_merged / row.opened
+    return (
+        row.reverted == 0
+        and clean_rate >= _MIN_PROMOTE_CLEAN_RATE
+        and integrity_rate <= _MAX_PROMOTE_INTEGRITY_RATE
+        and _cost_promotes(row, baseline_cost_per_clean)
+    )
+
+
+def grade_model_row(
+    row: ModelRow | ComplexityRow,
+    *,
+    baseline_cost_per_clean: float | None = None,
+    min_samples: int = _MIN_GRADE_SAMPLE,
+) -> str:
+    """Deterministic performance-review grade for one model row."""
+    if row.opened < min_samples:
+        return GRADE_INSUFFICIENT
+    if _should_demote(row, baseline_cost_per_clean):
+        return GRADE_DEMOTE
+    if _should_promote(row, baseline_cost_per_clean):
+        return GRADE_PROMOTE
+    return GRADE_HOLD
 
 
 _MIN_SCORECARD_SAMPLE = 3
@@ -231,14 +366,45 @@ def _escape_cell(text: str) -> str:
     return text.replace("|", "\\|")
 
 
-def _scorecard_line(label: str, row: _Record) -> str:
+def _scorecard_line(
+    label: str,
+    row: _Record,
+    *,
+    include_quality: bool = False,
+    baseline_cost_per_clean: float | None = None,
+) -> str:
     """One table row. ``row`` is a ModelRow or ComplexityRow — duck-typed, they
     carry the same metric fields."""
-    return (
+    base = (
         f"| {label} | {row.runs} | {_merge_rate_cell(row.merged, row.opened)}"
         f" | {_reviews_cell(row.review_total, row.review_n)}"
         f" | {_per_merged_cell(row.spend, row.merged)}"
         f" | {_planning_ratio_cell(row)} |"
+    )
+    if not include_quality:
+        return base
+    grade = (
+        grade_model_row(row, baseline_cost_per_clean=baseline_cost_per_clean)
+        if isinstance(row, ModelRow)
+        else "—"
+    )
+    return (
+        f"{base[:-1]}"
+        f" {_merge_rate_cell(row.clean_merged, row.opened)}"
+        f" | {row.reverted}"
+        f" | {row.integrity_flagged}"
+        f" | {_per_merged_cell(row.spend, row.clean_merged)}"
+        f" | {grade} |"
+    )
+
+
+def _baseline_cost_per_clean(rows: Sequence[ModelRow]) -> float | None:
+    values = sorted(r.spend / r.clean_merged for r in rows if r.clean_merged > 0)
+    if not values:
+        return None
+    mid = len(values) // 2
+    return (
+        values[mid] if len(values) % 2 == 1 else (values[mid - 1] + values[mid]) / 2.0
     )
 
 
@@ -252,21 +418,49 @@ def render_model_scorecard(
             f"No model activity in the last {days} days.\n"
         )
     since = now - timedelta(days=days)
+    include_quality = scorecard.quality_observed
+    baseline_clean = (
+        _baseline_cost_per_clean(scorecard.rows) if include_quality else None
+    )
+    header = (
+        "| Model | Runs | Merge rate | Reviews | $/merged PR | Planned vs actual"
+        " | Clean merge | Reverts | Integrity | $/clean PR | Grade |"
+        if include_quality
+        else "| Model | Runs | Merge rate | Reviews | $/merged PR | Planned vs actual |"
+    )
+    sep = (
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+        if include_quality
+        else "| --- | --- | --- | --- | --- | --- |"
+    )
     lines = [
         f"# Model scorecard — {repo}",
         "",
         f"- **Period:** {since:%Y-%m-%d} → {now:%Y-%m-%d} ({days} days)",
         f"- **Generated:** {now:%Y-%m-%d %H:%M} UTC",
         "",
-        "| Model | Runs | Merge rate | Reviews | $/merged PR | Planned vs actual |",
-        "| --- | --- | --- | --- | --- | --- |",
+        header,
+        sep,
     ]
     for mr in scorecard.rows:
-        lines.append(_scorecard_line(_escape_cell(mr.model), mr))
+        lines.append(
+            _scorecard_line(
+                _escape_cell(mr.model),
+                mr,
+                include_quality=include_quality,
+                baseline_cost_per_clean=baseline_clean,
+            )
+        )
         for cr in sorted(
             mr.by_complexity.values(),
             key=lambda c: _COMPLEXITY_ORDER.get(c.complexity, 99),
         ):
-            lines.append(_scorecard_line(f"· {_escape_cell(cr.complexity)}", cr))
+            lines.append(
+                _scorecard_line(
+                    f"· {_escape_cell(cr.complexity)}",
+                    cr,
+                    include_quality=include_quality,
+                )
+            )
     lines += ["", _SCORECARD_FOOTNOTE]
     return "\n".join(lines) + "\n"

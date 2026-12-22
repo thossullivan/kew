@@ -224,6 +224,18 @@ class EvidenceGapDTO(BaseModel):
     reason: str
 
 
+class ProofBundleDTO(BaseModel):
+    """Host-classified risk tier and proof-standard checklist for one sealed run."""
+
+    tier: str
+    merge_mode: str
+    required_proofs: list[str] = []
+    satisfied_proofs: list[str] = []
+    missing_proofs: list[str] = []
+    escalation_reasons: list[str] = []
+    eligible_for_auto_merge: bool = False
+
+
 class FlightTimelineDTO(BaseModel):
     """One run/attempt's replayed evidence, and what it could not say."""
 
@@ -242,6 +254,7 @@ class FlightTimelineDTO(BaseModel):
     events: list[FlightEventDTO] = []
     gaps: list[EvidenceGapDTO] = []
     availability: list[EvidenceAvailabilityDTO] = []
+    proof_bundle: ProofBundleDTO | None = None
 
 
 class ArtifactFileDTO(BaseModel):
