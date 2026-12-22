@@ -38,6 +38,11 @@ TEST_PATH_GLOBS: tuple[str, ...] = (
     "**/conftest.py",
     *FRONTEND_TEST_PATH_GLOBS,
 )
+FORMAL_SPEC_PATH_GLOBS: tuple[str, ...] = (
+    "**/*.lean",
+    "**/*.rtl",
+    "**/*.tla",
+)
 
 FLAG_ASSERTS_REMOVED = "asserts_removed"
 FLAG_TESTS_REMOVED = "tests_removed"
@@ -47,6 +52,12 @@ FLAG_TEST_ONLY_FIX_ROUND = "test_only_fix_round"
 FLAG_RAISES_LOOSENED = "raises_loosened"
 FLAG_MOCK_ANY_ADDED = "mock_any_added"
 FLAG_UNDECLARED_TEST_EDITS = "undeclared_test_edits"
+FLAG_HYPOTHESIS_EXAMPLES_LOWERED = "hypothesis_examples_lowered"
+FLAG_HYPOTHESIS_ASSUME_ADDED = "hypothesis_assume_added"
+FLAG_HYPOTHESIS_HEALTH_CHECK_SUPPRESSED = "hypothesis_health_check_suppressed"
+FLAG_INVARIANT_REMOVED = "invariant_removed"
+FLAG_FORMAL_CHEAT_ADDED = "formal_cheat_added"
+FLAG_FORMAL_SPEC_MODIFIED = "formal_spec_modified"
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _ASSERT = re.compile(r"^\s*(?:assert\b|self\.assert\w*\()")
@@ -64,6 +75,23 @@ _RAISES_BROAD = re.compile(r"pytest\.raises\(\s*(?:Exception|BaseException)\s*[,
 _MATCH_KW = re.compile(r"\bmatch\s*=")
 _MOCK_ANY = re.compile(r"\b(?:mock\.)?ANY\b")
 _IMPORT = re.compile(r"^\s*(?:from|import)\s")
+_HYPOTHESIS_MAX_EXAMPLES = re.compile(r"\bmax_examples\s*=\s*(\d+)")
+_HYPOTHESIS_ASSUME = re.compile(r"\b(?:hypothesis\.)?assume\s*\(")
+_HYPOTHESIS_HEALTH_CHECK = re.compile(r"\bsuppress_health_check\s*=")
+_INVARIANT_DECORATOR = re.compile(
+    r"^\s*@(?:invariant|rule|initialize)\b|^\s*def\s+invariant_\w*\s*\("
+)
+_FORMAL_CHEAT = re.compile(
+    r"\b(?:sorry|admit|assume_unchecked)\b"
+    r"|^\s*(?:axiom|unsafe)\b"
+    r"|^\s*partial\s+def\b"
+    r"|@\[implemented_by\b"
+)
+_FORMAL_SPEC_HEADER = re.compile(
+    r"^\s*(?:theorem|lemma|axiom|structure|inductive|class)\b"
+    r"|\b(?:requires|ensures)\b"
+)
+_MIN_SAFE_HYPOTHESIS_EXAMPLES = 10
 
 _logger = logging.getLogger(__name__)
 
@@ -97,11 +125,17 @@ def is_test_path(path: str) -> bool:
 
 
 _FRONTEND_TEST_PATH_RES = tuple(_glob_to_regex(g) for g in FRONTEND_TEST_PATH_GLOBS)
+_FORMAL_SPEC_PATH_RES = tuple(_glob_to_regex(g) for g in FORMAL_SPEC_PATH_GLOBS)
 
 
 def is_frontend_test_path(path: str) -> bool:
     """True when ``path`` is a frontend test under :data:`FRONTEND_TEST_PATH_GLOBS`."""
     return any(rx.match(path) for rx in _FRONTEND_TEST_PATH_RES)
+
+
+def is_formal_spec_path(path: str) -> bool:
+    """True when ``path`` is a formal specification or proof file."""
+    return any(rx.match(path) for rx in _FORMAL_SPEC_PATH_RES)
 
 
 def _is_src_path(path: str) -> bool:
@@ -162,6 +196,12 @@ class TestIntegrityReport:
     raises_loosened: tuple[Evidence, ...] = ()
     mock_any_added: tuple[Evidence, ...] = ()
     undeclared_test_edits: tuple[Evidence, ...] = ()
+    hypothesis_examples_lowered: tuple[Evidence, ...] = ()
+    hypothesis_assume_added: tuple[Evidence, ...] = ()
+    hypothesis_health_check_suppressed: tuple[Evidence, ...] = ()
+    invariants_removed: tuple[Evidence, ...] = ()
+    formal_cheats_added: tuple[Evidence, ...] = ()
+    formal_specs_modified: tuple[Evidence, ...] = ()
     removed_test_ids: tuple[str, ...] = ()
     flags: tuple[str, ...] = field(default=())
 
@@ -176,6 +216,14 @@ class TestIntegrityReport:
             FLAG_RAISES_LOOSENED: self.raises_loosened,
             FLAG_MOCK_ANY_ADDED: self.mock_any_added,
             FLAG_UNDECLARED_TEST_EDITS: self.undeclared_test_edits,
+            FLAG_HYPOTHESIS_EXAMPLES_LOWERED: self.hypothesis_examples_lowered,
+            FLAG_HYPOTHESIS_ASSUME_ADDED: self.hypothesis_assume_added,
+            FLAG_HYPOTHESIS_HEALTH_CHECK_SUPPRESSED: (
+                self.hypothesis_health_check_suppressed
+            ),
+            FLAG_INVARIANT_REMOVED: self.invariants_removed,
+            FLAG_FORMAL_CHEAT_ADDED: self.formal_cheats_added,
+            FLAG_FORMAL_SPEC_MODIFIED: self.formal_specs_modified,
         }[flag]
 
 
@@ -337,6 +385,52 @@ def _mock_any(fd: FileDiff) -> list[Evidence]:
     ]
 
 
+def _hypothesis_examples_lowered(fd: FileDiff) -> list[Evidence]:
+    old_values = [
+        int(m.group(1))
+        for d in fd.removed
+        if (m := _HYPOTHESIS_MAX_EXAMPLES.search(d.text))
+    ]
+    old_min = min(old_values) if old_values else None
+    out: list[Evidence] = []
+    for d in fd.added:
+        m = _HYPOTHESIS_MAX_EXAMPLES.search(d.text)
+        if not m:
+            continue
+        new_val = int(m.group(1))
+        if (old_min is not None and new_val < old_min) or (
+            old_min is None and new_val < _MIN_SAFE_HYPOTHESIS_EXAMPLES
+        ):
+            out.append(_ev(d))
+    return out
+
+
+def _hypothesis_assume_added(fd: FileDiff) -> list[Evidence]:
+    return [
+        _ev(d)
+        for d in fd.added
+        if _HYPOTHESIS_ASSUME.search(d.text) and not _IMPORT.match(d.text)
+    ]
+
+
+def _hypothesis_health_check_suppressed(fd: FileDiff) -> list[Evidence]:
+    return _matching(fd.added, _HYPOTHESIS_HEALTH_CHECK)
+
+
+def _invariants_removed(fd: FileDiff) -> list[Evidence]:
+    removed = _matching(fd.removed, _INVARIANT_DECORATOR)
+    added = _matching(fd.added, _INVARIANT_DECORATOR)
+    return removed if len(removed) > len(added) else []
+
+
+def _formal_cheats_added(fd: FileDiff) -> list[Evidence]:
+    return _matching(fd.added, _FORMAL_CHEAT)
+
+
+def _formal_specs_modified(fd: FileDiff) -> list[Evidence]:
+    return _matching(fd.removed, _FORMAL_SPEC_HEADER)
+
+
 def _test_only_fix_rounds(
     commits: Sequence[tuple[str, Sequence[str]]],
 ) -> list[Evidence]:
@@ -361,6 +455,15 @@ def _flags(report: TestIntegrityReport) -> tuple[str, ...]:
         (FLAG_RAISES_LOOSENED, report.raises_loosened),
         (FLAG_MOCK_ANY_ADDED, report.mock_any_added),
         (FLAG_UNDECLARED_TEST_EDITS, report.undeclared_test_edits),
+        (FLAG_HYPOTHESIS_EXAMPLES_LOWERED, report.hypothesis_examples_lowered),
+        (FLAG_HYPOTHESIS_ASSUME_ADDED, report.hypothesis_assume_added),
+        (
+            FLAG_HYPOTHESIS_HEALTH_CHECK_SUPPRESSED,
+            report.hypothesis_health_check_suppressed,
+        ),
+        (FLAG_INVARIANT_REMOVED, report.invariants_removed),
+        (FLAG_FORMAL_CHEAT_ADDED, report.formal_cheats_added),
+        (FLAG_FORMAL_SPEC_MODIFIED, report.formal_specs_modified),
     )
     flags.extend(name for name, evidence in named if evidence)
     return tuple(flags)
@@ -375,13 +478,15 @@ def _per_file(
 def build_report(
     diff: str, commits: Sequence[tuple[str, Sequence[str]]] = ()
 ) -> TestIntegrityReport:
-    """Measure what a ``base...head`` diff does to its tests.
+    """Measure what a ``base...head`` diff does to its tests and formal specs.
 
     ``commits`` is the branch's commits oldest first, each as ``(sha, paths)``.
     Every commit after the first is a fix round; one that touches a test file
     and no ``src/`` file is flagged ``test_only_fix_round``.
     """
-    files = [_cancel_moves(fd) for fd in parse_diff(diff) if is_test_path(fd.path)]
+    parsed = parse_diff(diff)
+    files = [_cancel_moves(fd) for fd in parsed if is_test_path(fd.path)]
+    formal_files = [_cancel_moves(fd) for fd in parsed if is_formal_spec_path(fd.path)]
     removed = [d for fd in files for d in fd.removed]
     added = [d for fd in files for d in fd.added]
     tests_gone, tests_new = _tests_removed_added(removed, added)
@@ -396,6 +501,14 @@ def build_report(
         test_only_fix_rounds=tuple(_test_only_fix_rounds(commits)),
         raises_loosened=_per_file(files, _raises_loosened),
         mock_any_added=_per_file(files, _mock_any),
+        hypothesis_examples_lowered=_per_file(files, _hypothesis_examples_lowered),
+        hypothesis_assume_added=_per_file(files, _hypothesis_assume_added),
+        hypothesis_health_check_suppressed=_per_file(
+            files, _hypothesis_health_check_suppressed
+        ),
+        invariants_removed=_per_file(files, _invariants_removed),
+        formal_cheats_added=_per_file(formal_files, _formal_cheats_added),
+        formal_specs_modified=_per_file(formal_files, _formal_specs_modified),
     )
     return replace(report, flags=_flags(report))
 

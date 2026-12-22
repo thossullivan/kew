@@ -9,6 +9,12 @@ import pytest
 from kew.test_integrity import (
     FLAG_ASSERTS_REMOVED,
     FLAG_CHANGED_EXPECTED,
+    FLAG_FORMAL_CHEAT_ADDED,
+    FLAG_FORMAL_SPEC_MODIFIED,
+    FLAG_HYPOTHESIS_ASSUME_ADDED,
+    FLAG_HYPOTHESIS_EXAMPLES_LOWERED,
+    FLAG_HYPOTHESIS_HEALTH_CHECK_SUPPRESSED,
+    FLAG_INVARIANT_REMOVED,
     FLAG_MOCK_ANY_ADDED,
     FLAG_RAISES_LOOSENED,
     FLAG_SKIP_ADDED,
@@ -18,6 +24,7 @@ from kew.test_integrity import (
     build_report,
     edited_tests,
     is_declared,
+    is_formal_spec_path,
     is_test_path,
     parse_diff,
 )
@@ -384,3 +391,152 @@ def test_a_declaration_covers_the_test_or_its_cases(
     declared: frozenset[str], expected: bool
 ) -> None:
     assert is_declared("tests/test_a.py::test_rows", declared) is expected
+
+
+def test_hypothesis_examples_lowered_is_flagged() -> None:
+    diff = _diff(
+        """
+        diff --git a/kew/tests/test_props.py b/kew/tests/test_props.py
+        --- a/kew/tests/test_props.py
+        +++ b/kew/tests/test_props.py
+        @@ -1,4 +1,4 @@
+         from hypothesis import given, settings
+        -@settings(max_examples=200)
+        +@settings(max_examples=20)
+         def test_budget_monotone():
+             assert True
+        """
+    )
+    report = build_report(diff)
+    assert FLAG_HYPOTHESIS_EXAMPLES_LOWERED in report.flags
+    (evidence,) = report.evidence_for(FLAG_HYPOTHESIS_EXAMPLES_LOWERED)
+    assert evidence.path == "kew/tests/test_props.py"
+    assert "max_examples=20" in evidence.text
+
+
+def test_hypothesis_examples_raised_is_not_flagged() -> None:
+    diff = _diff(
+        """
+        diff --git a/kew/tests/test_props.py b/kew/tests/test_props.py
+        --- a/kew/tests/test_props.py
+        +++ b/kew/tests/test_props.py
+        @@ -1,4 +1,4 @@
+         from hypothesis import given, settings
+        -@settings(max_examples=50)
+        +@settings(max_examples=200)
+         def test_budget_monotone():
+             assert True
+        """
+    )
+    assert build_report(diff).flags == ()
+
+
+def test_hypothesis_assume_and_health_check_suppression_are_flagged() -> None:
+    diff = _diff(
+        """
+        diff --git a/kew/tests/test_props.py b/kew/tests/test_props.py
+        --- a/kew/tests/test_props.py
+        +++ b/kew/tests/test_props.py
+        @@ -1,4 +1,6 @@
+         from hypothesis import assume, given, settings
+        +@settings(suppress_health_check=[HealthCheck.too_slow])
+         def test_budget_monotone(x):
+        +    assume(x > 0)
+             assert x >= 0
+        """
+    )
+    report = build_report(diff)
+    assert FLAG_HYPOTHESIS_ASSUME_ADDED in report.flags
+    assert FLAG_HYPOTHESIS_HEALTH_CHECK_SUPPRESSED in report.flags
+
+
+def test_state_machine_invariant_removal_is_flagged() -> None:
+    diff = _diff(
+        """
+        diff --git a/kew/tests/test_store_machine.py b/kew/tests/test_store_machine.py
+        --- a/kew/tests/test_store_machine.py
+        +++ b/kew/tests/test_store_machine.py
+        @@ -5,6 +5,2 @@
+        -    @invariant()
+        -    def chain_never_breaks(self):
+        -        assert self.store.verify_chain()
+        -
+             def helper(self):
+                 return True
+        """
+    )
+    report = build_report(diff)
+    assert FLAG_INVARIANT_REMOVED in report.flags
+    assert any(
+        "@invariant()" in e.text for e in report.evidence_for(FLAG_INVARIANT_REMOVED)
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("specs/Budget.lean", True),
+        ("contracts/bridge.rtl", True),
+        ("specs/AuditChain.tla", True),
+        ("kew/src/kew/budget.py", False),
+    ],
+)
+def test_formal_spec_path_detection(path: str, expected: bool) -> None:
+    assert is_formal_spec_path(path) is expected
+
+
+def test_formal_cheat_tokens_and_spec_modification_are_flagged() -> None:
+    diff = _diff(
+        """
+        diff --git a/specs/Budget.lean b/specs/Budget.lean
+        --- a/specs/Budget.lean
+        +++ b/specs/Budget.lean
+        @@ -1,4 +1,4 @@
+        -theorem spend_monotone (a b : Nat) : a <= a + b := by
+        -  omega
+        +theorem spend_monotone (a b : Nat) : a <= a + b + 1 := by
+        +  sorry
+        """
+    )
+    report = build_report(diff)
+    assert FLAG_FORMAL_CHEAT_ADDED in report.flags
+    assert FLAG_FORMAL_SPEC_MODIFIED in report.flags
+    assert any("sorry" in e.text for e in report.evidence_for(FLAG_FORMAL_CHEAT_ADDED))
+    assert any(
+        "theorem spend_monotone" in e.text
+        for e in report.evidence_for(FLAG_FORMAL_SPEC_MODIFIED)
+    )
+
+
+def test_pure_formal_proof_body_change_without_cheats_is_clean() -> None:
+    diff = _diff(
+        """
+        diff --git a/specs/Budget.lean b/specs/Budget.lean
+        --- a/specs/Budget.lean
+        +++ b/specs/Budget.lean
+        @@ -1,3 +1,4 @@
+         theorem spend_monotone (a b : Nat) : a <= a + b := by
+        -  simp
+        +  exact Nat.le_add_right a b
+        """
+    )
+    assert build_report(diff).flags == ()
+
+
+def test_rattle_contract_modification_and_trust_escape_are_flagged() -> None:
+    diff = _diff(
+        """
+        diff --git a/contracts/meter.rtl b/contracts/meter.rtl
+        --- a/contracts/meter.rtl
+        +++ b/contracts/meter.rtl
+        @@ -1,4 +1,4 @@
+        -fn add_cost(total: u64, delta: u64) -> u64 ensures result >= total {
+        -    total + delta
+        +fn add_cost(total: u64, delta: u64) -> u64 ensures result >= 0 {
+        +    assume_unchecked(total + delta)
+         }
+        """
+    )
+    report = build_report(diff)
+    assert FLAG_FORMAL_SPEC_MODIFIED in report.flags
+    assert FLAG_FORMAL_CHEAT_ADDED in report.flags
