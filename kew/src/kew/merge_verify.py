@@ -604,9 +604,7 @@ PROBE_MODULES: Mapping[str, str] = MappingProxyType(
         "pytest": "pytest",
         "pydantic": "pydantic",
         "typer": "typer",
-        "rich": "rich",
         "jinja2": "jinja2",
-        "textual": "textual",
         "kew": "kew-cli",
     }
 )

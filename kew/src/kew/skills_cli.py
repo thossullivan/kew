@@ -11,9 +11,8 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from rich.console import Console
-from rich.table import Table
 
+from kew._table import render_table
 from kew.config import DispatchConfig, load_config
 from kew.skills_catalog import (
     Artifact,
@@ -27,7 +26,6 @@ from kew.skills_catalog import (
 skills_app = typer.Typer(
     help="Install and maintain kew's shipped agent skills and hooks."
 )
-_console = Console()
 
 
 def _select(names: list[str], install_all: bool) -> list[Artifact]:
@@ -37,8 +35,8 @@ def _select(names: list[str], install_all: bool) -> list[Artifact]:
     by_name = {a.name: a for a in manifest}
     unknown = [n for n in names if n not in by_name]
     if unknown:
-        _console.print(f"[red]Unknown artifact(s): {', '.join(unknown)}[/red]")
-        _console.print(f"Available: {', '.join(sorted(by_name))}")
+        typer.echo(f"Unknown artifact(s): {', '.join(unknown)}")
+        typer.echo(f"Available: {', '.join(sorted(by_name))}")
         raise typer.Exit(2)
     return [by_name[n] for n in names]
 
@@ -58,23 +56,17 @@ def list_(
     if json_output:
         typer.echo(json.dumps(_list_document(config), indent=2))
         return
-    table = Table(title="kew shipped artifacts")
-    table.add_column("name")
-    table.add_column("kind")
-    table.add_column("version")
-    table.add_column("state")
-
-    for a in load_manifest():
-        state = artifact_state(a, Path.cwd(), config)
-        style = {
-            "current": "green",
-            "outdated": "yellow",
-            "locally-modified": "red",
-            "not-installed": "dim",
-        }.get(state, "")
-        cell = f"[{style}]{state}[/{style}]" if style else state
-        table.add_row(a.name, a.kind, str(a.version), cell)
-    _console.print(table)
+    rows = [
+        (a.name, a.kind, str(a.version), artifact_state(a, Path.cwd(), config))
+        for a in load_manifest()
+    ]
+    typer.echo(
+        render_table(
+            title="kew shipped artifacts",
+            columns=("name", "kind", "version", "state"),
+            rows=rows,
+        )
+    )
 
 
 def _list_document(config: DispatchConfig) -> dict[str, object]:
@@ -107,10 +99,10 @@ def _apply_many(names: list[str], install_all: bool, force: bool) -> None:
         try:
             result = apply_artifact(a, Path.cwd(), config, force=force)
         except LocallyModifiedError as exc:
-            _console.print(f"[red]{exc}[/red]")
+            typer.echo(str(exc))
             had_error = True
             continue
-        _console.print(f"{a.name}: {result}")
+        typer.echo(f"{a.name}: {result}")
     if had_error:
         raise typer.Exit(1)
 
@@ -130,7 +122,7 @@ def install(
 ) -> None:
     """Install shipped artifacts into the repo's .claude/ directory."""
     if not install_all and not names:
-        _console.print("Nothing selected. Pass artifact names or --all.")
+        typer.echo("Nothing selected. Pass artifact names or --all.")
         raise typer.Exit(2)
     _apply_many(list(names or []), install_all, force)
 
@@ -167,7 +159,7 @@ def diff(
     for a in _select(list(names or []), install_all=not names):
         d = diff_artifact(a, Path.cwd(), config)
         if d:
-            _console.print(d, highlight=False)
+            typer.echo(d)
             found_drift = True
     if found_drift:
         raise typer.Exit(1)

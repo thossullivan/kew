@@ -102,7 +102,6 @@ from kew.outcomes import (
     sync_outcomes,
 )
 from kew.overlap import DispatchOutcome
-from kew.palette import ATTESTED, JUDGMENT, WARN
 from kew.progress import _dim, _error, _log, _success, _warn
 from kew.prompt import build_prompt
 from kew.prompt_addendum import PROMPT_CONFIGURATION_REFUSAL, PromptConfigurationError
@@ -3312,22 +3311,21 @@ def _render_health(report: HealthReport, *, window: int, json_output: bool) -> N
             )
         )
         return
-    from rich.console import Console
-    from rich.table import Table
+    from kew._table import render_table
 
-    _ICON = {
-        "pass": f"[{ATTESTED}]PASS[/]",  # nosec B105 — status label, not a password
-        "warn": f"[{WARN}]WARN[/]",
-        "fail": f"[{JUDGMENT}]FAIL[/]",
-        "skip": "[dim]SKIP[/]",
+    status_label = {
+        "pass": "PASS",  # nosec B105 — status label, not a password
+        "warn": "WARN",
+        "fail": "FAIL",
+        "skip": "SKIP",
     }
-    table = Table(title=f"kew health (window {window}d)")
-    table.add_column("check")
-    table.add_column("status")
-    table.add_column("summary")
-    for c in report.checks:
-        table.add_row(c.name, _ICON[c.status], c.summary)
-    Console().print(table)
+    typer.echo(
+        render_table(
+            title=f"kew health (window {window}d)",
+            columns=("check", "status", "summary"),
+            rows=[(c.name, status_label[c.status], c.summary) for c in report.checks],
+        )
+    )
 
 
 _CANARY_PROMPT = "Reply with exactly: OK and nothing else."
@@ -3735,25 +3733,28 @@ def _render_canary(report: CanaryReport, *, json_output: bool) -> None:
             )
         )
         return
-    from rich.console import Console
-    from rich.table import Table
+    from kew._table import render_table
 
-    icon = {
-        "pass": f"[{ATTESTED}]PASS[/]",  # nosec B105 — status label, not a password
-        "warn": f"[{WARN}]WARN[/]",
-        "fail": f"[{JUDGMENT}]FAIL[/]",
-        "skip": "[dim]SKIP[/]",
+    status_label = {
+        "pass": "PASS",  # nosec B105 — status label, not a password
+        "warn": "WARN",
+        "fail": "FAIL",
+        "skip": "SKIP",
     }
-    table = Table(title="kew canary")
-    for col in ("runner", "check", "status", "summary"):
-        table.add_column(col)
+    rows: list[tuple[str, str, str, str]] = []
     for o in report.outcomes:
         if not o.ran:
-            table.add_row(o.runner, "—", "[dim]SKIP[/]", o.reason)
+            rows.append((o.runner, "—", "SKIP", o.reason))
             continue
         for c in o.checks:
-            table.add_row(o.runner, c.name, icon[c.status], c.summary)
-    Console().print(table)
+            rows.append((o.runner, c.name, status_label[c.status], c.summary))
+    typer.echo(
+        render_table(
+            title="kew canary",
+            columns=("runner", "check", "status", "summary"),
+            rows=rows,
+        )
+    )
 
 
 @report_app.command(name="sync")

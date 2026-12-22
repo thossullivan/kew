@@ -24,7 +24,6 @@ dependencies = [
     "typer>=0.15.0",
     "pydantic>=2.0.0",
     "jinja2>=3.1.0",
-    "rich>=13.0.0",
 ]
 
 [project.optional-dependencies]
@@ -197,6 +196,12 @@ forbidden_modules = ["click"]
 # kew breaks a clean `uv tool install` at import while the dev env, which has
 # click through uvicorn/import-linter, stays green. Use typer.Context and the
 # typer re-exports instead.
+
+[[tool.importlinter.contracts]]
+name = "kew never imports rich directly (tables and markup use stdlib kew._table)"
+type = "forbidden"
+source_modules = ["kew"]
+forbidden_modules = ["rich"]
 
 [[tool.importlinter.contracts]]
 name = "kew.serve reads runs only through kew.service"

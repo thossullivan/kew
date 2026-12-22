@@ -7,8 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from rich.markup import escape
-
+from kew._table import escape_markup as escape
 from kew.palette import ATTESTED, JUDGMENT, MACHINE, MONEY
 
 
