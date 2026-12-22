@@ -402,39 +402,37 @@ def test_switchyard_health_skips_direct_and_maps_probe_verdict():
     assert "api_key" not in repr(detail)
 
 
-def test_reaping_orphaned_pending_run_keeps_audit_parses_clean(
-    tmp_path, monkeypatch
-) -> None:
-    """Reaping an orphaned pending run emits a well-formed audit envelope."""
-    from kew import stop_recovery
+def test_reaping_orphaned_pending_run_keeps_audit_parses_clean(tmp_path) -> None:
+    """Reaping an orphaned pending run emits well-formed audit envelopes."""
     from kew.run_store import RunRecord, SqliteRunStore
+    from kew.run_store_liveness import DeadPending, _finalize_dead_pending
 
-    monkeypatch.setattr(
-        stop_recovery,
-        "pending_owner_is_dead",
-        lambda *args, **kwargs: True,
-    )
     db = str(tmp_path / "dispatch.db")
+    record = RunRecord(
+        run_id="orphan-1",
+        issue_num=42,
+        item_id="42",
+        branch="agent/issue-42",
+        status="pending",
+        exit_code=-1,
+        error_category="killed",
+        started_at=datetime.now(UTC) - timedelta(minutes=30),
+        owner_pid=999999,
+    )
     with SqliteRunStore(db) as store:
-        store.save(
-            RunRecord(
-                run_id="orphan-1",
-                issue_num=42,
-                item_id="42",
-                branch="agent/issue-42",
-                status="pending",
-                exit_code=-1,
-                started_at=datetime.now(UTC) - timedelta(minutes=30),
-                owner_pid=999999,
-            )
+        store.save(record)
+        _finalize_dead_pending(
+            store, DeadPending(record=record, reservation_run_id=None)
         )
-        reconciled = store.reconcile_dead_pending()
-        assert reconciled == 1
         total, malformed = store.audit_parse_report()
-        events = store.list_audit_events(event="orphaned_run_reaped")
+        reaped = store.list_audit_events(event="orphaned_run_reaped")
+        reconciled = store.list_audit_events(event="host_stop_reconciled")
 
-    assert total >= 1
+    assert total >= 2
     assert malformed == 0
-    assert len(events) == 1
-    assert events[0].actor_type == "policy"
-    assert events[0].actor_id == "liveness-reconcile"
+    assert len(reaped) == 1
+    assert len(reconciled) == 1
+    assert reaped[0].actor_type == "policy"
+    assert reaped[0].actor_id == "liveness-reconcile"
+    assert reconciled[0].actor_type == "policy"
+    assert reconciled[0].actor_id == "liveness-reconcile"
