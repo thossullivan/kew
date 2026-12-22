@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from kew.config import PolicyTiersConfig
-from kew.risk_tier import classify_change, evaluate_proof_bundle
+from kew.risk_tier import MERGE_MODE_HUMAN, classify_change, evaluate_proof_bundle
 
 _logger = logging.getLogger(__name__)
 
@@ -96,8 +96,16 @@ def _classify_policy_agreement(live_decision: str, eligible_auto: bool) -> str:
 
 
 def _hold_decision_label(
-    tier: str, missing: Sequence[str], reasons: Sequence[str]
+    tier: str,
+    merge_mode: str,
+    missing: Sequence[str],
+    reasons: Sequence[str],
 ) -> str:
+    if merge_mode == MERGE_MODE_HUMAN:
+        if missing:
+            return f"WOULD_HOLD:human_required+missing:{','.join(missing)}"
+        detail = reasons[0] if reasons else tier
+        return f"WOULD_HOLD:human_required:{detail}"
     if missing:
         return f"WOULD_HOLD:missing:{','.join(missing)}"
     if reasons:
@@ -140,7 +148,10 @@ def evaluate_policy_shadow(
             DECISION_WOULD_AUTO_MERGE
             if verdict.eligible_for_auto_merge
             else _hold_decision_label(
-                verdict.tier, verdict.missing_proofs, verdict.escalation_reasons
+                verdict.tier,
+                verdict.merge_mode,
+                verdict.missing_proofs,
+                verdict.escalation_reasons,
             )
         )
         agreement = _classify_policy_agreement(

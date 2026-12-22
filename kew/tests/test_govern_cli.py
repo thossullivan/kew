@@ -151,3 +151,47 @@ def test_govern_shadow_policy_records_and_shadow_report_reads_it(
     assert summary["total_observations"] == 1
     assert summary["would_auto_merge_count"] == 1
     assert summary["promotion_ready"] is False
+
+
+def test_govern_classify_loads_kew_toml_from_repo_dir_outside_cwd(
+    tmp_path: Path, monkeypatch
+) -> None:
+    other_cwd = tmp_path / "elsewhere"
+    other_cwd.mkdir()
+    monkeypatch.chdir(other_cwd)
+
+    repo = tmp_path / "target-repo"
+    repo.mkdir()
+    _init_repo(repo)
+    (repo / "kew.toml").write_text(
+        '[project]\nname = "target"\n'
+        '[policy.tiers.critical]\npaths = ["custom_critical/**"]\n'
+    )
+    _git(repo, "add", "kew.toml")
+    _git(repo, "commit", "-m", "add config")
+    _git(repo, "checkout", "-b", "feat/custom-critical")
+    (repo / "custom_critical").mkdir()
+    (repo / "custom_critical" / "rule.py").write_text("VALUE = 1\n")
+    _git(repo, "add", "custom_critical/rule.py")
+    _git(repo, "commit", "-m", "touch custom critical path")
+
+    result = runner.invoke(
+        app,
+        [
+            "govern",
+            "classify",
+            "--repo-dir",
+            str(repo),
+            "--base",
+            "main",
+            "--head",
+            "HEAD",
+            "--satisfied",
+            "static,held_out_base,invariants,adversarial_review",
+            "--json",
+        ],
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["tier"] == "critical"
+    assert payload["escalation_reasons"] == ["critical_path:custom_critical/rule.py"]
