@@ -59,4 +59,4 @@ def test_the_reviewer_stays_independent_of_delivery_lanes(committed: dict) -> No
     }
     assert (review["runner"], review["model"]) not in delivery_pairs
     assert review["runner"] == "claude-code"
-    assert review["model"] == "claude-opus-5"
+    assert review["model"] == "claude-opus-5-6"

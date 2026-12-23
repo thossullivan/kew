@@ -31,6 +31,7 @@ New attested facts bind through the already-hashed `payload` dict — NEVER as n
 ## Checklist
 
 - [ ] New fact goes in `payload`, not a new column or preimage slot
+- [ ] Every new event type name has a human label in `../frontend/src/lib/factory/names.ts` (`EVENT_LABELS`), verified by `tests/test_event_label_parity.py`
 - [ ] Failing test first (tests/test_audit_chain.py for chain logic, tests/test_audit.py for CLI/emit)
 - [ ] Chain verifies: `uv run kew audit verify --anchors ../audit-anchors.jsonl` → exit 0 (1 = tamper, 2 = cannot run)
 - [ ] `../docs/audit.md` updated if the event schema or payload contract changed
@@ -38,7 +39,7 @@ New attested facts bind through the already-hashed `payload` dict — NEVER as n
 ## Acceptance
 
 ```bash
-uv run pytest tests/test_audit_chain.py tests/test_audit.py tests/test_audit_anchor_workflow.py tests/test_audit_writers_chain_their_rows.py -v
+uv run pytest tests/test_audit_chain.py tests/test_audit.py tests/test_audit_anchor_workflow.py tests/test_audit_writers_chain_their_rows.py tests/test_event_label_parity.py -v
 ```
 
 Then the full pre-commit gate chain — `CLAUDE.md` Conventions + Trap Gates (ruff format + check, mypy, xenon, bandit, semgrep; becomes one `bash scripts/verify.sh` call once Epic 1 lands it).

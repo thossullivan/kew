@@ -1,18 +1,18 @@
 {
   "schema": "kew/model-lifecycle-view@1",
-  "reviewedAt": "2026-12-22",
+  "reviewedAt": "2026-12-23",
   "models": [
     {
-      "id": "claude-opus-5",
+      "id": "claude-opus-5-6",
       "provider": "anthropic",
-      "status": "scheduled",
-      "shutdown": "2027-07-24",
+      "status": "ok",
+      "shutdown": null,
       "replacement": null,
       "evidence": [
         {
           "kind": "provider-lifecycle-doc",
           "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
-          "checkedAt": "2026-12-01"
+          "checkedAt": "2026-12-23"
         }
       ],
       "routed": true,
