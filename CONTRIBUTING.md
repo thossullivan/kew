@@ -88,7 +88,6 @@ uv run xenon --max-absolute B --max-modules B --max-average A \
 uv run bandit -r src/ -c pyproject.toml                                             # security lint
 uvx --with setuptools==84.2.1 semgrep==1.182.1 scan --config .semgrep/pinned.yml --error \
   --strict --timeout 120 --timeout-threshold 0 --max-target-bytes 0 \
-  --exclude-rule semgrep.python.jinja2.security.audit.autoescape-disabled-false.incorrect-autoescape-disabled \
   src/                                                                               # SAST (pinned semgrep and ruleset; versions in scripts/tool-pins.env)
 uv run pip-audit --skip-editable --desc                                             # dependency CVEs
 uv run --with pip-licenses==5.5.5 pip-licenses --fail-on="GPL" --partial-match     # license gate (version in scripts/tool-pins.env)

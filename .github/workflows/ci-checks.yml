@@ -232,8 +232,8 @@ jobs:
       # Ruleset is PINNED to kew/.semgrep/pinned.yml (a recorded snapshot of the
       # registry p/python set), not `--config auto` (floating latest), so the
       # gate is deterministic. Drift is caught by sast-rule-drift.yml. Run from
-      # kew/ so the vendored config path — and thus the semgrep-derived rule-id
-      # prefix in --exclude-rule — matches scripts/verify.sh exactly (parity is
+      # kew/ so the vendored config path — and thus the prefix semgrep derives
+      # from it for each rule id — matches scripts/verify.sh exactly (parity is
       # enforced by tests/test_verify_parity.py). semgrep and setuptools run at
       # the exact versions kew/scripts/tool-pins.env names, as in verify.sh.
       - name: Semgrep scan
@@ -243,7 +243,6 @@ jobs:
           SETUPTOOLS_VERSION="$(awk -F= '$1 == "SETUPTOOLS_VERSION" { print $2 }' scripts/tool-pins.env)"
           uvx --with setuptools=="${SETUPTOOLS_VERSION}" semgrep=="${SEMGREP_VERSION}" scan --config .semgrep/pinned.yml --error \
             --strict --timeout 120 --timeout-threshold 0 --max-target-bytes 0 \
-            --exclude-rule semgrep.python.jinja2.security.audit.autoescape-disabled-false.incorrect-autoescape-disabled \
             src/
 
   deps:

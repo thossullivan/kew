@@ -564,6 +564,7 @@ def _record_sandbox_start(
     branch: str,
     title: str,
     model: str,
+    complexity: str = "",
     runner_name: str,
     log_file: Path,
     tracker: str = "github",
@@ -594,6 +595,9 @@ def _record_sandbox_start(
     ``profile_deferred`` says this attempt's realized profile is recorded after
     its launch rather than in this transaction.
 
+    ``complexity`` is the issue complexity the dispatch resolved: the bucket
+    the scorecard and the cost-anomaly baseline read this row under.
+
     ``image``/``runtime`` carry the containment boundary this row is
     admitted for, so the same transaction also records the attempt's realized
     route profile — the resolved IMAGE ID, never the mutable tag.
@@ -615,6 +619,7 @@ def _record_sandbox_start(
             started_at=datetime.now(UTC),
             runner_name=runner_name,
             model=model,
+            complexity=complexity,
             log_file=log_file,
             title=title,
             repo=repo,
@@ -1965,6 +1970,7 @@ def _run_sandboxed(
     branch: str,
     title: str = "",
     model: str = "",
+    complexity: str = "",
     store: RunStore | None = None,
     tracker: str = "github",
     worker_cap: int = 0,
@@ -2029,6 +2035,7 @@ def _run_sandboxed(
             branch=branch,
             title=title,
             model=model,
+            complexity=complexity,
             store=store,
             tracker=tracker,
             worker_cap=worker_cap,
@@ -3800,11 +3807,13 @@ def _emit_sandbox_hard_stop(
     issue_num: int,
     item_id: str,
     model: str,
+    complexity: str = "",
     baseline: RunBaseline | None = None,
 ) -> None:
     """Emit the same breaker fact for the direct sandbox dispatch path: a hard
     stop, or the cost governor's anomaly trip, as the host's
-    ``_maybe_emit_breaker`` does for both, with the same baseline facts."""
+    ``_maybe_emit_breaker`` does for both, with the same baseline facts.
+    ``complexity`` is empty for a run that resolves none, such as a review."""
     rule = result.breaker_rule or result.hard_stop
     if not rule or not config.breaker.enabled:
         return
@@ -3833,7 +3842,7 @@ def _emit_sandbox_hard_stop(
             "observed_usd": _breaker_observed_usd(result),
             "kill_status": result.cost_stop_kill or None,
             "model": model,
-            "complexity": "",
+            "complexity": complexity,
             **baseline_payload(
                 baseline,
                 tripped_threshold_usd=result.breaker_threshold_usd,
@@ -4114,6 +4123,7 @@ def _run_sandboxed_container(
     branch: str,
     title: str,
     model: str,
+    complexity: str = "",
     store: RunStore | None,
     tracker: str = "github",
     worker_cap: int = 0,
@@ -4203,6 +4213,7 @@ def _run_sandboxed_container(
                 branch=branch,
                 title=title,
                 model=effective_model,
+                complexity=complexity,
                 runner_name=runner,
                 log_file=log_file,
                 tracker=tracker,
@@ -4349,6 +4360,7 @@ def _run_sandboxed_container(
                         issue_num=issue_num,
                         item_id=item_id,
                         model=effective_model,
+                        complexity=complexity,
                         baseline=getattr(cost_governor, "baseline", None),
                     )
                 ):

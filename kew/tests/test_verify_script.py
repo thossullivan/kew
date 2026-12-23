@@ -66,8 +66,8 @@ def test_verify_script_scope_parity_with_ci():
         "verify.sh must scan against the pinned ruleset, not --config auto "
         "(matching CI)"
     )
-    assert "incorrect-autoescape-disabled" in content, (
-        "verify.sh must pass the jinja2 exclude-rule to semgrep (matching CI)"
+    assert "--exclude-rule" not in content, (
+        "verify.sh must apply every pinned semgrep rule (matching CI)"
     )
 
     assert "pytest" in content, "verify.sh must run pytest (matching CI)"
