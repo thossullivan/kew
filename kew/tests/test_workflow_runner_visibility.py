@@ -28,6 +28,7 @@ import pytest
 import yaml
 from support.workflow_runners import (
     HOSTED_RUNNER,
+    HOSTED_RUNNERS,
     MISSING,
     NON_PRIVATE_VISIBILITIES,
     RUNNER_BY_EVENT_VISIBILITY,
@@ -96,11 +97,11 @@ def _assert_never_self_hosted_unless_private(workflows: dict[str, dict]) -> None
             for visibility in NON_PRIVATE_VISIBILITIES:
                 labels = resolve_runner(job, visibility)
                 shown = "<no repository>" if visibility is MISSING else visibility
-                assert labels == {HOSTED_RUNNER}, (
+                assert len(labels) == 1 and labels <= HOSTED_RUNNERS, (
                     f"{workflow_name} job {job_name!r} resolves to "
                     f"{sorted(labels)} when visibility is {shown!r}. Outside a "
-                    "private repository every job must resolve to "
-                    f"{HOSTED_RUNNER!r}."
+                    "private repository every job must resolve to one of "
+                    f"{sorted(HOSTED_RUNNERS)!r}."
                 )
 
 
@@ -122,12 +123,12 @@ def _assert_runs_on_is_literal_or_routed(workflows: dict[str, dict]) -> None:
         for job_name, job in data["jobs"].items():
             runs_on = job.get("runs-on")
             assert (
-                runs_on == HOSTED_RUNNER
+                runs_on in HOSTED_RUNNERS
                 or routed_visibility_source(runs_on) is not None
             ), (
                 f"{workflow_name} job {job_name!r} has runs-on {runs_on!r}. A "
-                f"job names {HOSTED_RUNNER!r} literally or uses one of the "
-                "fixed visibility expressions, so the runner stays readable "
+                f"job names one of {sorted(HOSTED_RUNNERS)!r} literally or uses one "
+                "of the fixed visibility expressions, so the runner stays readable "
                 "in review and a repository variable can never route it."
             )
 

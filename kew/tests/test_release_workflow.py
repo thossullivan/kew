@@ -78,3 +78,25 @@ def test_release_workflow_has_no_wildcard_permissions() -> None:
     wf = _workflow()
     top_perms = wf.get("permissions", {})
     assert top_perms == {"contents": "read"}
+
+
+def test_boundary_release_builds_stay_hosted_and_feed_tag_release() -> None:
+    jobs = _workflow()["jobs"]
+    for name, expected_runner in (
+        ("build-boundary-linux", HOSTED_RUNNER),
+        ("build-boundary-macos", "macos-15"),
+    ):
+        job = jobs[name]
+        assert job["runs-on"] == expected_runner
+        assert job["permissions"] == {"contents": "read"}
+        checkout = job["steps"][0]
+        assert checkout["uses"].startswith("actions/checkout@")
+        assert checkout["with"]["persist-credentials"] is False
+        assert name in jobs["tag-release"]["needs"]
+    tag_script = next(
+        str(step.get("run", ""))
+        for step in jobs["tag-release"]["steps"]
+        if "gh release" in str(step.get("run", ""))
+    )
+    assert "kew-boundary-SHA256SUMS.txt" in tag_script
+    assert "boundary/kew-boundary-*.tar.gz" in tag_script
