@@ -3,6 +3,7 @@
 use kew_boundary::audit_chain::{verify_chain, ChainRow};
 use kew_boundary::crypto::{decode_hex_fixed, verify_ed25519};
 use kew_boundary::extract_artifact::extract_workspace_artifact;
+use kew_boundary::guard::{Decision, Options as GuardOptions};
 use kew_boundary::model_eol::{self, Options as EolOptions};
 use kew_boundary::receipt::{verify_receipt_bytes, ReceiptKind};
 use kew_boundary::timestamp::parse_rfc3339_micros;
@@ -12,7 +13,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Ok(args) = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string())
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        eprintln!("kew-boundary: arguments must be valid UTF-8");
+        return ExitCode::from(2);
+    };
     match args.first().map(String::as_str) {
         Some("--version") | Some("-V") => {
             println!("kew-boundary {}", env!("CARGO_PKG_VERSION"));
@@ -24,9 +32,10 @@ fn main() -> ExitCode {
         Some("tree-hash") => cmd_tree_hash(&args[1..]),
         Some("extract-artifact") => cmd_extract_artifact(&args[1..]),
         Some("eval-eol-feed") => cmd_eval_eol_feed(&args[1..]),
+        Some("guard") => cmd_guard(&args[1..]),
         _ => {
             eprintln!(
-                "usage: kew-boundary <verify-ed25519|verify-receipt|verify-audit-chain|tree-hash|extract-artifact|eval-eol-feed|--version>"
+                "usage: kew-boundary <verify-ed25519|verify-receipt|verify-audit-chain|tree-hash|extract-artifact|eval-eol-feed|guard|--version>"
             );
             ExitCode::from(2)
         }
@@ -39,6 +48,55 @@ fn read_stdin_all() -> Result<Vec<u8>, String> {
         .read_to_end(&mut buf)
         .map_err(|e| format!("failed reading stdin: {e}"))?;
     Ok(buf)
+}
+
+fn guard_options(args: &[String]) -> Result<GuardOptions<'_>, String> {
+    let mut options = GuardOptions::default();
+    let mut seen = std::collections::HashSet::new();
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        let value = args
+            .next()
+            .filter(|s| !s.is_empty() && !s.starts_with("--"))
+            .ok_or_else(|| format!("missing value for {flag:?}"))?;
+        match flag.as_str() {
+            "--extra-prefix" => options.extra_prefix.push(value),
+            "--extra-exact" => options.extra_exact.push(value),
+            _ if !seen.insert(flag) => return Err(format!("duplicate argument {flag:?}")),
+            "--allowed-branch-prefix" => options.allowed_branch_prefix = value,
+            "--protected-base-branch" => options.protected_base_branch = value,
+            _ => return Err(format!("unexpected argument {flag:?}")),
+        }
+    }
+    Ok(options)
+}
+
+fn cmd_guard(args: &[String]) -> ExitCode {
+    let options = match guard_options(args) {
+        Ok(options) => options,
+        Err(e) => {
+            eprintln!("kew-boundary guard: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let decision = read_stdin_all().map_or(Decision::Invalid, |raw| options.inspect(&raw));
+    let (reason, status) = match decision {
+        Decision::Allow => return ExitCode::SUCCESS,
+        Decision::Deny(reason) => (reason, ExitCode::SUCCESS),
+        Decision::Invalid => (
+            "tool_name missing or unparseable from the tool payload (failing closed).".into(),
+            ExitCode::FAILURE,
+        ),
+    };
+    let response = serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": format!("BLOCKED by security hook: {reason}"),
+        }
+    });
+    println!("{response}");
+    status
 }
 
 fn eol_options(args: &[String]) -> Result<EolOptions, String> {

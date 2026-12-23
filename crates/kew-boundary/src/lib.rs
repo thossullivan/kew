@@ -4,6 +4,7 @@ pub mod audit_chain;
 pub mod canonical;
 pub mod crypto;
 pub mod extract_artifact;
+pub mod guard;
 pub mod model_eol;
 pub mod receipt;
 pub mod timestamp;
