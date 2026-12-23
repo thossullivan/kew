@@ -507,6 +507,9 @@ def _check_eol_parity() -> None:
         "source": "https://example.org/feed",
         "policy": {"min_notice_days": 10, "source": "https://example.org/policy"},
         "models": [
+            {"id": "new"},
+            {"id": "next"},
+            {"id": "other"},
             {"id": "z", "aliases": ["b", "a"], "replacement": "new"},
             {"id": "watch", "announced": "2026-02-01"},
             {"id": "today", "shutdown": "2026-02-28", "date_precision": "exact"},
