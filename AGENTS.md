@@ -35,7 +35,7 @@ each trap has caused a red main; use the exact command when iterating on one gat
 | You added a host/URL/path/secret-looking string literal by hand (#252, #344) | `uv run bandit -r src/ -c pyproject.toml` |
 | You touched anything under `tests/` or outside `src/` — CI lints the whole tree (#406) | `uv run ruff check . && uv run ruff format --check .` |
 | You added a test that scans the tree instead of one module (#2174) — mark it `@pytest.mark.policy` so every unsandboxed run and the merge verify run it | `uv run pytest -m policy` |
-| You need a semgrep suppression (#256) | `# nosemgrep: <rule-id>` inline ON the finding's call line — never the line above. Re-check (ruleset pinned to `.semgrep/pinned.yml`, not `--config auto` — see `.semgrep/README.md`; semgrep and setuptools at the versions `scripts/tool-pins.env` pins): `uvx --with setuptools==84.2.1 semgrep==1.182.1 scan --config .semgrep/pinned.yml --error --exclude-rule semgrep.python.jinja2.security.audit.autoescape-disabled-false.incorrect-autoescape-disabled src/` |
+| You need a semgrep suppression (#256) | `# nosemgrep: <rule-id>` inline ON the finding's call line — never the line above. Re-check (ruleset pinned to `.semgrep/pinned.yml`, not `--config auto` — see `.semgrep/README.md`; semgrep and setuptools at the versions `scripts/tool-pins.env` pins): `uvx --with setuptools==84.2.1 semgrep==1.182.1 scan --config .semgrep/pinned.yml --error src/` |
 
 ## Writing tests (AI-Native 4-Layer Stack)
 

@@ -28,11 +28,11 @@ protects.
 
 ## Suppressions
 
-The scan excludes `…jinja2…incorrect-autoescape-disabled` — the codebase
-intentionally renders non-HTML templates (PR/issue comment markdown) with
-`autoescape=False`. The exclude-rule id carries the `semgrep.` prefix semgrep
-derives from this file's path (`.semgrep/pinned.yml`); keep the SAST command's
-scope run from `kew/` so the prefix stays stable.
+The scan excludes no rule: every rule in `pinned.yml` applies to all of
+`kew/src/`. Suppress a single finding with `# nosemgrep: <rule-id>` inline on
+the finding's call line, naming the rule by its `id` in `pinned.yml`. Findings
+print that id with the `semgrep.` prefix semgrep derives from this file's path;
+keep the SAST command's scope run from `kew/` so the prefix stays stable.
 
 ## Drift detection
 

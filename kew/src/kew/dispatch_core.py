@@ -7430,6 +7430,7 @@ def _launch_sandboxed(
         branch=ctx.branch,
         title=ctx.issue_title,
         model=early.model,
+        complexity=ctx.complexity,
         store=ctx.store,
         tracker=ctx.provider,
         worker_cap=config.fleet_concurrency(),

@@ -112,7 +112,6 @@ SEMGREP_VERSION="$(awk -F= '$1 == "SEMGREP_VERSION" { print $2 }' scripts/tool-p
 SETUPTOOLS_VERSION="$(awk -F= '$1 == "SETUPTOOLS_VERSION" { print $2 }' scripts/tool-pins.env)"
 uvx --with setuptools=="${SETUPTOOLS_VERSION}" semgrep=="${SEMGREP_VERSION}" scan --config .semgrep/pinned.yml --error \
     --strict --timeout 120 --timeout-threshold 0 --max-target-bytes 0 \
-    --exclude-rule semgrep.python.jinja2.security.audit.autoescape-disabled-false.incorrect-autoescape-disabled \
     src/
 uv run pip-audit --skip-editable --desc
 PIP_LICENSES_VERSION="$(awk -F= '$1 == "PIP_LICENSES_VERSION" { print $2 }' scripts/tool-pins.env)"
