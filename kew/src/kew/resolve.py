@@ -18,8 +18,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Literal
 
-from jinja2 import Environment, FileSystemLoader
-
 from kew import _TEMPLATES_DIR
 from kew.audit import Actor, emit
 from kew.command_cleanup import finish_command_cleanup
@@ -49,6 +47,7 @@ from kew.prompt_addendum import (
     profile_version_id,
 )
 from kew.prompt_refusals import record_prompt_refusal
+from kew.prompt_template import PromptTemplate
 from kew.publication import PublicationError, select_publication_mode
 from kew.publication_canonical import (
     AcceptanceContract,
@@ -145,7 +144,7 @@ def _build_resolve_prompt(
     host_publication: bool = False,
     profile_addendum: ProfileAddendum | None = None,
 ) -> str:
-    """Build the resolve prompt from Jinja2 template.
+    """Build the resolve prompt from its template.
 
     *profile_addendum* renders once, under its own heading, before the safety
     and publication sections; without one the bytes are the base render's.
@@ -153,13 +152,9 @@ def _build_resolve_prompt(
     sentinel = make_sentinel()
     files_text = "\n".join(f"- `{f}`" for f in conflict_info.conflicted_files)
     conflicted_files_fenced = fence_untrusted(files_text, sentinel)
-    env = Environment(
-        loader=FileSystemLoader(str(_TEMPLATES_DIR)),
-        autoescape=False,
-        keep_trailing_newline=True,
-        finalize=fence_vocabulary_filter(sentinel),
+    template = PromptTemplate(
+        _TEMPLATES_DIR, "resolve.md.j2", finalize=fence_vocabulary_filter(sentinel)
     )
-    template = env.get_template("resolve.md.j2")
     return template.render(
         pr_number=pr_number,
         issue_number=issue_number,

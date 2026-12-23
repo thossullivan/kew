@@ -21,7 +21,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from kew import _TEMPLATES_DIR
@@ -40,6 +39,7 @@ from kew.graph.adapters.github_native import (
 from kew.graph.domain import Edge, Graph, Node, NodeStatus
 from kew.graph.validate import validate
 from kew.progress import _warn
+from kew.prompt_template import PromptTemplate
 from kew.publication import sanitize_publication_error
 from kew.subprocess_utils import run
 
@@ -661,12 +661,7 @@ def build_epic_plan_prompt(
     No user template override — the manifest contract is kew's, not the
     project's.
     """
-    env = Environment(
-        loader=FileSystemLoader(str(_TEMPLATES_DIR)),
-        autoescape=False,  # nosec B701 — renders a CLI prompt, not HTML
-        keep_trailing_newline=True,
-    )
-    template = env.get_template("epic-plan.md.j2")
+    template = PromptTemplate(_TEMPLATES_DIR, "epic-plan.md.j2")
     return template.render(
         epic_name=epic_name,
         plan_path=plan_path,

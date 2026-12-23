@@ -23,7 +23,6 @@ classifiers = [
 dependencies = [
     "typer>=0.15.0",
     "pydantic>=2.0.0",
-    "jinja2>=3.1.0",
 ]
 
 [project.optional-dependencies]
@@ -104,8 +103,7 @@ strict = true
 exclude_dirs = ["tests"]
 # B101: assert is fine in non-test code for invariants
 # B404: subprocess import is fundamental — kew orchestrates gh/claude/git CLIs
-# B701: jinja2 autoescape=False is intentional — templates render Markdown, not HTML
-skips = ["B101", "B404", "B701"]
+skips = ["B101", "B404"]
 
 # Mutation set spans the governance core, not just the routing/cost modules
 # (#951): audit_chain/sandbox/security/dispatch_core gate tamper-evidence,
@@ -202,6 +200,12 @@ name = "kew never imports rich directly (tables and markup use stdlib kew._table
 type = "forbidden"
 source_modules = ["kew"]
 forbidden_modules = ["rich"]
+
+[[tool.importlinter.contracts]]
+name = "kew never imports jinja2 (prompts render through kew.prompt_template)"
+type = "forbidden"
+source_modules = ["kew"]
+forbidden_modules = ["jinja2"]
 
 [[tool.importlinter.contracts]]
 name = "kew.serve reads runs only through kew.service"

@@ -176,7 +176,7 @@ co_author = ""                # Co-authored-by trailer added to commits (empty =
 approval_gated_checks = ["test", "agent-image-scan"]
 
 [prompt]
-# template = "path/to/custom.md.j2"  # Full Jinja2 override
+# template = "path/to/custom.md.j2"  # Full template override
 # append = "Extra instructions..."    # Appended to default prompt
 include_safety_rules = true          # No-op for the built-in template: the safety
                                      # block (incl. the anti-merge/approve guard)
@@ -460,6 +460,29 @@ profile renders, so `{% if profile_addendum is defined %}` is false without one.
 That guard is required around any field a template reads from it: reading a
 field of the undefined variable, such as `{{ profile_addendum.body }}`, fails
 the render.
+
+### Template syntax {#prompt-template-syntax}
+
+A custom `[prompt] template` is rendered by kew's own small engine, not by
+Jinja2. It reads this subset of Jinja's syntax:
+
+| Construct | Supported |
+| --- | --- |
+| `{{ expr }}` | names, `a.b`, `a["b"]`, `a[0]`, `a[:12]`; string, number, `true`/`false`/`none`, list and tuple literals; `and`, `or`, `not`; `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`; `+ - * / // %` on numbers |
+| Filters | `join`, `join(", ")`, `length` |
+| Tests | `is defined`, `is undefined`, `is none`, and each with `is not` |
+| Calls | `.items()`, `.keys()` and `.values()` on a mapping, nothing else |
+| `{% if %}` | with `{% elif %}`, `{% else %}` and `{% endif %}` |
+| `{% for x in xs %}` | with `{% else %}` and `{% endfor %}`; several names unpack each item; `loop.index`, `loop.index0`, `loop.first`, `loop.last`, `loop.length` |
+| `{% include "name" %}` | a quoted file name inside the template's own directory; an absolute path, `..`, or a symlink that leaves the directory is refused |
+| `{# comment #}` | dropped |
+| `{%-`, `-%}` and the same on `{{ }}` and `{# #}` | strip the whitespace on that side |
+
+Anything else, such as `{% set %}`, `{% macro %}`, `{% raw %}`, an inline
+`a if b else c` or another filter, fails the render with the file and line.
+Reading a method, or a name that starts with `_`, fails it too. To write a
+literal brace pair, render a string: `{{ "{{" }}`. A missing variable renders as
+nothing.
 
 ## `[routing.cache]` {#routing-cache}
 

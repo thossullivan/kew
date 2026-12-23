@@ -4,7 +4,7 @@ The open-source control plane for autonomous coding agents.
 
 ## Tech Stack
 
-Python 3.13+, Typer, Pydantic v2, Jinja2, Textual, Rich. Uses stdlib tomllib.
+Python 3.13+, Typer, Pydantic v2, Textual, Rich. Uses stdlib tomllib.
 Package managed with uv. Tests with pytest. SQLite for run history (run_store.py).
 
 ## Conventions
