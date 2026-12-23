@@ -332,8 +332,79 @@ jobs:
   # made; only this run's own half-finished release is finished, by attaching
   # the files it does not have yet. A file that is already attached is never
   # replaced (docs/operations.md, "When a release fails").
+  build-boundary-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install Linux musl cross-linkers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends musl-tools gcc-aarch64-linux-gnu
+
+      - name: Add Linux musl Rust targets
+        run: rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+
+      - name: Test and build static Linux kew-boundary binaries
+        working-directory: crates/kew-boundary
+        run: |
+          set -euo pipefail
+          cargo test --locked
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc \
+            cargo build --release --locked --target aarch64-unknown-linux-musl
+          ./target/x86_64-unknown-linux-musl/release/kew-boundary --version
+          mkdir -p "$RUNNER_TEMP/boundary-linux"
+          tar -czf "$RUNNER_TEMP/boundary-linux/kew-boundary-linux-x86_64.tar.gz" \
+            -C target/x86_64-unknown-linux-musl/release kew-boundary
+          tar -czf "$RUNNER_TEMP/boundary-linux/kew-boundary-linux-aarch64.tar.gz" \
+            -C target/aarch64-unknown-linux-musl/release kew-boundary
+
+      - name: Upload Linux kew-boundary archives
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: boundary-linux
+          path: ${{ runner.temp }}/boundary-linux/kew-boundary-*.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
+  build-boundary-macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Test and build macOS arm64 kew-boundary binary
+        working-directory: crates/kew-boundary
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-apple-darwin
+          cargo test --locked
+          cargo build --release --locked --target aarch64-apple-darwin
+          ./target/aarch64-apple-darwin/release/kew-boundary --version
+          mkdir -p "$RUNNER_TEMP/boundary-macos"
+          tar -czf "$RUNNER_TEMP/boundary-macos/kew-boundary-darwin-arm64.tar.gz" \
+            -C target/aarch64-apple-darwin/release kew-boundary
+
+      - name: Upload macOS kew-boundary archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: boundary-macos
+          path: ${{ runner.temp }}/boundary-macos/kew-boundary-*.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
   tag-release:
-    needs: release
+    needs: [release, build-boundary-linux, build-boundary-macos]
     if: inputs.release_version != '' && needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -350,6 +421,18 @@ jobs:
         with:
           name: release-files
           path: release-files
+
+      - name: Download Linux kew-boundary archives
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: boundary-linux
+          path: boundary
+
+      - name: Download macOS kew-boundary archive
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: boundary-macos
+          path: boundary
 
       - name: Create the tag and the GitHub release
         env:
@@ -369,7 +452,8 @@ jobs:
           [[ "$VERSION" == "$RELEASE_VERSION" ]] || refuse "The release job's version does not match release_version ${RELEASE_VERSION}."
           tag="v${RELEASE_VERSION}"
           marker="run: ${GITHUB_RUN_ID}"
-          files=(dist/* release-files/*.sbom.cdx.json)
+          (cd boundary && sha256sum kew-boundary-*.tar.gz > kew-boundary-SHA256SUMS.txt)
+          files=(dist/* release-files/*.sbom.cdx.json boundary/kew-boundary-*.tar.gz boundary/kew-boundary-SHA256SUMS.txt)
           # Where an existing tag points, peeled through an annotated tag. A
           # failed or unreadable answer stops the step (set -e, the checks).
           found="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" --jq ".[] | select(.ref == \"refs/tags/${tag}\") | .object.type + \" \" + .object.sha")"

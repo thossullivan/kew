@@ -25,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 
 HOSTED_RUNNER = "ubuntu-latest"
+HOSTED_RUNNERS: frozenset[str] = frozenset({HOSTED_RUNNER, "macos-15"})
 SELF_HOSTED = "self-hosted"
 
 RUNNER_BY_EVENT_VISIBILITY = (
