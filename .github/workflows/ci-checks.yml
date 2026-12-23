@@ -1,0 +1,522 @@
+name: CI Checks
+
+# Pure GitHub-hosted PR/push checks (no self-hosted runners, no `labeled`
+# trigger). Keeping these out of ci.yml prevents unrelated PR label additions
+# (such as `agent-pr` or `pr-pending-review`) from emitting skipped check runs
+# that clobber passing required status checks (`lint`, `www`) in GitHub branch
+# protection. Self-hosted-capable jobs stay in ci.yml with the private-repo
+# `ci-approved` gate.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: ci-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  KEW_REQUIRE_TOOLS: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # PR code runs in this job on the self-hosted runner; it needs no
+        # authenticated Git operations, so keep the token out of .git/config.
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          cache-local-path: ${{ runner.temp }}/kew-uv-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install dependencies
+        working-directory: kew
+        run: uv sync
+
+      - name: Ruff check
+        working-directory: kew
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        working-directory: kew
+        run: uv run ruff format --check .
+
+      - name: Type check (mypy)
+        working-directory: kew
+        run: uv run mypy src/
+
+      - name: Bandit security scan
+        working-directory: kew
+        run: uv run bandit -r src/ -c pyproject.toml
+
+      - name: Import contract (lint-imports)
+        working-directory: kew
+        run: uv run lint-imports
+
+      # Proactive pricing-completeness guard (#934): fails the PR gate the
+      # moment a router/config-emittable model resolves to no pricing key (a
+      # silent $0 meter). Runs here, not only in the weekly pricing-drift job,
+      # so the guard holds even when that job is down.
+      - name: Pricing completeness guard
+        working-directory: kew
+        run: uv run pytest tests/test_pricing_completeness.py
+
+      # API-surface drift gate (A3, #1438): the committed openapi.json must
+      # match the schema the app actually serves. export_openapi.py's docstring
+      # claimed CI verified this while nothing ran the check, so the API
+      # contract — and every doc claim counted off it — was honour-system.
+      # Mirrored in scripts/verify.sh; parity and a both-sides deletion are
+      # pinned by tests/test_verify_parity.py. What the committed schema then
+      # has to account for is pinned by tests/test_openapi_route_coverage.py.
+      - name: OpenAPI drift check
+        working-directory: kew
+        run: uv run python scripts/export_openapi.py --check
+
+  frontend:
+    # Guards the SvelteKit cockpit: PR #629 shipped a svelte-check type error
+    # through the whole gate chain because no frontend job existed (#640).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # PR code runs in this job on the self-hosted runner; it needs no
+        # authenticated Git operations, so keep the token out of .git/config.
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          # The repository's one Node pin, which release.yml builds the
+          # frontend with too. frontend/.npmrc sets engine-strict, and the
+          # locked dependencies refuse anything below ^22.22.2 / ^24.15.0, so
+          # the pin names a full minor (tests/test_frontend_node_version.py).
+          node-version-file: .nvmrc
+          # No cache input. A prior cache post-step uploaded 10 GB and caused
+          # 40–55 minute runs (#1752). The parity test pins its absence.
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend tests (vitest)
+        working-directory: frontend
+        run: npm test -- --run
+
+      - name: Frontend check (svelte-check)
+        working-directory: frontend
+        run: npm run check
+
+  www:
+    # Guards the launch site. www/ shipped with three drift gates and no CI to
+    # run them, so they were honour-system: the token sheet could fall out of
+    # step with frontend/src/app.css, and an em dash could land in the copy,
+    # with nothing to say so until someone ran the commands by hand. The whole
+    # point of those gates is that brand drift cannot recur silently.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # PR code runs in this job on the self-hosted runner; it needs no
+        # authenticated Git operations, so keep the token out of .git/config.
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .nvmrc
+          # No cache: input — see the frontend job (#1752).
+
+      - name: Install site dependencies
+        working-directory: www
+        run: npm ci
+
+      - name: Site gates (tokens, svelte-check, build + no-dashes)
+        working-directory: www
+        # One script rather than three steps, deliberately. verify.sh must mirror
+        # this command exactly (tests/test_verify_parity.py), and the parity
+        # signature resolves path-like argument tokens against the working
+        # directory — so a bare `npm run build` normalizes to `www/build` on a
+        # machine that has built locally and to `build` on a fresh checkout.
+        # That would pass in CI and fail on a developer's machine, which is the
+        # precise failure mode verify.sh exists to prevent. `gates` collides
+        # with no path.
+        #
+        # tokens:check is NOT the right gate here: tokens.css is gitignored, so
+        # a fresh checkout has nothing to compare and --check always fails. What
+        # matters in CI is that the dark block still extracts from app.css at
+        # all, which `npm run tokens` proves by throwing if it cannot.
+        #
+        # fetch-repo-stats falls back to the committed dated snapshot when gh is
+        # unavailable or unauthenticated, so this needs no token.
+        run: npm run gates
+
+  complexity:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # PR code runs in this job on the self-hosted runner; it needs no
+        # authenticated Git operations, so keep the token out of .git/config.
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          cache-local-path: ${{ runner.temp }}/kew-uv-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install dependencies
+        working-directory: kew
+        run: uv sync
+
+      - name: Xenon complexity gate
+        working-directory: kew
+        run: |
+          # Xenon 0.9.3 normally exits 1 for a violation. Keep this gate
+          # fail-closed if a wrapper emits ERROR diagnostics but exits 0.
+          xenon_log="${RUNNER_TEMP}/kew-xenon-$$.log"
+          trap 'rm -f "$xenon_log"' EXIT
+          set +e
+          uv run xenon --max-absolute B --max-modules B --max-average A \
+            -e "$(paste -sd, .xenon-excludes)" src/ 2>"$xenon_log"
+          xenon_exit=$?
+          set -e
+          xenon_output=$(<"$xenon_log")
+          if [ -n "$xenon_output" ]; then
+            printf '%s\n' "$xenon_output" >&2
+          fi
+          if grep -q 'ERROR:xenon:' "$xenon_log"; then
+            echo "CI: Xenon reported a complexity violation" >&2
+            exit 1
+          fi
+          if [ "$xenon_exit" -ne 0 ]; then
+            exit "$xenon_exit"
+          fi
+
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # PR code runs in this job on the self-hosted runner; it needs no
+        # authenticated Git operations, so keep the token out of .git/config.
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          cache-local-path: ${{ runner.temp }}/kew-uv-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+
+      # Ruleset is PINNED to kew/.semgrep/pinned.yml (a recorded snapshot of the
+      # registry p/python set), not `--config auto` (floating latest), so the
+      # gate is deterministic. Drift is caught by sast-rule-drift.yml. Run from
+      # kew/ so the vendored config path — and thus the semgrep-derived rule-id
+      # prefix in --exclude-rule — matches scripts/verify.sh exactly (parity is
+      # enforced by tests/test_verify_parity.py). semgrep and setuptools run at
+      # the exact versions kew/scripts/tool-pins.env names, as in verify.sh.
+      - name: Semgrep scan
+        working-directory: kew
+        run: |
+          SEMGREP_VERSION="$(awk -F= '$1 == "SEMGREP_VERSION" { print $2 }' scripts/tool-pins.env)"
+          SETUPTOOLS_VERSION="$(awk -F= '$1 == "SETUPTOOLS_VERSION" { print $2 }' scripts/tool-pins.env)"
+          uvx --with setuptools=="${SETUPTOOLS_VERSION}" semgrep=="${SEMGREP_VERSION}" scan --config .semgrep/pinned.yml --error \
+            --strict --timeout 120 --timeout-threshold 0 --max-target-bytes 0 \
+            --exclude-rule semgrep.python.jinja2.security.audit.autoescape-disabled-false.incorrect-autoescape-disabled \
+            src/
+
+  deps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # PR code runs in this job on the self-hosted runner; it needs no
+        # authenticated Git operations, so keep the token out of .git/config.
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          cache-local-path: ${{ runner.temp }}/kew-uv-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install dependencies
+        working-directory: kew
+        run: uv sync
+
+      - name: pip-audit
+        working-directory: kew
+        run: uv run pip-audit --skip-editable --desc
+
+      # Supply-chain posture (#266): fail if any dependency carries a copyleft
+      # license. --partial-match makes "GPL" catch the GPL/LGPL/AGPL family
+      # without tripping on permissive licenses (MIT/Apache/BSD/PSF/ISC/MPL).
+      # pip-licenses runs at the exact version kew/scripts/tool-pins.env names,
+      # as in verify.sh.
+      - name: Dependency license check
+        working-directory: kew
+        run: |
+          PIP_LICENSES_VERSION="$(awk -F= '$1 == "PIP_LICENSES_VERSION" { print $2 }' scripts/tool-pins.env)"
+          uv run --with pip-licenses=="${PIP_LICENSES_VERSION}" pip-licenses --fail-on="GPL" --partial-match
+
+  containment:
+    # Proves the sandbox mount-boundary holds against the #502 bypass payloads
+    # and that the post-#935 egress default + guard fail-closed. Needs a
+    # Docker-capable runner: without docker the escape/mount test
+    # @_REQUIRES_DOCKER silently skips, leaving the containment claim unproven
+    # in the gate — so the preflight below fails closed rather than trusting
+    # the runner label.
+    #
+    # Hosted Ubuntu restores proof on the Linux platform users run. The
+    # preflight still refuses to pass without a reachable Docker daemon.
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # This job executes PR-controlled dependency and test code. It needs no
+        # authenticated Git operations, so do not persist the checkout token.
+        with:
+          persist-credentials: false
+
+      - name: Preflight — require Docker (containment proof must not silently skip)
+        # Fail closed. The mount-escape test (@_REQUIRES_DOCKER) skips when
+        # `docker` is absent (skipif not shutil.which("docker")); on a runner
+        # without docker pytest would still exit 0, turning this gate green
+        # WITHOUT proving containment. A daemon that is unavailable looks like
+        # a green gate without this. `docker info` confirms the daemon is
+        # reachable, not only that the CLI is on PATH.
+        shell: bash
+        run: |
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error::Docker unavailable on this runner — the mount-escape containment test (@_REQUIRES_DOCKER) would skip, leaving the containment claim unproven. This job requires a Docker-capable runner."
+            exit 1
+          fi
+          # The probe launches alpine:latest with --pull=never. A hosted
+          # runner starts with an empty image store, so provision the image
+          # here; the test itself now fails loudly if no container ran.
+          if ! docker pull alpine:latest >/dev/null; then
+            echo "::error::Could not provision alpine:latest for the mount-escape containment probe; the probe would fail before any container ran."
+            exit 1
+          fi
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          cache-local-path: ${{ runner.temp }}/kew-uv-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install dependencies
+        working-directory: kew
+        run: uv sync
+
+      - name: Containment proof (pytest)
+        working-directory: kew
+        run: uv run pytest tests/test_sandbox_containment.py -v
+
+  memory-channel:
+    # Lesson-channel guard (spec D8, Task 8): a PR that touches `.kew/memory/`
+    # (the untrusted lesson corpus injected into dispatch prompts) may not touch
+    # ordinary work files in the same commit, and vice-versa — killing the
+    # inline-smuggling channel ahead of any distiller. Enforced per commit so a
+    # PR can still carry a work commit AND a lesson commit as long as each is
+    # pure (Task 8's own bootstrap relies on exactly this). Full history +
+    # PR-head checkout so `origin/main..HEAD` names the real PR commits.
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # This job runs PR-controlled repository Python (uv sync + the guard
+        # script) and needs only local history reads after the fetch, so do
+        # not leave the checkout token persisted in .git/config for that code
+        # to read (artipacked hardening; matches the containment job).
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          cache-local-path: ${{ runner.temp }}/kew-uv-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install dependencies
+        working-directory: kew
+        run: uv sync
+
+      - name: Memory-channel guard
+        working-directory: kew
+        env:
+          MEMORY_GUARD_BASE: origin/main
+        run: uv run python scripts/check_memory_channel.py
+
+  secrets:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        # PINNED, and deliberately with no "use whatever is already installed"
+        # branch. The previous version of this step preferred any gitleaks on
+        # PATH, then brew, and only fell back to a pinned download — so the
+        # gate's ruleset was whatever the machine happened to have. That is not
+        # a gate: this repo's history scanned CLEAN on the self-hosted Mac
+        # (brew's 8.30.0) and DIRTY on a hosted runner (pinned 8.24.3), same
+        # commits, same config.
+        #
+        # The cause was silent: `.gitleaks.toml` declares its allowlist as
+        # `[[allowlists]]`, which 8.24.3 does not understand and discards
+        # WITHOUT a warning, so the SQL-upsert allowlist simply wasn't applied.
+        # An unknown config key that is ignored rather than rejected makes the
+        # whole file inert while still looking present.
+        #
+        # Bumping the pin is therefore a deliberate act: re-run the scan and
+        # confirm `.gitleaks.toml` is still honoured by the new version. This
+        # mirrors the `sast` gate, which pins its semgrep ruleset for the same
+        # reason (kew/.semgrep/README.md).
+        env:
+          GITLEAKS_VERSION: "8.30.0"
+        run: |
+          # The asset is chosen from the RUNNER, not hardcoded. A pinned
+          # linux_x64 tarball on a macOS runner fails at the download or
+          # produces a binary that cannot execute — and this gate must stay
+          # portable across the hosted/self-hosted moves it has now made
+          # three times.
+          #
+          # The SHA-256 of each release archive is pinned and verified before
+          # extraction, the same way the trivy step verifies its scanner. The
+          # values are copied from gitleaks_<VER>_checksums.txt published with
+          # the same release. Advancing the pin: fetch
+          # https://github.com/gitleaks/gitleaks/releases/download/v<VER>/gitleaks_<VER>_checksums.txt
+          # and copy the four archive lines below.
+          case "$(uname -s)-$(uname -m)" in
+            Darwin-arm64)  asset="darwin_arm64"; sha="b251ab2bcd4cd8ba9e56ff37698c033ebf38582b477d21ebd86586d927cf87e7" ;;
+            Darwin-x86_64) asset="darwin_x64";   sha="ca221d012d247080c2f6f61f4b7a83bffa2453806b0c195c795bbe9a8c775ed5" ;;
+            Linux-x86_64)  asset="linux_x64";    sha="79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e" ;;
+            Linux-aarch64) asset="linux_arm64";  sha="b4cbbb6ddf7d1b2a603088cd03a4e3f7ce48ee7fd449b51f7de6ee2906f5fa2f" ;;
+            *) echo "::error::no pinned gitleaks build for $(uname -s)-$(uname -m)"; exit 1 ;;
+          esac
+          if command -v sha256sum >/dev/null 2>&1; then
+            checksum() { sha256sum -c -; }
+          elif command -v shasum >/dev/null 2>&1; then
+            checksum() { shasum -a 256 -c -; }
+          else
+            echo "::error::neither sha256sum nor shasum is available, so the gitleaks archive cannot be verified. Refusing to run an unverified scanner."
+            exit 1
+          fi
+          archive="${RUNNER_TEMP:-/tmp}/gitleaks_${GITLEAKS_VERSION}_${asset}.tar.gz"
+          trap 'rm -f "$archive"' EXIT
+          curl -sSfL -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_${asset}.tar.gz"
+          if ! echo "${sha}  ${archive}" | checksum; then
+            echo "::error::the downloaded gitleaks archive does not match its pinned SHA-256. Refusing to run a scanner this workflow cannot identify."
+            exit 1
+          fi
+          mkdir -p "$HOME/.local/bin"
+          tar xzf "$archive" -C "$HOME/.local/bin" gitleaks
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/gitleaks" version
+
+      - name: Preflight — the pinned gitleaks is the one that will run
+        # The pin is only worth something if it is the binary actually invoked.
+        # `gitleaks` resolving to something else on PATH is exactly how the gate
+        # drifted before, and it drifted silently — so assert the version rather
+        # than trusting the install step's ordering.
+        shell: bash
+        env:
+          GITLEAKS_VERSION: "8.30.0"
+        run: |
+          found=$(gitleaks version)
+          if [ "$found" != "$GITLEAKS_VERSION" ]; then
+            echo "::error::gitleaks on PATH is $found, not the pinned $GITLEAKS_VERSION. A different version is a different gate: 8.24.3 silently ignores .gitleaks.toml's [[allowlists]] and reports this repo as dirty."
+            exit 1
+          fi
+          echo "gitleaks $found (pinned)"
+
+      - name: Gitleaks scan
+        run: gitleaks detect --source . --verbose --redact
+
+  rust-boundary:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Format check (rustfmt)
+        working-directory: crates/kew-boundary
+        run: cargo fmt --check
+
+      - name: Lint (clippy)
+        working-directory: crates/kew-boundary
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Unit tests (cargo test)
+        working-directory: crates/kew-boundary
+        run: cargo test --locked
+
+      - name: Build release binary
+        working-directory: crates/kew-boundary
+        run: cargo build --release --locked
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          cache-local-path: ${{ runner.temp }}/kew-uv-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install Python test environment
+        working-directory: kew
+        run: uv sync
+
+      - name: Rust/Python differential parity checks (Hypothesis)
+        working-directory: kew
+        env:
+          KEW_BOUNDARY_BIN: ${{ github.workspace }}/crates/kew-boundary/target/release/kew-boundary
+        run: uv run python ../crates/kew-boundary/scripts/check_parity.py

@@ -70,7 +70,7 @@ GITLEAKS_SHA256 = {
     "linux_arm64": "b4cbbb6ddf7d1b2a603088cd03a4e3f7ce48ee7fd449b51f7de6ee2906f5fa2f",
 }
 GITLEAKS_INSTALLS = (
-    ("ci.yml", "secrets"),
+    ("ci-checks.yml", "secrets"),
     ("scheduled-audits.yml", "gitleaks-history"),
 )
 
@@ -284,7 +284,9 @@ def test_runner_assertions_fail_red_for_forbidden_mutations() -> None:
             _assert_never_self_hosted_unless_private(_mutated(mutate))
 
     def repo_variable(workflows: dict[str, dict]) -> None:
-        workflows["ci.yml"]["jobs"]["lint"]["runs-on"] = "${{ vars.RUNNER_TARGET }}"
+        workflows["ci-checks.yml"]["jobs"]["lint"]["runs-on"] = (
+            "${{ vars.RUNNER_TARGET }}"
+        )
 
     with pytest.raises(AssertionError, match="fixed visibility expressions"):
         _assert_runs_on_is_literal_or_routed(_mutated(repo_variable))
