@@ -1,9 +1,9 @@
 """`kew govern` command group: standalone governance primitives for any orchestrator.
 
 Exposes kew's risk-tier classification, test/invariant/formal-spec integrity
-analysis, offline proof-receipt verification, and counterfactual shadow policy
-evaluation without requiring ``kew run`` or ``kew epic`` to have orchestrated
-the coding loop.
+analysis, offline proof-receipt verification, counterfactual shadow policy
+evaluation, and credential-safe publication of untrusted workspaces without
+requiring ``kew run`` or ``kew epic`` to have orchestrated the coding loop.
 """
 
 from __future__ import annotations
@@ -25,7 +25,16 @@ from kew.command_outcome import (
     FINDINGS_EXIT_CODE,
     SUCCESS_EXIT_CODE,
 )
-from kew.config import DispatchConfig
+from kew.config import DispatchConfig, project_root
+from kew.govern_publish import (
+    CouldNotPublish,
+    PublishReport,
+    PublishRequest,
+    RecordFailed,
+    open_publish_ledger,
+    publish_workspace,
+    record_publish,
+)
 from kew.progress import _error
 from kew.proof_gate import evaluate_proof_gate_bytes
 from kew.risk_tier import classify_change, evaluate_proof_bundle
@@ -335,3 +344,150 @@ def govern_shadow_policy(
         f"Shadow policy ({obs.candidate_id}): {obs.shadow_decision} "
         f"[agreement={obs.agreement}, recorded={record}]"
     )
+
+
+def _publish_config_path(repo_dir: Path) -> Path:
+    """The repository's own ``kew.toml``, present or not.
+
+    Never discovered from the working directory, which may be the untrusted
+    workspace.
+    """
+    for directory in (repo_dir, *repo_dir.parents):
+        if (directory / "kew.toml").is_file():
+            return directory / "kew.toml"
+        if (directory / ".git").exists() or (directory / "HEAD").is_file():
+            break
+    return repo_dir / "kew.toml"
+
+
+def _publish_and_record(
+    request: PublishRequest, config_path: Path, *, record: bool
+) -> PublishReport:
+    if not record:
+        return publish_workspace(request)
+    log_dir = request.config.logging.dir
+    with open_publish_ledger(project_root(config_path), log_dir) as store:
+        return record_publish(store, publish_workspace(request))
+
+
+def _printable(text: str) -> str:
+    """*text* with control and undecodable characters escaped for a terminal."""
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode()
+        for char in text
+    )
+
+
+def _publish_summary(report: PublishReport) -> str:
+    rows = [
+        ("Status", report.status),
+        ("Base", f"{report.base} ({report.base_sha[:12]})"),
+        ("Commit", (report.commit_sha or "none")[:12]),
+        ("Remote", f"{report.remote} (pushed: {report.pushed})"),
+        ("Branch", report.branch or "none"),
+        ("Changed paths", ", ".join(report.changed_paths) or "none"),
+        ("Credential scan clean", str(report.scan_clean)),
+        ("Tier", f"{report.tier or 'unclassified'} ({report.merge_mode or 'none'})"),
+        ("Integrity flags", ", ".join(report.integrity_flags) or "none"),
+        ("Missing proofs", ", ".join(report.missing_proofs) or "none"),
+        ("Recorded", str(report.recorded)),
+        *(("Reason", reason) for reason in report.reasons),
+    ]
+    return "\n".join(f"{label}: {_printable(value)}" for label, value in rows)
+
+
+def _print_publish_report(report: PublishReport, *, json_output: bool) -> None:
+    typer.echo(
+        json.dumps(report.payload(), indent=2)
+        if json_output
+        else _publish_summary(report)
+    )
+
+
+@govern_app.command("publish")
+def govern_publish(
+    workspace_dir: Annotated[
+        Path,
+        typer.Argument(
+            metavar="WORKSPACE_DIR",
+            help="Untrusted workspace whose regular files are certified.",
+        ),
+    ],
+    base: Annotated[
+        str,
+        typer.Option("--base", help="Base git ref, resolved only in --repo-dir."),
+    ] = "main",
+    branch: Annotated[
+        str | None,
+        typer.Option("--branch", help="Remote branch to push; required with --push."),
+    ] = None,
+    remote: Annotated[
+        str | None,
+        typer.Option(
+            "--remote",
+            help=(
+                "Remote URL or path the base is fetched from and --push writes "
+                "to (defaults to --repo-dir, or its origin with --push)."
+            ),
+        ),
+    ] = None,
+    repo_dir: Annotated[
+        Path,
+        typer.Option("--repo-dir", help="Trusted operator repository."),
+    ] = Path("."),
+    message: Annotated[
+        str,
+        typer.Option("--message", help="Commit message for the published commit."),
+    ] = "",
+    item: Annotated[
+        str | None,
+        typer.Option("--item", help="Work item identifier for the report and event."),
+    ] = None,
+    satisfied: Annotated[
+        str,
+        typer.Option(
+            "--satisfied",
+            help="Comma-separated proof names already verified for this change.",
+        ),
+    ] = "",
+    push: Annotated[
+        bool,
+        typer.Option("--push", help="Push the certified commit (default: dry run)."),
+    ] = False,
+    record: Annotated[
+        bool,
+        typer.Option(
+            "--record", help="Append a govern_publish event to the audit ledger."
+        ),
+    ] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print one JSON document on stdout."),
+    ] = False,
+) -> None:
+    """Certify an untrusted workspace against a trusted base; push it with --push."""
+    preflight_tools(required=("git",))
+    config_path = _publish_config_path(repo_dir.resolve())
+    request = PublishRequest(
+        workspace=workspace_dir,
+        repo_dir=repo_dir,
+        config=_c.load_config(config_path),
+        base=base,
+        branch=branch,
+        remote=remote,
+        message=message,
+        item_id=item,
+        satisfied=_parse_satisfied(satisfied),
+        push=push,
+    )
+    try:
+        report = _publish_and_record(request, config_path, record=record)
+    except CouldNotPublish as exc:
+        if isinstance(exc, RecordFailed):
+            _print_publish_report(exc.report, json_output=json_output)
+        _error(f"kew govern publish: {_printable(str(exc))}")
+        raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
+    _print_publish_report(report, json_output=json_output)
+    if report.status in ("held", "refused"):
+        raise typer.Exit(FINDINGS_EXIT_CODE)
+    raise typer.Exit(SUCCESS_EXIT_CODE)

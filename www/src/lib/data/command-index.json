@@ -1414,6 +1414,93 @@
       ]
     },
     {
+      "command": "kew govern publish",
+      "path": [
+        "govern",
+        "publish"
+      ],
+      "help": "Certify an untrusted workspace against a trusted base; push it with --push.",
+      "arguments": [
+        {
+          "name": "WORKSPACE_DIR",
+          "required": true,
+          "multiple": false
+        }
+      ],
+      "options": [
+        {
+          "flags": [
+            "--base"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--branch"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--remote"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--repo-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--message"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--item"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--satisfied"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--push"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--record"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew govern shadow-policy",
       "path": [
         "govern",

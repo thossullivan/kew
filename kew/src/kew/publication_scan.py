@@ -79,6 +79,7 @@ __all__ = [
     "PUBLICATION_CREDENTIAL_NAMES",
     "ScanFinding",
     "codex_auth_values",
+    "credential_matcher",
     "output_scan_names",
     "output_scan_values",
     "range_truncated",
@@ -375,6 +376,21 @@ def _needles(values: Iterable[tuple[str, str]]) -> list[list[_Needle]]:
 _SHAPE_NEEDLES = tuple(
     _Needle(label, label, _as_bytes(pattern)) for label, pattern in KEY_SHAPES.items()
 )
+
+
+def credential_matcher(values: Iterable[tuple[str, str]]) -> Callable[[str], bool]:
+    """A test for text that holds one of *values*, in any encoding the output
+    scan reads, or a string with a known key shape."""
+    needles = [
+        *(needle for group in _needles(values) for needle in group),
+        *_SHAPE_NEEDLES,
+    ]
+
+    def carries(text: str) -> bool:
+        raw = text.encode("utf-8", errors="backslashreplace")
+        return any(needle.pattern.search(raw) for needle in needles)
+
+    return carries
 
 
 class _Tally:

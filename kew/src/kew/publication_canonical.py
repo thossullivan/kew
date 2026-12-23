@@ -10,7 +10,7 @@ import hashlib
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from email.utils import format_datetime
@@ -62,6 +62,7 @@ __all__ = [
     "ACCEPTANCE_TEST_CHANGED",
     "AcceptanceContract",
     "acceptance_contracts",
+    "build_checkout_commit",
     "CanonicalIdentity",
     "CopySync",
     "republish_agent_head",
@@ -69,11 +70,13 @@ __all__ = [
     "CanonicalPublication",
     "PublicationHeld",
     "checkout_changed_paths",
+    "first_conflicted_path",
     "publish_checkout",
     "publication_remote",
     "remote_commit_is_ancestor",
     "remote_branch_sha",
     "host_commit_identity",
+    "operator_origin",
 ]
 
 BASE_SCAN_TIMEOUT_SECONDS = 300
@@ -118,7 +121,8 @@ def acceptance_contracts(
 
 @dataclass(frozen=True)
 class CanonicalPublication:
-    """The verified commit produced and pushed from the canonical repository."""
+    """The verified commit built in, and by a publish pushed from, the canonical
+    repository."""
 
     commit_sha: str
     tree_sha: str
@@ -190,7 +194,14 @@ def _require_branch(branch: str, *, cwd: Path) -> None:
 
 
 def _operator_origin() -> str:
-    root = project_root()
+    return operator_origin(project_root())
+
+
+def operator_origin(root: Path) -> str:
+    """The origin URL in the operator checkout at *root*, a local one absolute.
+
+    Raises :class:`PublicationError` when the checkout configures none.
+    """
     result = run(
         ["git", "-C", str(root), "config", "--local", "--get", "remote.origin.url"],
         check=False,
@@ -819,7 +830,11 @@ def _read_batch_blob(
     return content
 
 
-def _require_no_conflict_blocks(repo: CanonicalRepository, tree_sha: str) -> None:
+def _first_conflict_block(
+    repo: CanonicalRepository, blobs: Iterable[tuple[str, str]]
+) -> str | None:
+    """The path of the first ``(path, oid)`` blob holding a conflict block."""
+    found: str | None = None
     process = popen_bytes(
         ["git", "-C", str(repo.path), "cat-file", "--batch"],
         env=_read_env(),
@@ -828,14 +843,13 @@ def _require_no_conflict_blocks(repo: CanonicalRepository, tree_sha: str) -> Non
     assert process.stdout is not None
     assert process.stderr is not None
     try:
-        for path, oid in _tree_blobs(repo, tree_sha):
+        for path, oid in blobs:
             process.stdin.write(f"{oid}\n".encode())
             process.stdin.flush()
             content = _read_batch_blob(process.stdout, path=path, expected_oid=oid)
             if content is not None and _contains_conflict_block(content):
-                raise CanonicalRepositoryError(
-                    f"the promoted tree still contains conflict markers ({path})"
-                )
+                found = path
+                break
         process.stdin.close()
         returncode = process.wait()
         if returncode != 0:
@@ -850,6 +864,25 @@ def _require_no_conflict_blocks(repo: CanonicalRepository, tree_sha: str) -> Non
     finally:
         process.stdout.close()
         process.stderr.close()
+    return found
+
+
+def _require_no_conflict_blocks(repo: CanonicalRepository, tree_sha: str) -> None:
+    path = _first_conflict_block(repo, _tree_blobs(repo, tree_sha))
+    if path is not None:
+        raise CanonicalRepositoryError(
+            f"the promoted tree still contains conflict markers ({path})"
+        )
+
+
+def first_conflicted_path(
+    target: OutputScanTarget, paths: Collection[str]
+) -> str | None:
+    """The first of *paths* whose blob at the target's head holds a conflict
+    block, or ``None``. A path the head does not hold is not judged."""
+    repo = CanonicalRepository(path=target.repository, base_sha=target.base_sha)
+    blobs = [row for row in _tree_blobs(repo, target.head_sha) if row[0] in paths]
+    return _first_conflict_block(repo, blobs)
 
 
 def _push(
@@ -1176,20 +1209,15 @@ def publish_checkout(
             on_no_change(no_change)
         return no_change
 
-    intent = _CommitIntent(
-        tree_sha=promoted.tree_sha,
-        parent_sha=parents[0],
-        extra_parents=parents[1:],
+    publication = _guarded_commit(
+        repo,
+        promoted,
+        parents=parents,
         message=message,
-        author=identity,
-        committer=identity,
-        when=format_datetime(datetime.now(UTC), usegmt=True),
+        identity=identity,
+        output_guard=output_guard,
     )
-    commit_sha = commit_tree(repo, intent)
-    facts = read_commit(repo, commit_sha)
-    if facts.tree_sha != promoted.tree_sha or facts.parents != parents:
-        raise CanonicalRepositoryError("the canonical commit does not match its intent")
-    _guard_output(repo, output_guard, parents=parents, commit_sha=commit_sha)
+    commit_sha = publication.commit_sha
     if before_push is not None:
         before_push()
     if on_intent is not None:
@@ -1204,6 +1232,76 @@ def publish_checkout(
         delays=push_delays,
         sleep=_sleep,
     )
+    return publication
+
+
+def build_checkout_commit(
+    checkout_dir: Path,
+    *,
+    remote: str,
+    base_sha: str,
+    message: str,
+    identity: IdentityLike,
+    output_guard: Callable[[OutputScanTarget], None],
+    scratch: Path,
+) -> CanonicalPublication | CanonicalNoChange:
+    """Build and guard the commit a publication would push, and push nothing.
+
+    The commit lives only in the repository under *scratch*. *remote* is read
+    for *base_sha* and never written. The holds and refusals are those of
+    :func:`publish_checkout` for a single-parent publication.
+    """
+    _require_oid(base_sha, "base")
+    _require_remote(remote)
+    repo, artifact, promoted = _prepare(
+        checkout_dir,
+        remote=remote,
+        base_sha=base_sha,
+        scratch=scratch,
+        runtime=None,
+        image=None,
+        proxy_environment="none",
+    )
+    if not promoted.changed_paths:
+        return CanonicalNoChange(
+            artifact=_empty_evidence_artifact(artifact, promoted),
+            base_sha=base_sha,
+            tree_sha=promoted.tree_sha,
+        )
+    return _guarded_commit(
+        repo,
+        promoted,
+        parents=(base_sha,),
+        message=message,
+        identity=identity,
+        output_guard=output_guard,
+    )
+
+
+def _guarded_commit(
+    repo: CanonicalRepository,
+    promoted: PromotedTree,
+    *,
+    parents: tuple[str, ...],
+    message: str,
+    identity: IdentityLike,
+    output_guard: Callable[[OutputScanTarget], None] | None,
+) -> CanonicalPublication:
+    """Commit the promoted tree, prove the commit, and run the caller's guard."""
+    intent = _CommitIntent(
+        tree_sha=promoted.tree_sha,
+        parent_sha=parents[0],
+        extra_parents=parents[1:],
+        message=message,
+        author=identity,
+        committer=identity,
+        when=format_datetime(datetime.now(UTC), usegmt=True),
+    )
+    commit_sha = commit_tree(repo, intent)
+    facts = read_commit(repo, commit_sha)
+    if facts.tree_sha != promoted.tree_sha or facts.parents != parents:
+        raise CanonicalRepositoryError("the canonical commit does not match its intent")
+    _guard_output(repo, output_guard, parents=parents, commit_sha=commit_sha)
     return CanonicalPublication(
         commit_sha=commit_sha,
         tree_sha=promoted.tree_sha,
