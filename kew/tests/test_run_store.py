@@ -7384,7 +7384,7 @@ def test_v57_adds_retention_independent_continuation_expiries(tmp_path):
         assert (
             store._conn.execute("SELECT version FROM schema_version").fetchone()[0]
             == CURRENT_SCHEMA_VERSION
-            == 77
+            == 78
         )
         assert store.list_continuations("epic:x") == [record]
         assert store.read_chain_rows() == before
@@ -7410,7 +7410,7 @@ def test_v57_adds_retention_independent_continuation_expiries(tmp_path):
         assert (
             store._conn.execute("SELECT version FROM schema_version").fetchone()[0]
             == CURRENT_SCHEMA_VERSION
-            == 77
+            == 78
         )
         assert (
             store._conn.execute(

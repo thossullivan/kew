@@ -228,7 +228,7 @@ def test_v61_adds_triage_decisions_and_keeps_existing_rows(tmp_path: Path) -> No
         version = opened._conn.execute(
             "SELECT version FROM schema_version WHERE id = 1"
         ).fetchone()["version"]
-        assert version == CURRENT_SCHEMA_VERSION == 77
+        assert version == CURRENT_SCHEMA_VERSION == 78
         plan = opened.current_item_plan("7")
         assert plan is not None and plan.criteria_count == 2
         assert opened.current_triage_decision("7") is None

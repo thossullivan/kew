@@ -46,6 +46,7 @@ from kew.scorecard import (
     _escape_cell,
     compute_model_scorecard,
     render_model_scorecard,
+    scorecard_to_dict,
 )
 from kew.subprocess_utils import run
 from kew.wait_metrics import (
@@ -161,9 +162,12 @@ class _Window:
     approval_holds: list[ApprovalHold]
     interactive: list[InteractiveUsage]
     sync: SyncResult = field(default_factory=SyncResult)
+    quality_by_pr: dict[str, PrQuality] = field(default_factory=dict)
 
 
-def _load_window(config: DispatchConfig, since: datetime) -> _Window:
+def _load_window(
+    config: DispatchConfig, since: datetime, *, include_quality: bool = False
+) -> _Window:
     """Open the store once, sync outcomes (best-effort), read the window.
 
     A missing dispatch.db is an empty window (the report renders zero activity
@@ -174,11 +178,15 @@ def _load_window(config: DispatchConfig, since: datetime) -> _Window:
         return _Window(records=[], approval_holds=[], interactive=[])
     with _open_report_store(db_path) as store:
         sync = sync_outcomes(store, config)
+        records = store.list_since(since)
         return _Window(
-            records=store.list_since(since),
+            records=records,
             approval_holds=open_approval_holds(store),
             interactive=store.list_interactive_usage_since(since),
             sync=sync,
+            quality_by_pr=_load_pr_quality(store, config, records)
+            if include_quality
+            else {},
         )
 
 
@@ -1040,49 +1048,63 @@ def build_model_scorecard(
 
 
 def _load_pr_quality(
-    config: DispatchConfig, records: Sequence[RunRecord]
+    store: SqliteRunStore, config: DispatchConfig, records: Sequence[RunRecord]
 ) -> dict[str, PrQuality]:
-    """Read per-PR integrity flags from the configured run-report corpus."""
-    if not config.run_reports.enabled:
+    """Combine stored observations and per-run flags once per attributed PR."""
+    pr_urls = _distinct_pr_urls(records)
+    if not pr_urls:
         return {}
+    repo = config.project.repo or _repo_from_pr_urls(pr_urls)
+    urls = set(pr_urls)
+    quality = {
+        row.pr_url: PrQuality(
+            reverted=row.reverted, integrity_flags=row.integrity_flags
+        )
+        for row in store.list_pr_outcome_quality(repo=repo)
+        if row.pr_url in urls
+    }
+    if not config.run_reports.enabled:
+        return quality
     corpus = Path(config.run_reports.sink_path).expanduser()
     if not corpus.is_dir():
-        return {}
+        return quality
     from kew.report_provenance import read_corpus_flags
 
     flags_by_run = read_corpus_flags(corpus)
-    if not flags_by_run:
-        return {}
-    by_pr: dict[str, set[str]] = {}
     for rec in records:
         if rec.pr_url and rec.run_id in flags_by_run:
-            by_pr.setdefault(rec.pr_url, set()).update(flags_by_run[rec.run_id])
-    return {
-        url: PrQuality(integrity_flags=tuple(sorted(flags)))
-        for url, flags in by_pr.items()
-    }
+            previous = quality.get(rec.pr_url, PrQuality())
+            flags = set(previous.integrity_flags).union(flags_by_run[rec.run_id])
+            quality[rec.pr_url] = PrQuality(previous.reverted, tuple(sorted(flags)))
+    return quality
 
 
 def build_model_scorecard_result(
-    *, config: DispatchConfig, days: int, now: datetime | None = None
+    *,
+    config: DispatchConfig,
+    days: int,
+    now: datetime | None = None,
+    as_json: bool = False,
 ) -> ReportResult:
     """Load window runs (+ synced outcomes) and render the model scorecard."""
     if now is None:
         now = datetime.now(UTC)
     since = now - timedelta(days=days)
-    window = _load_window(config, since)
+    window = _load_window(config, since, include_quality=True)
     repo = (
         config.project.repo
         or _repo_from_pr_urls(_distinct_pr_urls(window.records))
         or "(unknown repo)"
     )
-    quality = _load_pr_quality(config, window.records)
-    content = render_model_scorecard(
-        compute_model_scorecard(window.records, quality_by_pr=quality or None),
-        repo=repo,
-        days=days,
-        now=now,
-    )
+    card = compute_model_scorecard(window.records, quality_by_pr=window.quality_by_pr)
+    if as_json:
+        payload = scorecard_to_dict(card, repo=repo, days=days, now=now)
+        payload["outcome_sync"] = {
+            "query_failures": window.sync.query_failures,
+            "stale": window.sync.query_failures > 0,
+        }
+        return ReportResult(json.dumps(payload, indent=2) + "\n", window.sync)
+    content = render_model_scorecard(card, repo=repo, days=days, now=now)
     return ReportResult(_with_outcome_warning(content, window.sync), window.sync)
 
 

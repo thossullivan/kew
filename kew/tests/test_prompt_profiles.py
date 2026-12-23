@@ -601,6 +601,9 @@ class _StoreAtV73(SqliteRunStore):
     def _apply_v77(self, cursor: sqlite3.Cursor) -> None:
         return None
 
+    def _apply_v78(self, cursor: sqlite3.Cursor) -> None:
+        return None
+
 
 def _columns(store: SqliteRunStore, table: str) -> set[str]:
     return {row[1] for row in store._conn.execute(f"PRAGMA table_info({table})")}
@@ -612,7 +615,7 @@ def test_the_migration_upgrades_a_store_at_the_previous_version(
     path = str(tmp_path / "migration.db")
     with _StoreAtV73(path) as store:
         built = store._conn.execute("SELECT version FROM schema_version")
-        assert built.fetchone()[0] == CURRENT_SCHEMA_VERSION - 4
+        assert built.fetchone()[0] == CURRENT_SCHEMA_VERSION - 5
         assert "prompt_profile_version_id" not in _columns(store, "runs")
         store.suspect_merge_queue_main(
             "o/r", "verify of main failed", red_on="ab" * 20, failure="tests red"
@@ -642,7 +645,7 @@ def test_the_migration_upgrades_a_store_at_the_previous_version(
     with SqliteRunStore(path) as store:
         assert (
             store._conn.execute("SELECT version FROM schema_version").fetchone()[0]
-            == 77
+            == 78
         )
         assert {"kind", "failure"} <= _columns(store, "merge_queue_suspects")
         assert "prompt_profile_version_id" in _columns(store, "runs")

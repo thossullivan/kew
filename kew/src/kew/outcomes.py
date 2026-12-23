@@ -49,13 +49,13 @@ from kew.publication_job import (
     ReviewObligation,
     unavailable_review_observation,
 )
-from kew.run_store import PR_SUBJECT_RUN_KINDS
+from kew.run_store import PR_SUBJECT_RUN_KINDS, PrOutcomeQuality
 from kew.selector import GhQueryError
 from kew.subprocess_utils import run
 
 if TYPE_CHECKING:
     from kew.config import DispatchConfig
-    from kew.run_store import RunRecord, RunStore
+    from kew.run_store import RunRecord, RunStore, SqliteRunStore
 
 _logger = logging.getLogger(__name__)
 
@@ -537,6 +537,158 @@ def sync_outcomes(
         _reexport_run_report(store, config, run_rec.run_id)
     failures = sum(isinstance(result, _QueryFailure) for result in cache.values())
     return SyncResult(counts["updated"], counts["absent"], failures, calls)
+
+
+REVERT_LOOKBACK_DAYS = 14
+_MERGE_LIMIT = 1000
+_REVERT_SHA = re.compile(r"\bThis\s+reverts\s+commit\s+([0-9a-f]+)\b", re.IGNORECASE)
+
+
+def _query_merges(repo: str, since: datetime) -> str:
+    """Read the originals and possible reverts together, including non-kew PRs."""
+    result = run(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            repo,
+            "--state",
+            "merged",
+            "--search",
+            f"merged:>={since:%Y-%m-%d}",
+            "--limit",
+            str(_MERGE_LIMIT),
+            "--json",
+            "url,title,body,mergeCommit,mergedAt",
+        ],
+        check=False,
+        timeout=60,
+    )
+    if result.returncode:
+        raise GhQueryError("merged PR lookup failed")
+    return result.stdout
+
+
+@dataclass(frozen=True)
+class _Merge:
+    url: str
+    title: str
+    sha: str | None
+    merged_at: str
+    when: datetime
+    reverts: frozenset[str]
+
+
+def _parse_merge(data: Any) -> _Merge:
+    if not isinstance(data, dict) or not all(
+        isinstance(data.get(key), str) for key in ("url", "title", "body", "mergedAt")
+    ):
+        raise ValueError("invalid merged PR")
+    when = datetime.fromisoformat(data["mergedAt"])
+    if when.tzinfo is None or not data["url"] or not data["title"]:
+        raise ValueError("missing merge identity")
+    commit = data.get("mergeCommit")
+    sha = commit["oid"] if commit is not None else None
+    if sha is not None and not isinstance(sha, str):
+        raise ValueError("invalid merge commit")
+    return _Merge(
+        data["url"],
+        data["title"],
+        sha,
+        data["mergedAt"],
+        when,
+        frozenset(_REVERT_SHA.findall(data["body"].lower())),
+    )
+
+
+def _recent_merges(raw: str, since: datetime, at: datetime) -> list[_Merge]:
+    data = json.loads(raw)
+    if not isinstance(data, list):
+        raise ValueError("invalid merged PR response")
+    if len(data) >= _MERGE_LIMIT:
+        _logger.warning(
+            "PR revert lookup reached the search limit. Reduce --lookback-days."
+        )
+        return []
+    merges = (_parse_merge(item) for item in data)
+    return [pr for pr in merges if since <= pr.when <= at]
+
+
+def _first_reverts(merges: list[_Merge]) -> dict[str, _Merge]:
+    """Match the earliest later merge. An explicit SHA disambiguates repeated titles."""
+    by_sha: dict[str, _Merge] = {}
+    by_title: dict[str, _Merge | None] = {}
+    found: dict[str, _Merge] = {}
+    for pr in sorted(merges, key=lambda m: m.when):
+        targets = (
+            [by_sha.get(sha) for sha in pr.reverts]
+            if pr.reverts
+            else [by_title.get(pr.title.strip())]
+        )
+        for original in targets:
+            if original and original.when < pr.when and original.url != pr.url:
+                found.setdefault(original.url, pr)
+        if pr.sha:
+            by_sha[pr.sha.lower()] = pr
+        title = f'Revert "{pr.title}"'
+        by_title[title] = None if title in by_title else pr
+    return found
+
+
+def _revert_check(
+    repo: str, pr: _Merge, revert: _Merge | None, at: datetime
+) -> PrOutcomeQuality:
+    return PrOutcomeQuality(
+        pr_url=pr.url,
+        repo=repo,
+        merge_commit_sha=pr.sha,
+        merged_at=pr.merged_at,
+        reverted_at=revert.merged_at if revert else None,
+        revert_pr_url=revert.url if revert else None,
+        revert_within_days=(revert.when - pr.when).days if revert else None,
+        checked_at=at.isoformat(),
+    )
+
+
+def sync_pr_outcome_quality(
+    store: SqliteRunStore,
+    repo: str,
+    *,
+    now: datetime | None = None,
+    lookback_days: int = REVERT_LOOKBACK_DAYS,
+    query: Callable[[str, datetime], str] = _query_merges,
+) -> None:
+    """Refresh recent tracked merges even after their branch outcomes are final."""
+    at = now or datetime.now(UTC)
+    since = at - timedelta(days=lookback_days)
+    tracked = store.merged_pr_urls_since(since)
+    if not tracked:
+        return
+    try:
+        recent = _recent_merges(query(repo, since), since, at)
+    except (
+        OSError,
+        subprocess.SubprocessError,
+        GhQueryError,
+        ValueError,
+        TypeError,
+        KeyError,
+        RecursionError,
+    ) as exc:
+        _logger.warning(
+            "PR revert lookup unavailable (%s). Keeping stored quality.",
+            type(exc).__name__,
+        )
+        return
+    reverts = _first_reverts(recent)
+    store.record_revert_checks(
+        [
+            _revert_check(repo, pr, reverts.get(pr.url), at)
+            for pr in recent
+            if pr.url in tracked
+        ]
+    )
 
 
 READING_TTL = timedelta(minutes=5)

@@ -1792,7 +1792,7 @@ def test_the_audit_run_id_index_is_additive_and_used(store):
     on every open, so an already-migrated ledger gains it too."""
     from kew.run_store import CURRENT_SCHEMA_VERSION
 
-    assert CURRENT_SCHEMA_VERSION == 77
+    assert CURRENT_SCHEMA_VERSION == 78
     names = {
         row["name"] for row in store._conn.execute("PRAGMA index_list('audit_events')")
     }

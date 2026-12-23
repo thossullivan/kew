@@ -2596,6 +2596,13 @@
           ],
           "is_flag": true,
           "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
         }
       ]
     },
@@ -2678,9 +2685,17 @@
         "report",
         "sync"
       ],
-      "help": "Backfill PR outcomes (merged/closed, reviews, diff stats) for past runs.",
+      "help": "Backfill PR outcomes and check recent merges for reverts.",
       "arguments": [],
-      "options": []
+      "options": [
+        {
+          "flags": [
+            "--lookback-days"
+          ],
+          "is_flag": false,
+          "required": false
+        }
+      ]
     },
     {
       "command": "kew report waits",
