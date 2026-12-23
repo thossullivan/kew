@@ -102,6 +102,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   'evidence.runner_usage': 'Runner usage',
   fleet_resume: 'Fleet resumed',
   fleet_stop: 'Fleet stopped',
+  govern_publish: 'Standalone publication',
   host_lease_lapsed: 'Host lease taken from a dead operator',
   host_lease_takeover_pending: 'Host lease takeover pending',
   host_lease_takeover_refused: 'Host lease takeover refused',
