@@ -4,6 +4,60 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
 
 <!-- version list -->
 
+## 2.2.0
+
+### Added
+
+- Standalone governance and proof-plane commands: `kew govern classify`,
+  `kew govern verify-receipt`, `kew govern shadow-policy`, `kew govern publish`
+  (certify an untrusted workspace against a trusted base and push a host-built
+  commit), `kew govern review` (offline diff-integrity and risk-tier review
+  with `--shadow` / `--no-shadow`), and `kew shadow` (`report`, `settle`) for
+  policy shadow observations and promotion readiness.
+- Native Rust `kew-boundary` verifier (`crates/kew-boundary`) covering
+  constant-time Ed25519 signature verification, proof-receipt and audit-chain
+  verification, Git tree hashing, `O_NOFOLLOW` workspace artifact extraction
+  (`extract-artifact`), raw-byte secret scanning (`scan-bytes`), container
+  security guard evaluation (`guard`), and `model-eol/0.1` feed evaluation
+  (`eval-eol-feed` via `model-eol-scan` v0.16.0), with transparent Python/Bash
+  fallbacks and cross-platform release archives plus
+  `kew-boundary-SHA256SUMS.txt` attached by the Release workflow.
+- Post-merge PR revert tracking (`kew report sync`) and quality-weighted model
+  scorecard columns (`Clean merge`, `Reverts`, `Revert rate`, `$/clean PR`,
+  `Grade`, and `Review recommendation`) in `kew report --models`.
+- Optional offline `[verify.security_gate]` receipt gate, out-of-band
+  `kew publication certify`, and host-bound foreground HTTPS publication auth
+  blocking cross-host token leaks.
+- `model-eol/0.1` feed parsing, retired-route refusal, weekly verified
+  `model-eol` sync workflow, and catalog entries for `claude-opus-5-6`,
+  `gpt-6.3-astra`, and `gpt-6.2-sol`.
+
+### Changed
+
+- Replaced `jinja2` and `markupsafe` with a strict stdlib prompt template
+  engine (`kew.prompt_template`) and replaced direct `rich` imports with stdlib
+  table/markup formatting, trimming `kew-cli` runtime dependencies to `typer`
+  and `pydantic`.
+- Delegated `security-guard.sh`, `docker/extract-artifact.sh`, Ed25519 /
+  receipt / audit-chain / tree-hash verification, and publication byte scanning
+  to native Rust `kew-boundary` when installed on `PATH`.
+- Split hosted static, SAST, complexity, frontend, Rust, and secrets checks
+  into `.github/workflows/ci-checks.yml` so PR label transitions never mask
+  required checks, and softened the test-quality ratchet to accept reductions
+  and legacy test removals while still blocking regressions.
+
+### Fixed
+
+- Recorded resolved `complexity` metadata on container-sandboxed dispatches,
+  excluded killed-process reap delays from wait-bottleneck metrics, tagged
+  liveness audit actors, hardened risk-tier escalation defaults for governance
+  modules, and handled restricted `ps` environments in pytest conftest.
+
+### Removed
+
+- Removed Node.js and npm from all agent runtime container images
+  (`docker/agent*.Dockerfile`).
+
 ## 2.1.0
 
 ### Added

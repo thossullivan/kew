@@ -1,6 +1,6 @@
 {
   "name": "create-kew",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Installs kew, the open-source control plane for autonomous coding agents, and runs kew init",
   "bin": "index.js",
   "files": [
