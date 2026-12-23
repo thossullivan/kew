@@ -53,7 +53,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Literal
 from urllib.parse import quote, quote_plus
 
-from kew import credential_redaction
+from kew import _boundary, credential_redaction
 from kew.credential_issuer import PROVISIONING_ENV
 from kew.credential_surface import _OPENROUTER_KEY_RE, _issued_secrets
 from kew.publication import DETACHED_PUBLICATION_TOKEN_ENV
@@ -404,10 +404,33 @@ class _Tally:
         self.overflow: str | None = None
 
     def add(self, object_type: str, needle: _Needle, encoding: str) -> None:
-        label = f"{_TYPE_PREFIX[object_type]}{needle.label}"
-        self.matches[label] = self.matches.get(label, 0) + 1
-        key = (needle.source, object_type, encoding)
-        self.findings[key] = self.findings.get(key, 0) + 1
+        self._count(object_type, needle.source, encoding, 1)
+
+    def _count(self, kind: str, source: str, encoding: str, count: int) -> None:
+        label = _TYPE_PREFIX[kind] + (source if encoding == "key_shape" else encoding)
+        self.matches[label] = self.matches.get(label, 0) + count
+        key = (source, kind, encoding)
+        self.findings[key] = self.findings.get(key, 0) + count
+
+    def merge(
+        self,
+        report: _boundary.ScanReport,
+        values: list[tuple[str, str]],
+        batch: list[tuple[str, str, bytes]],
+    ) -> None:
+        """Apply one validated batch, retaining blob spans under the push-wide caps."""
+        shapes = {needle.label: needle for needle in _SHAPE_NEEDLES}
+        for result, (oid, kind, raw) in zip(report.objects, batch, strict=True):
+            for hit in result.hits:
+                self._count(kind, values[hit.source][0], hit.encoding, hit.count)
+            for name, count in result.counts.items():
+                self._count(kind, name, "key_shape", count)
+            for span in result.shapes:
+                text = raw[span.start : span.end]
+                if not self._retain(oid, shapes[span.class_name], text):
+                    break
+        if report.overflow and not self.overflow:
+            self._refuse(report.overflow)
 
     def scan(
         self, oid: str, object_type: str, raw: bytes, values: list[list[_Needle]]
@@ -717,6 +740,56 @@ def _feed_batch(
         visit(oid, object_type, raw)
 
 
+class _Scanner:
+    """Amortize process startup across small objects without buffering a push."""
+
+    def __init__(self, values: Iterable[tuple[str, str]], deadline: float) -> None:
+        self.values = list(values)
+        self.deadline = deadline
+        self.tally = _Tally()
+        self.batch: list[tuple[str, str, bytes]] = []
+        self.size = 0
+        self.fallback: list[list[_Needle]] | None = None
+
+    def visit(self, oid: str, kind: str, raw: bytes) -> None:
+        if self.fallback is not None:
+            self.tally.scan(oid, kind, raw, self.fallback)
+            return
+        self.batch.append((oid, kind, raw))
+        self.size += len(raw)
+        if self.size >= 4 * 1024 * 1024 or len(self.batch) >= 512:
+            self._flush()
+
+    def _flush(self) -> None:
+        objects = [(kind, raw) for _, kind, raw in self.batch]
+        report = None
+        if all(kind != "tag" for kind, _ in objects):
+            report = _boundary.scan_bytes_via_boundary(
+                self.values, objects, timeout=self._remaining()
+            )
+        if report is None:
+            self.fallback = _needles(self.values)
+            for oid, kind, raw in self.batch:
+                self._remaining()
+                self.tally.scan(oid, kind, raw, self.fallback)
+        else:
+            self.tally.merge(report, self.values, self.batch)
+        self.batch.clear()
+        self.size = 0
+
+    def _remaining(self) -> float:
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise OutputScanTimeout("publication scan exceeded its deadline")
+        return remaining
+
+    def finish(self) -> _Tally:
+        if self.batch:
+            self._flush()
+        self._remaining()
+        return self.tally
+
+
 def scan_output(
     target: OutputScanTarget, values: Iterable[tuple[str, str]]
 ) -> OutputScan:
@@ -729,19 +802,14 @@ def scan_output(
     """
     _, _, seconds = _scan_bounds()
     deadline = time.monotonic() + seconds
-    needles = _needles(values)
+    scanner = _Scanner(values, deadline)
     oids = _scanned_objects(target, deadline)
     if target.already_published:
         _require_complete_range(target, oids, deadline)
     rows = _checked_sizes(target, oids, deadline) if oids else []
-    tally = _Tally()
     if rows:
-        _stream_objects(
-            target,
-            rows,
-            deadline,
-            lambda oid, object_type, raw: tally.scan(oid, object_type, raw, needles),
-        )
+        _stream_objects(target, rows, deadline, scanner.visit)
+    tally = scanner.finish()
     if tally.shapes:
         commits = [oid for oid, kind, _ in rows if kind == "commit"]
         tally.settle_shapes(

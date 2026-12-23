@@ -2,11 +2,12 @@
 
 Set KEW_BOUNDARY_BIN to the built binary. From kew/ run
 `uv run python ../crates/kew-boundary/scripts/check_parity.py`.
-Pass --eol-only or --guard-only to isolate the lifecycle or PreToolUse checks.
+Use --eol-only, --guard-only or --scan-only to isolate one set of checks.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -17,13 +18,15 @@ import tempfile
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote, quote_plus
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from kew import _ed25519
+from kew import _ed25519, publication_scan
 from kew._boundary import (
     eval_eol_feed_via_boundary,
+    scan_bytes_via_boundary,
     tree_hash_via_boundary,
     verify_audit_chain_via_boundary,
     verify_ed25519_via_boundary,
@@ -852,12 +855,108 @@ def _check_guard_parity(binary: Path) -> None:
         _check_guard_fixtures(pair)
 
 
+def _compare_scan(
+    values: list[tuple[str, str]], objects: list[tuple[str, bytes]]
+) -> None:
+    batch = [(str(i), kind, raw) for i, (kind, raw) in enumerate(objects)]
+    needles = publication_scan._needles(values)
+    python = publication_scan._Tally()
+    for oid, kind, raw in batch:
+        python.scan(oid, kind, raw, needles)
+
+    report = scan_bytes_via_boundary(values, objects)
+    assert report is not None, "scan-bytes must run without fallback"
+    assert report.overflow == python.overflow
+    rust = publication_scan._Tally()
+    rust.merge(report, values, batch)
+    assert rust.shapes == python.shapes, "different blob strings or holders"
+    for tally in (python, rust):
+        tally.settle_shapes(lambda oid, text: oid == "0", float("inf"))
+    files = sum(kind == "blob" for kind, _ in objects)
+    assert rust.result(files) == python.result(files), "different scan findings"
+
+
+@settings(max_examples=35, deadline=None)
+@given(suffix=st.text(max_size=16), extra=st.binary(min_size=2, max_size=64))
+def _check_value_parity(suffix: str, extra: bytes) -> None:
+    value = "??? >>>/test? +12345" + suffix
+    raw = value.encode()
+    forms = [
+        raw,
+        raw.hex().encode(),
+        raw.hex().upper().encode(),
+        quote(value, safe="").encode(),
+        quote_plus(value, safe="").encode(),
+    ]
+    for encode in (base64.b64encode, base64.urlsafe_b64encode):
+        for offset in range(3):
+            forms.append(encode(extra[:offset] + raw + extra))
+            encoded = encode(extra[:offset] + raw).rstrip(b"=")
+            forms.append(b"\v \r\n".join(bytes([b]) for b in encoded))
+    content = b"\xff\x00".join([extra, *forms, raw, extra])
+    _compare_scan(
+        [("short", "??? >>>/test? +"), ("one", value), ("another", value)],
+        [(kind, content) for kind in ("blob", "commit", "tree")],
+    )
+
+
+def _check_scan_parity() -> None:
+    _check_value_parity()
+    normalized = b"example-credential"
+    _compare_scan(
+        [("unicode", "ｅxample-\u200bcredential"), ("plain", normalized.decode())],
+        [("blob", normalized.hex().encode() + b" " + base64.b64encode(normalized))],
+    )
+    _compare_scan(
+        [("format", "\u200b" * 16), ("one_byte", "\u200b" * 15 + "x")],
+        [("blob", b""), ("tree", b"\xffabc+/ -_ == 78 eA= =")],
+    )
+    shapes = [
+        b"sk-ant-" + b"_-" * 16,
+        b"sk-or-v1-" + b"a0" * 8,
+        *(b"gh" + bytes([c]) + b"_" + b"B" * 36 for c in b"pousr"),
+        b"github_pat_" + b"_" * 60,
+        b"sk-" + b"z" * 40,
+        *(
+            b"sk-" + role + b"-" + b"_-" * 20
+            for role in (b"proj", b"svcacct", b"admin")
+        ),
+    ]
+    content = b"\xff".join(
+        variant for key in shapes for variant in (key, key[:-1], b"x" + key, key * 2)
+    )
+    _compare_scan(
+        [("held", shapes[0].decode())],
+        [(kind, content) for kind in ("blob", "blob", "tree", "commit")],
+    )
+    limit = publication_scan.MAX_KEY_SHAPE_MATCHES
+    keys = [f"sk-or-v1-{n:016}".encode() for n in range(limit + 1)]
+    full = b" ".join(keys[:-1])
+    _compare_scan([], [("blob", full + b" " + keys[-1]), ("tree", content)])
+    holders = publication_scan.MAX_KEY_SHAPE_SETTLEMENTS // limit
+    repeated = [("blob", full)] * holders
+    _compare_scan([], repeated)
+    _compare_scan([], [*repeated, ("blob", keys[0]), ("commit", content)])
+    scanner = publication_scan._Scanner([], float("inf"))
+    for i in range(512):
+        scanner.visit(str(i), "blob", keys[0])
+    scanner.visit("last", "blob", b" ".join(keys[1:]))
+    assert scanner.finish().result(513).matches == {
+        publication_scan.KEY_SHAPE_OVERFLOW: 1
+    }
+    print("✓ Publication scan parity checks passed!")
+
+
 def main() -> int:
     binary = _configure_boundary_binary()
     version = subprocess.run(
         [str(binary), "--version"], capture_output=True, text=True, check=True
     ).stdout.strip()
     print(f"Checking Rust/Python parity against {version} ({binary})...")
+    if not sys.argv[1:] or sys.argv[1:] == ["--scan-only"]:
+        _check_scan_parity()
+        if sys.argv[1:]:
+            return 0
     if sys.argv[1:] == ["--guard-only"]:
         _check_guard_parity(binary)
         return 0

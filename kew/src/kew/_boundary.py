@@ -7,6 +7,7 @@ so Python callers fall back transparently without silent error suppression.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import shutil
@@ -16,6 +17,8 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, NonNegativeInt, PositiveInt
 
 from kew.subprocess_utils import TOOL_PATHS, preflight_tools, run_bytes
 
@@ -227,6 +230,99 @@ def eval_eol_feed_via_boundary(
         return _decode_eol_rows(proc.stdout, payload)
     except (ValueError, TypeError, KeyError) as exc:
         _logger.warning("kew-boundary eval-eol-feed returned invalid rows: %s", exc)
+        return None
+
+
+_ShapeName = Literal[
+    "anthropic_key_shape",
+    "openrouter_key_shape",
+    "github_token_shape",
+    "openai_key_shape",
+]
+
+
+class _Hit(BaseModel, extra="forbid"):
+    source: NonNegativeInt
+    encoding: Literal[
+        "value_raw", "value_hex", "value_base64", "value_base64url", "value_percent"
+    ]
+    count: PositiveInt
+
+
+class _Span(BaseModel, extra="forbid"):
+    class_name: _ShapeName
+    start: NonNegativeInt
+    end: PositiveInt
+
+
+class _ObjectMatches(BaseModel, extra="forbid"):
+    object_type: Literal["blob", "tree", "commit"]
+    hits: list[_Hit]
+    shapes: list[_Span]
+    counts: dict[_ShapeName, PositiveInt]
+
+    def check(self, kind: str, size: int, sources: int) -> None:
+        if self.object_type != kind:
+            raise ValueError("mismatched object type")
+        misplaced = self.counts if kind == "blob" else self.shapes
+        if misplaced:
+            raise ValueError("misplaced shape results")
+        if any(hit.source >= sources for hit in self.hits):
+            raise ValueError("unknown source")
+        if any(not span.start < span.end <= size for span in self.shapes):
+            raise ValueError("invalid shape span")
+
+
+class ScanReport(BaseModel, extra="forbid"):
+    """One result per input object in request order, with no matched text."""
+
+    objects: list[_ObjectMatches]
+    overflow: Literal["key_shape_overflow", "key_shape_settle_overflow"] | None
+
+
+def _scan_value(name: str, value: str) -> dict[str, str]:
+    from kew.credential_redaction import _normalized_view
+
+    record = {"name": name, "value": value}
+    if not value.isascii():
+        normalized = _normalized_view(value).text
+        if normalized != value:
+            record["block_value"] = normalized
+    return record
+
+
+def scan_bytes_via_boundary(
+    values: Sequence[tuple[str, str]],
+    objects: Sequence[tuple[str, bytes]],
+    *,
+    timeout: float = _BOUNDARY_TIMEOUT,
+) -> ScanReport | None:
+    """Send one batch over stdin. Any unavailable or invalid result needs Python."""
+    if not _ensure_boundary_tool():
+        return None
+    payload = {
+        "values": [_scan_value(name, value) for name, value in values],
+        "objects": [
+            {"object_type": kind, "content_b64": base64.b64encode(raw).decode("ascii")}
+            for kind, raw in objects
+        ],
+    }
+    try:
+        proc = run_bytes(
+            ["kew-boundary", "scan-bytes"],
+            stdin=json.dumps(payload, separators=(",", ":")).encode(),
+            env={},
+            timeout=min(timeout, _BOUNDARY_TIMEOUT),
+        )
+        if proc.returncode != 0:
+            _logger.warning("kew-boundary scan-bytes exited %d", proc.returncode)
+            return None
+        report = ScanReport.model_validate_json(proc.stdout, strict=True)
+        for result, (kind, raw) in zip(report.objects, objects, strict=True):
+            result.check(kind, len(raw), len(values))
+        return report
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        _logger.warning("kew-boundary scan-bytes failed (%s)", type(exc).__name__)
         return None
 
 
