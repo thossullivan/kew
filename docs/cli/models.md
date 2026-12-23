@@ -1,8 +1,7 @@
 # kew models
 
-`kew models` keeps kew's model catalog of prices and lifecycle up to date. Run
-`kew models refresh` when the catalog needs new figures; the catalog changes
-only through a reviewed pull request.
+`kew models` maintains the prices and lifecycle data in `kew/src/kew/models.json`.
+Submit catalog changes through a pull request for human review.
 
 ```text
 Usage: kew models COMMAND [ARGS]...
@@ -15,40 +14,52 @@ Options:
   --write
   --report PATH
   --eol-feed TEXT
+  --eol-feeds-dir PATH
+  --eol-index TEXT
+  --eol-only
   --accept-large-change
   --catalog PATH
 ```
 
-`kew models refresh` brings the model catalog (`kew/src/kew/models.json`)
-up to date with two sources:
+By default, `kew models refresh` fetches prices from the
+[OpenRouter models API](https://openrouter.ai/api/v1/models).
+Supply model-eol feeds to refresh lifecycle data.
+The command prints a Markdown report with each change and its source.
+Use `--write` to update the catalog and `--report` to save the report.
 
-- **prices** from the OpenRouter models API
-  (`https://openrouter.ai/api/v1/models`);
-- **lifecycle** (status, shutdown date, replacement, evidence) from each
-  model-eol feed passed with `--eol-feed`. A feed is a JSON object
-  `{"spec": "model-eol/0.1", "models": [...]}` whose rows have the curated
-  registry row shape: `id`, `provider`, `status`, `shutdown`, `replacement`,
-  `evidence`.
+## Refresh lifecycle data
 
-It prints a Markdown report and, with `--write`, rewrites the catalog. The
-report has a table of every price change and every lifecycle change (model,
-field, old, new, source URL). Use it as the body of the pull request that
-commits the refresh: the catalog changes only through a reviewed PR.
+- `--eol-only` skips OpenRouter and preserves all prices.
+- `--eol-feed` accepts a local path or HTTPS URL for a `model-eol/0.1` feed or publication index.
+  Repeat the option for multiple sources.
+- `--eol-index` accepts a local path or HTTPS URL for a `model-eol/publication@0.1` index.
+  kew checks each feed's SHA-256 digest against the index.
+  For a local index, kew reads the files from the adjacent `feeds/` directory.
+- `--eol-feeds-dir` reads the JSON feeds directly from a local directory.
+  Use this option for individual feed files without a publication index.
+
+After verifying and extracting a release archive, run an offline refresh from its root.
 
 ```bash
-kew models refresh --eol-feed https://example.org/model-eol.json
-kew models refresh --eol-feed https://example.org/model-eol.json \
+kew models refresh --eol-only --eol-index publication.json \
   --write --report refresh.md
-git add kew/src/kew/models.json   # open the PR with refresh.md as its body
 ```
 
-kew's own repository has a weekly job for this
-(`.github/workflows/pricing-freshness.yml`). It runs `kew models refresh --write` without
-`--accept-large-change`, regenerates the model-eol list and the www lifecycle
-view, and opens or updates one PR from the `models-refresh/weekly` branch,
-labeled `model-catalog-refresh` and `needs-human-merge`. A person merges that
-PR; no automation does. A refused refresh opens no PR: the job files the
-refusal on a `pricing-drift` issue instead.
+## Weekly lifecycle sync
+
+`.github/workflows/model-eol-sync.yml` runs every Monday at 14:00 UTC in `thossullivan/kew`.
+You can also run **Sync model lifecycle** manually from `main` in GitHub Actions.
+
+1. The workflow downloads the archive and checksums from the
+   [latest model-eol release](https://github.com/thossullivan/model-eol/releases/latest).
+   It verifies the archive's SHA-256 digest before extraction.
+   Missing assets or a failed check stop the workflow.
+2. It runs the lifecycle refresh above and regenerates both catalog mirrors.
+   It checks `docs/cli/model-eol.md` and `www/src/lib/data/model-lifecycle.json` against the catalog.
+3. If the catalog or either mirror changes, it opens or updates one pull request from `models-refresh/eol-weekly`.
+   It uses `refresh.md` as the body and applies the labels `model-catalog-refresh` and `needs-human-merge`.
+   A person reviews and merges the pull request.
+   If all three files match, the workflow exits without pushing or opening a pull request.
 
 ## Fetched data is untrusted
 
