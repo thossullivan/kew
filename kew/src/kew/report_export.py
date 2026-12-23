@@ -45,6 +45,7 @@ from kew.scorecard import (
     _per_merged_cell,
     _planning_ratio_cell,
     _reviews_cell,
+    _scorecard_metrics,
 )
 from kew.service.audit import load_anchors
 from kew.service.models import ModelScorecardDTO, SandboxPostureDTO
@@ -597,32 +598,6 @@ def _repo_from_records(records: Sequence[RunRecord]) -> str:
     from kew.report import _repo_from_pr_urls
 
     return _repo_from_pr_urls(_distinct_pr_urls(records))
-
-
-def _scorecard_metrics(o: Any) -> dict[str, Any]:
-    """Numeric projection shared by a model row and its complexity cells.
-
-    ``None`` where the denominator is zero so consumers don't divide by it.
-    """
-    return {
-        "runs": o.runs,
-        "opened": o.opened,
-        "merged": o.merged,
-        "merge_rate": None if o.opened == 0 else round(o.merged / o.opened, 4),
-        "reviews_avg": (
-            None if o.review_n == 0 else round(o.review_total / o.review_n, 4)
-        ),
-        "spend": round(o.spend, 6),
-        "cost_per_merged_pr": (None if o.merged == 0 else round(o.spend / o.merged, 6)),
-        "planned_spend": round(o.planned_spend, 6),
-        "paired_spend": round(o.paired_spend, 6),
-        "planned_runs": o.planned_n,
-        "planning_ratio": (
-            None
-            if o.planned_n == 0 or o.planned_spend <= 0
-            else round(o.paired_spend / o.planned_spend, 4)
-        ),
-    }
 
 
 def _scorecard_to_dict(scorecard: ModelScorecardDTO) -> dict[str, Any]:

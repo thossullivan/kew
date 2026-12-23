@@ -1057,7 +1057,7 @@ def test_v73_migration_keeps_a_v72_stop_and_never_calls_it_red(
     with SqliteRunStore(str(db)) as migrated:
         (stop,) = migrated.list_merge_queue_suspects()
         version = migrated._conn.execute("SELECT version FROM schema_version")
-        assert version.fetchone()[0] == CURRENT_SCHEMA_VERSION == 77
+        assert version.fetchone()[0] == CURRENT_SCHEMA_VERSION == 78
         cursor = migrated._conn.cursor()
         migrated._apply_v73(cursor)
         migrated._conn.commit()
@@ -1069,7 +1069,7 @@ def test_v73_migration_keeps_a_v72_stop_and_never_calls_it_red(
     assert stop.reason == "#9 landed unverified"
     assert stop.kind is None and stop.failure is None
     assert stop.state() == f"main {'cd' * 6} not verified green"
-    assert list(tmp_path.glob("dispatch.db.bak-pre-v77-*"))
+    assert list(tmp_path.glob("dispatch.db.bak-pre-v78-*"))
 
 
 def test_cli_lists_the_queue_in_order_and_removes_an_entry(

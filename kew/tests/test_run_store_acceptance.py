@@ -181,7 +181,7 @@ def test_v67_migration_applies_on_a_ledger_copy_and_is_idempotent(tmp_path):
         version = migrated._conn.execute(
             "SELECT version FROM schema_version"
         ).fetchone()["version"]
-        assert version == CURRENT_SCHEMA_VERSION == 77
+        assert version == CURRENT_SCHEMA_VERSION == 78
         plan = migrated.current_item_plan("2726")
         assert plan is not None and plan.criteria_count == 3
         cols = {
@@ -215,7 +215,7 @@ def test_v67_migration_applies_on_a_ledger_copy_and_is_idempotent(tmp_path):
             reopened._conn.execute("SELECT version FROM schema_version").fetchone()[
                 "version"
             ]
-            == 77
+            == 78
         )
 
     conn = sqlite3.connect(live)
@@ -263,7 +263,7 @@ def test_v68_migration_applies_on_a_ledger_copy_and_is_idempotent(tmp_path):
         version = migrated._conn.execute(
             "SELECT version FROM schema_version"
         ).fetchone()["version"]
-        assert version == CURRENT_SCHEMA_VERSION == 77
+        assert version == CURRENT_SCHEMA_VERSION == 78
         assert {"plan_sha", "test_names"} <= _contract_columns(migrated._conn)
         kept = migrated.current_acceptance_contract("o/r#2477", "2726")
         assert kept is not None

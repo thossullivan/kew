@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from kew.pr_states import MERGED, pr_states_by_url
+from kew.pr_states import MERGED, PrOutcomeQuality, pr_states_by_url
 
 _Record = Any
 
@@ -38,8 +38,26 @@ class PrQuality:
     integrity_flags: tuple[str, ...] = ()
 
 
+_Quality = PrQuality | PrOutcomeQuality
+
+
+class _QualityMetrics:
+    merged: int
+    reverted: int
+    clean_merged: int
+    spend: float
+
+    @property
+    def revert_rate(self) -> float | None:
+        return self.reverted / self.merged if self.merged else None
+
+    @property
+    def cost_per_clean_merge(self) -> float | None:
+        return self.spend / self.clean_merged if self.clean_merged else None
+
+
 @dataclass
-class ComplexityRow:
+class ComplexityRow(_QualityMetrics):
     """One (model, complexity) bucket of scorecard metrics."""
 
     complexity: str
@@ -55,10 +73,11 @@ class ComplexityRow:
     planned_spend: float = 0.0
     paired_spend: float = 0.0
     planned_n: int = 0
+    review_recommendation: str = GRADE_HOLD
 
 
 @dataclass
-class ModelRow:
+class ModelRow(_QualityMetrics):
     """One model's scorecard aggregate, with a complexity drill-down."""
 
     model: str
@@ -75,6 +94,7 @@ class ModelRow:
     paired_spend: float = 0.0
     planned_n: int = 0
     by_complexity: dict[str, ComplexityRow] = field(default_factory=dict)
+    review_recommendation: str = GRADE_HOLD
 
 
 @dataclass
@@ -152,12 +172,10 @@ def _fold_quality(
     rows: tuple[ModelRow, ComplexityRow],
     *,
     merged: bool,
-    quality: PrQuality | None,
+    quality: _Quality | None,
 ) -> None:
-    if quality is None:
-        return
-    flagged = bool(quality.integrity_flags)
-    reverted = merged and quality.reverted
+    flagged = quality is not None and bool(quality.integrity_flags)
+    reverted = merged and quality is not None and quality.reverted
     clean = merged and not reverted and not flagged
     for row in rows:
         if flagged:
@@ -174,7 +192,7 @@ def _add_pr(
     rep: _Record,
     *,
     merged: bool,
-    quality: PrQuality | None = None,
+    quality: _Quality | None = None,
 ) -> None:
     """Fold one attributed PR's outcome into its author's model + complexity rows.
 
@@ -198,7 +216,7 @@ def _add_pr(
 def _aggregate_rows(
     records: Sequence[_Record],
     pr_reps: Sequence[_Record],
-    quality_by_pr: Mapping[str, PrQuality] | None = None,
+    quality_by_pr: Mapping[str, _Quality] | None = None,
 ) -> tuple[list[ModelRow], bool]:
     rows: dict[str, ModelRow] = {}
 
@@ -238,10 +256,12 @@ def _aggregate_rows(
     return sorted(rows.values(), key=lambda mr: mr.model), quality_observed
 
 
-def compute_model_scorecard(
+def build_scorecard(
     records: Sequence[_Record],
     *,
-    quality_by_pr: Mapping[str, PrQuality] | None = None,
+    quality_by_pr: Mapping[str, _Quality] | None = None,
+    min_samples: int = _MIN_GRADE_SAMPLE,
+    baseline_cost_per_clean: float | None = None,
 ) -> ModelScorecard:
     """Aggregate window runs into a per-model, per-complexity outcome scorecard.
 
@@ -257,7 +277,49 @@ def compute_model_scorecard(
     rows, quality_observed = _aggregate_rows(
         scored, _attribute_prs(scored), quality_by_pr=quality_by_pr
     )
+    if baseline_cost_per_clean is None:
+        baseline_cost_per_clean = _baseline_cost_per_clean(rows)
+    for model in rows:
+        buckets: tuple[ModelRow | ComplexityRow, ...] = (
+            model,
+            *model.by_complexity.values(),
+        )
+        for row in buckets:
+            row.review_recommendation = review_recommendation(
+                row,
+                min_samples=min_samples,
+                baseline_cost_per_clean=baseline_cost_per_clean,
+            )
     return ModelScorecard(rows=rows, quality_observed=quality_observed)
+
+
+compute_model_scorecard = build_scorecard
+
+
+def review_recommendation(
+    row: ModelRow | ComplexityRow,
+    *,
+    min_samples: int = _MIN_GRADE_SAMPLE,
+    baseline_cost_per_clean: float | None = None,
+) -> str:
+    """Recommend a review action without modifying the row or model routing."""
+    if row.runs < min_samples or row.revert_rate is None:
+        return GRADE_HOLD
+    cost = row.cost_per_clean_merge
+    expensive = (
+        cost is not None
+        and baseline_cost_per_clean is not None
+        and cost > 2 * baseline_cost_per_clean
+    )
+    if row.revert_rate > _MAX_DEMOTE_REVERT_RATE or expensive:
+        return "DEMOTE_CANDIDATE"
+    if (
+        row.revert_rate == 0
+        and row.opened
+        and row.clean_merged / row.opened >= _MIN_PROMOTE_CLEAN_RATE
+    ):
+        return "PROMOTE_CANDIDATE"
+    return GRADE_HOLD
 
 
 def _cost_demotes(
@@ -389,12 +451,14 @@ def _scorecard_line(
         else "—"
     )
     return (
-        f"{base[:-1]}"
+        f"{base}"
         f" {_merge_rate_cell(row.clean_merged, row.opened)}"
         f" | {row.reverted}"
         f" | {row.integrity_flagged}"
         f" | {_per_merged_cell(row.spend, row.clean_merged)}"
-        f" | {grade} |"
+        f" | {grade}"
+        f" | {_merge_rate_cell(row.reverted, row.merged)}"
+        f" | {row.review_recommendation} |"
     )
 
 
@@ -424,15 +488,12 @@ def render_model_scorecard(
     )
     header = (
         "| Model | Runs | Merge rate | Reviews | $/merged PR | Planned vs actual"
-        " | Clean merge | Reverts | Integrity | $/clean PR | Grade |"
+        " | Clean merge | Reverts | Integrity | $/clean PR | Grade"
+        " | Revert rate | Review recommendation |"
         if include_quality
         else "| Model | Runs | Merge rate | Reviews | $/merged PR | Planned vs actual |"
     )
-    sep = (
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
-        if include_quality
-        else "| --- | --- | --- | --- | --- | --- |"
-    )
+    sep = "| --- " * (header.count("|") - 1) + "|"
     lines = [
         f"# Model scorecard — {repo}",
         "",
@@ -464,3 +525,67 @@ def render_model_scorecard(
             )
     lines += ["", _SCORECARD_FOOTNOTE]
     return "\n".join(lines) + "\n"
+
+
+def _scorecard_metrics(o: Any) -> dict[str, Any]:
+    """Numeric projection shared by a model row and its complexity cells.
+
+    ``None`` where the denominator is zero so consumers don't divide by it.
+    """
+    return {
+        "runs": o.runs,
+        "opened": o.opened,
+        "merged": o.merged,
+        "merge_rate": None if o.opened == 0 else round(o.merged / o.opened, 4),
+        "reviews_avg": (
+            None if o.review_n == 0 else round(o.review_total / o.review_n, 4)
+        ),
+        "spend": round(o.spend, 6),
+        "cost_per_merged_pr": (None if o.merged == 0 else round(o.spend / o.merged, 6)),
+        "planned_spend": round(o.planned_spend, 6),
+        "paired_spend": round(o.paired_spend, 6),
+        "planned_runs": o.planned_n,
+        "planning_ratio": (
+            None
+            if o.planned_n == 0 or o.planned_spend <= 0
+            else round(o.paired_spend / o.planned_spend, 4)
+        ),
+    }
+
+
+def _model_metrics(row: ModelRow | ComplexityRow) -> dict[str, Any]:
+    return {
+        **_scorecard_metrics(row),
+        "clean_merged": row.clean_merged,
+        "reverted": row.reverted,
+        "integrity_flagged": row.integrity_flagged,
+        "revert_rate": row.revert_rate,
+        "cost_per_clean_merge": row.cost_per_clean_merge,
+        "review_recommendation": row.review_recommendation,
+    }
+
+
+def scorecard_to_dict(
+    card: ModelScorecard, *, repo: str, days: int, now: datetime
+) -> dict[str, Any]:
+    """Use the evidence pack's row layout and include quality for both levels."""
+    return {
+        "repo": repo,
+        "days": days,
+        "generated_at": now.isoformat(),
+        "quality_observed": card.quality_observed,
+        "rows": [
+            {
+                "model": row.model,
+                **_model_metrics(row),
+                "by_complexity": [
+                    {"complexity": cell.complexity, **_model_metrics(cell)}
+                    for cell in sorted(
+                        row.by_complexity.values(),
+                        key=lambda c: _COMPLEXITY_ORDER.get(c.complexity, 99),
+                    )
+                ],
+            }
+            for row in card.rows
+        ],
+    }

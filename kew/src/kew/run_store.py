@@ -35,6 +35,7 @@ from kew.ids import GITHUB_ID_RE, MAX_ISSUE_NUM_DIGITS
 from kew.no_change import NoChangeEvidence as NoChangeEvidence
 from kew.no_change import NoChangeIntent as NoChangeIntent
 from kew.no_change import NoChangeJudgment as NoChangeJudgment
+from kew.pr_states import PrOutcomeQuality as PrOutcomeQuality
 from kew.process_groups import (
     attempt_descends_from,
     attempts_are_dead,
@@ -128,7 +129,7 @@ from kew.run_store_work import ReadSnapshotWriteError as ReadSnapshotWriteError
 from kew.stop_recovery import LabelReset
 from kew.switchyard import sanitize_endpoint
 
-CURRENT_SCHEMA_VERSION = 77
+CURRENT_SCHEMA_VERSION = 78
 """Highest schema version this build understands."""
 
 MAX_RUN_PAGE = 200
@@ -5271,6 +5272,27 @@ class SqliteRunStore(
             "UPDATE schema_version SET version = MAX(version, 77) WHERE id = 1"
         )
 
+    def _apply_v78(self, cursor: sqlite3.Cursor) -> None:
+        cursor.execute(
+            """CREATE TABLE IF NOT EXISTS pr_outcome_quality (
+                pr_url TEXT PRIMARY KEY,
+                repo TEXT NOT NULL,
+                merge_commit_sha TEXT,
+                merged_at TEXT,
+                reverted_at TEXT,
+                revert_pr_url TEXT,
+                revert_within_days INTEGER,
+                followup_fix_prs INTEGER NOT NULL DEFAULT 0,
+                integrity_flags TEXT NOT NULL DEFAULT '[]',
+                policy_holds_count INTEGER NOT NULL DEFAULT 0,
+                risk_tier TEXT,
+                checked_at TEXT NOT NULL
+            )"""
+        )
+        cursor.execute(
+            "UPDATE schema_version SET version = MAX(version, 78) WHERE id = 1"
+        )
+
     def _migrate(self) -> None:
         cursor = self._conn.cursor()
         cursor.executescript(_SCHEMA_V1)
@@ -5364,6 +5386,7 @@ class SqliteRunStore(
             self._apply_v75,
             self._apply_v76,
             self._apply_v77,
+            self._apply_v78,
         ]
         try:
             self._conn.execute("BEGIN IMMEDIATE")

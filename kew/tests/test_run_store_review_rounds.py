@@ -300,7 +300,7 @@ def test_v59_adds_accepted_verdict_and_preserves_rounds(tmp_path):
         ver = store._conn.execute(
             "SELECT version FROM schema_version WHERE id = 1"
         ).fetchone()["version"]
-        assert ver == CURRENT_SCHEMA_VERSION == 77
+        assert ver == CURRENT_SCHEMA_VERSION == 78
         [legacy] = store.list_review_rounds("7")
         assert (legacy.head_sha, legacy.review_mode) == ("old", "full")
         assert legacy.accepted_verdict is None

@@ -138,7 +138,7 @@ def test_v60_adds_item_plans_and_review_round_plan_binding(tmp_path):
         version = store._conn.execute(
             "SELECT version FROM schema_version WHERE id = 1"
         ).fetchone()["version"]
-        assert version == CURRENT_SCHEMA_VERSION == 77
+        assert version == CURRENT_SCHEMA_VERSION == 78
 
         [legacy] = store.list_review_rounds("7")
         assert (legacy.head_sha, legacy.review_mode) == ("old", "full")

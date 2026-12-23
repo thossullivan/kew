@@ -9,9 +9,10 @@ Usage: kew report [OPTIONS]
 
 Options:
   --days INTEGER     Reporting window in days [default: 7]
-  -o, --output PATH  Write markdown to a file (default: stdout)
+  -o, --output PATH  Write the report to a file (default: stdout)
   --notify           POST the report to the configured webhook
   --models           Render the per-model outcome scorecard instead of the spend report
+  --json             Write the model scorecard as JSON (requires --models)
 ```
 
 The report contains up to eight sections: header (repo, period, generated-at), totals (spend, runs by status, tokens, spend vs configured budget caps), outcomes (PRs opened, PRs merged, cost per merged PR, median cost per run), the top 5 most expensive issues, per-model and per-runner breakdowns, a cache economics section (when cache token data exists), held/blocked runs, and a footer stating the cost-per-merged-PR formula.
@@ -107,13 +108,29 @@ Backfill PR outcomes (merged/closed state, review cycles, diff stats) for past r
 
 ```text
 Usage: kew report sync [OPTIONS]
+
+Options:
+  --lookback-days INTEGER  Days of merges to check for reverts (1–365, default 14)
 ```
 
-`kew report sync` walks every run whose PR outcome isn't yet final - those with no persisted
-outcome **and** those still marked open - and fetches the current state of each PR from
-GitHub (so a merge or close that landed since the last sync is picked up here). Runs
-already in a terminal state (merged/closed) are skipped. Results are written to the local
-SQLite store so that `kew report` can read them without making live GitHub calls.
+`kew report sync` queries GitHub for runs with missing or open PR outcomes.
+It saves the results in the local SQLite database.
+The branch query skips merged and closed PRs.
+
+**Post-merge checks**
+
+By default, the command also checks tracked PRs that merged in the past 14 days.
+It searches subsequent merged PRs in the same repository, including PRs created outside kew.
+The body marker `This reverts commit <merge_commit_sha>` identifies the original merge.
+Without that marker, kew matches the exact title `Revert "<original title>"` when the original title is unique.
+The first match supplies the revert URL, merge time and elapsed whole days since the original merge.
+The original PR keeps its merged state.
+
+Run `kew report sync` daily to catch reverts before the original merge leaves the window.
+The check cannot detect direct pushes or rollbacks without either marker.
+If the lookup fails or reaches GitHub's 1,000-result search limit, kew keeps previous observations and logs a warning.
+Use a shorter window on busy repositories, such as `kew report sync --lookback-days 3`.
+This optional lookup does not affect the exit status.
 
 When to use it:
 
@@ -146,9 +163,8 @@ Behaviour:
   Reconciliation reports posted warnings, confirmed existing warnings, and separate comment-read and comment-write failure counts.
   Each failed comment operation reports a static category.
 
-`kew report` also syncs outcomes automatically before building the report, so
-you only need to run `kew report sync` explicitly when you want to update the store without
-generating a report.
+`kew report` refreshes branch outcomes automatically.
+Only `kew report sync` checks for new reverts.
 
 **Examples:**
 
@@ -186,7 +202,12 @@ Each run's `estimated_cost_usd` counts toward the model that ran it, regardless 
 
 **Small-sample and honest-null handling.** Rows with 1 or 2 opened PRs are marked `*` in the merge-rate cell; rows with no opened PRs show `—`. Zero-denominator cells always render `—` (em dash), never `0%`. If a model has no opened PRs yet (fresh repo or only failed runs), it still lists with its runs and spend while merge rate, Reviews, and $/merged render `—`. If there are no runs at all in the window, the output renders a single line: `No model activity in the last N days.`
 
-**Quality-weighted performance review.** When `[run_reports]` is enabled and the run-report corpus records per-PR test-integrity observations (or when post-merge quality data is supplied), `kew report --models` expands with five additional columns:
+**Quality-weighted performance review**
+
+Run `kew report sync` before generating the scorecard.
+Markdown adds these columns when any PR has a stored quality observation or run-report integrity data.
+Each merged PR counts as clean unless kew recorded a revert or an integrity flag.
+Missing observations can therefore overstate the clean count.
 
 | Column | Definition |
 | --- | --- |
@@ -195,6 +216,25 @@ Each run's `estimated_cost_usd` counts toward the model that ran it, regardless 
 | **Integrity** | Authored PRs carrying one or more test-, invariant-, or formal-spec integrity flags |
 | **$/clean PR** | Total model spend ÷ clean merged PRs |
 | **Grade** | Deterministic non-mutating recommendation (`PROMOTE`, `HOLD`, `DEMOTE`, or `INSUFFICIENT` below 10 opened PRs) |
+| **Revert rate** | Reverted PRs divided by merged PRs |
+| **Review recommendation** | Suggested action for each model and complexity row, using the rules below |
+
+The recommendation uses the first matching rule.
+It never changes model routing.
+
+1. Return `HOLD` for fewer than ten runs or zero merges.
+2. Return `DEMOTE_CANDIDATE` when the revert rate exceeds 5% or cost per clean merge exceeds twice the baseline.
+3. Return `PROMOTE_CANDIDATE` when at least 80% of opened PRs merged cleanly and no merge was reverted.
+4. Otherwise return `HOLD`.
+
+The baseline is the median cost per clean merge across models with at least one clean merge.
+Both model and complexity rows use this baseline.
+
+`--models --json` returns `rows` with a `by_complexity` list for each model.
+Both levels include `clean_merged`, `reverted`, `integrity_flagged`, `revert_rate`, `cost_per_clean_merge` and `review_recommendation`.
+Undefined ratios are `null`.
+The top-level `quality_observed` indicates whether any PR had quality data.
+`outcome_sync` describes branch query failures.
 
 `--days` and `-o` apply as they do for the spend report. `--models --notify` is rejected with an error (webhook delivery is for the spend report, not the scorecard).
 
@@ -227,6 +267,9 @@ kew report --models --days 30
 
 # Write to a file
 kew report --models -o scorecard.md
+
+# Export the model and complexity rows
+kew report --models --json -o scorecard.json
 
 # Rejected — --notify is for the spend report, not the scorecard
 kew report --models --notify

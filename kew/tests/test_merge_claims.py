@@ -178,13 +178,13 @@ def test_the_migration_upgrades_a_v75_database_with_its_rows_intact(
 
     with SqliteRunStore(path) as migrated:
         version = migrated._conn.execute("SELECT version FROM schema_version")
-        assert version.fetchone()[0] == CURRENT_SCHEMA_VERSION == 77
+        assert version.fetchone()[0] == CURRENT_SCHEMA_VERSION == 78
         saved = migrated.get("old-run")
         assert saved is not None and saved.branch == "agent/issue-7"
         assert migrated.list_merge_claims() == []
         migrated.take_merge_claim(PR, (HEAD,), owner="verify-a", now=NOW)
         assert migrated.live_merge_claim(PR, HEAD, now=NOW) is not None
-    assert list(tmp_path.glob("migration.db.bak-pre-v77-*"))
+    assert list(tmp_path.glob("migration.db.bak-pre-v78-*"))
 
 
 def _facts(merge_state_status: str | None = None) -> NodeFacts:

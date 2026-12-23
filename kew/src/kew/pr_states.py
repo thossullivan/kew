@@ -23,9 +23,32 @@ import this without pulling ``kew.run_store`` into their import graph.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
 
 MERGED = "MERGED"
+
+
+@dataclass(frozen=True)
+class PrOutcomeQuality:
+    """Quality observations for one PR. Times use ISO 8601, as in GitHub outcomes."""
+
+    pr_url: str
+    repo: str
+    checked_at: str
+    merge_commit_sha: str | None = None
+    merged_at: str | None = None
+    reverted_at: str | None = None
+    revert_pr_url: str | None = None
+    revert_within_days: int | None = None
+    followup_fix_prs: int = 0
+    integrity_flags: tuple[str, ...] = ()
+    policy_holds_count: int = 0
+    risk_tier: str | None = None
+
+    @property
+    def reverted(self) -> bool:
+        return self.reverted_at is not None
 
 
 def _says_merged(record: Any) -> bool:

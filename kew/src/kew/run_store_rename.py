@@ -34,6 +34,7 @@ _T = TypeVar("_T")
 
 SLUG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("runs", "repo"),
+    ("pr_outcome_quality", "repo"),
     ("run_launches", "repo"),
     ("run_admission_identity", "delivery_repo"),
     ("loops", "repo"),
@@ -44,6 +45,8 @@ SLUG_COLUMNS: tuple[tuple[str, str], ...] = (
 )
 PR_URL_COLUMNS: tuple[tuple[str, str], ...] = (
     ("runs", "pr_url"),
+    ("pr_outcome_quality", "pr_url"),
+    ("pr_outcome_quality", "revert_pr_url"),
     ("orphan_prs", "url"),
 )
 UNTOUCHED_TABLES = (
@@ -139,12 +142,20 @@ class RepoRenameStoreMixin:
         old slug after it were written under that name since, and moving them
         would append a second event the readers must not take as the cutoff.
         """
-        counts = self._rename_counts(pr_prefix(host, from_repo), from_repo)
+        prefix = pr_prefix(host, from_repo)
+        counts = self._rename_counts(prefix, from_repo)
         renamed = self._renamed_before(from_repo, to_repo)
         refusals = [
             *self._rename_blockers(now),
             *self._rename_collisions(from_repo, to_repo),
         ]
+        if counts.get("pr_outcome_quality.pr_url") and self._rename_count(
+            "SELECT COUNT(*) FROM pr_outcome_quality a JOIN pr_outcome_quality b"
+            " ON b.pr_url = ? || substr(a.pr_url, ?)"
+            " WHERE substr(a.pr_url, 1, ?) = ?",
+            (pr_prefix(host, to_repo), len(prefix) + 1, len(prefix), prefix),
+        ):
+            refusals.append("PR quality records would share a URL after the rename")
         rows = sum(counts.values())
         if renamed and rows:
             refusals.append(
@@ -271,14 +282,22 @@ class RepoRenameStoreMixin:
         return int(self._conn.execute(sql, tuple(params)).fetchone()[0])
 
     def _rename_counts(self, prefix: str, from_repo: str) -> dict[str, int]:
+        """Dry runs can read a ledger before its quality table exists."""
+        has_quality = self._conn.execute(
+            "SELECT 1 FROM sqlite_master"
+            " WHERE type='table' AND name='pr_outcome_quality'"
+        ).fetchone()
         counts = {
             _key(table, column): self._rename_count(
                 f"SELECT COUNT(*) FROM {table} WHERE {column} = ?",  # nosec B608
                 (from_repo,),
             )
             for table, column in SLUG_COLUMNS
+            if table != "pr_outcome_quality" or has_quality
         }
         for table, column in PR_URL_COLUMNS:
+            if table == "pr_outcome_quality" and not has_quality:
+                continue
             counts[_key(table, column)] = self._rename_count(
                 f"SELECT COUNT(*) FROM {table}"  # nosec B608
                 f" WHERE substr({column}, 1, ?) = ?",

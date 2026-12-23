@@ -95,11 +95,13 @@ from kew.links import UPGRADE_HINT, docs_url
 from kew.models import GhIssue, GhLabel
 from kew.notifier import Notifier, ReportDeliveryError, build_notifier, deliver_report
 from kew.outcomes import (
+    REVERT_LOOKBACK_DAYS,
     OrphanReconciliationResult,
     _QueryFailure,
     detect_orphan_prs,
     reconcile_orphan_prs,
     sync_outcomes,
+    sync_pr_outcome_quality,
 )
 from kew.overlap import DispatchOutcome
 from kew.progress import _dim, _error, _log, _success, _warn
@@ -3045,7 +3047,7 @@ def report(
     output: Annotated[
         Path | None,
         typer.Option(
-            "--output", "-o", help="Write markdown to a file (default: stdout)"
+            "--output", "-o", help="Write the report to a file (default: stdout)"
         ),
     ] = None,
     notify: Annotated[
@@ -3058,6 +3060,9 @@ def report(
             "--models",
             help="Render the per-model outcome scorecard instead of the spend report",
         ),
+    ] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Write the model scorecard as JSON")
     ] = False,
 ) -> None:
     """Generate an outcome-linked spend report in markdown.
@@ -3079,6 +3084,9 @@ def report(
     if days < 1:
         _error("--days must be at least 1")
         raise typer.Exit(2)
+    if json_output and not models:
+        _error("kew report --json requires --models")
+        raise typer.Exit(2)
     if models and notify:
         _error(
             "kew report --models cannot be combined with --notify"
@@ -3091,7 +3099,9 @@ def report(
     _require_report_repo(config)
 
     if models:
-        scorecard = build_model_scorecard_result(config=config, days=days)
+        scorecard = build_model_scorecard_result(
+            config=config, days=days, as_json=json_output
+        )
         _report_write(scorecard.content, output, label="Scorecard")
         _report_availability(scorecard.sync.query_failures)
         return
@@ -3758,8 +3768,18 @@ def _render_canary(report: CanaryReport, *, json_output: bool) -> None:
 
 
 @report_app.command(name="sync")
-def report_sync() -> None:
-    """Backfill PR outcomes (merged/closed, reviews, diff stats) for past runs."""
+def report_sync(
+    lookback_days: Annotated[
+        int,
+        typer.Option(
+            "--lookback-days",
+            min=1,
+            max=365,
+            help="Days of merges to check for reverts",
+        ),
+    ] = REVERT_LOOKBACK_DAYS,
+) -> None:
+    """Backfill PR outcomes and check recent merges for reverts."""
     config = load_config()
     preflight_tools()
     _detect_repo(config)
@@ -3770,6 +3790,7 @@ def report_sync() -> None:
     log_dir.mkdir(parents=True, exist_ok=True)
     with _open_run_store(str(log_dir / "dispatch.db")) as store:
         result = sync_outcomes(store, config)
+        sync_pr_outcome_quality(store, config.project.repo, lookback_days=lookback_days)
         reconciliation = reconcile_orphan_prs(store, config)
     orphan_failures = _report_orphan_reconciliation(reconciliation)
     query_failures = result.query_failures + orphan_failures

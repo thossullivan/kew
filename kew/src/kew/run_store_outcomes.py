@@ -1,4 +1,4 @@
-"""Weekly outcome aggregation, computed in SQLite.
+"""PR quality observations and weekly outcome aggregation in SQLite.
 
 The rules, which the reader may not quietly re-interpret:
 
@@ -17,13 +17,18 @@ The rules, which the reader may not quietly re-interpret:
 
 from __future__ import annotations
 
+import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
+
+from kew.pr_states import PrOutcomeQuality
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
+
+_T = TypeVar("_T")
 
 _WEEK_OF = "date({column}, 'weekday 0', '-6 days')"
 
@@ -103,10 +108,94 @@ def _placeholders(values: Sequence[object]) -> str:
 
 
 class OutcomeStoreMixin:
-    """The weekly outcome reads of :class:`~kew.run_store.SqliteRunStore`."""
+    """PR quality and weekly outcomes for :class:`~kew.run_store.SqliteRunStore`."""
 
     if TYPE_CHECKING:
         _conn: sqlite3.Connection
+
+        def _with_busy_retry(self, operation: str, fn: Callable[[], _T]) -> _T: ...
+
+    def upsert_pr_outcome_quality(self, quality: PrOutcomeQuality) -> None:
+        """Insert or replace the complete set of observations for one PR."""
+        params = asdict(quality)
+        params["integrity_flags"] = json.dumps(quality.integrity_flags)
+
+        def write() -> None:
+            with self._conn:
+                self._conn.execute(
+                    """INSERT OR REPLACE INTO pr_outcome_quality (
+                        pr_url, repo, merge_commit_sha, merged_at, reverted_at,
+                        revert_pr_url, revert_within_days, followup_fix_prs,
+                        integrity_flags, policy_holds_count, risk_tier, checked_at
+                    ) VALUES (
+                        :pr_url, :repo, :merge_commit_sha, :merged_at, :reverted_at,
+                        :revert_pr_url, :revert_within_days, :followup_fix_prs,
+                        :integrity_flags, :policy_holds_count, :risk_tier, :checked_at
+                    )""",
+                    params,
+                )
+
+        self._with_busy_retry("upsert_pr_outcome_quality", write)
+
+    def record_revert_checks(self, checks: Sequence[PrOutcomeQuality]) -> None:
+        """Refresh forge observations without erasing reverts or local flags."""
+
+        def write() -> None:
+            with self._conn:
+                self._conn.executemany(
+                    """INSERT INTO pr_outcome_quality (
+                        pr_url, repo, merge_commit_sha, merged_at, reverted_at,
+                        revert_pr_url, revert_within_days, checked_at
+                    ) VALUES (
+                        :pr_url, :repo, :merge_commit_sha, :merged_at, :reverted_at,
+                        :revert_pr_url, :revert_within_days, :checked_at
+                    ) ON CONFLICT(pr_url) DO UPDATE SET
+                        merge_commit_sha = COALESCE(
+                            excluded.merge_commit_sha, merge_commit_sha
+                        ),
+                        merged_at = excluded.merged_at,
+                        reverted_at = excluded.reverted_at,
+                        revert_pr_url = excluded.revert_pr_url,
+                        revert_within_days = excluded.revert_within_days,
+                        checked_at = CASE
+                            WHEN julianday(checked_at) > julianday(excluded.checked_at)
+                            THEN checked_at ELSE excluded.checked_at END
+                    WHERE reverted_at IS NULL
+                       OR julianday(excluded.reverted_at) <= julianday(reverted_at)""",
+                    (asdict(row) for row in checks),
+                )
+
+        self._with_busy_retry("record_revert_checks", write)
+
+    def merged_pr_urls_since(self, since: datetime) -> set[str]:
+        """Return tracked merges, including terminal runs absent from the sync queue."""
+        rows = self._conn.execute(
+            """SELECT DISTINCT pr_url FROM runs
+               WHERE pr_url IS NOT NULL
+                 AND (pr_state = 'MERGED' OR pr_merged_at IS NOT NULL)
+                 AND julianday(COALESCE(pr_merged_at, finished_at, started_at))
+                     >= julianday(?)""",
+            (since.isoformat(),),
+        )
+        return {row["pr_url"] for row in rows}
+
+    def list_pr_outcome_quality(
+        self, *, repo: str, since: datetime | None = None
+    ) -> list[PrOutcomeQuality]:
+        """List repository observations from the given merge time, inclusive."""
+        start = since.isoformat() if since else None
+        rows = self._conn.execute(
+            """SELECT * FROM pr_outcome_quality
+               WHERE repo = ? AND (? IS NULL OR julianday(merged_at) >= julianday(?))
+               ORDER BY pr_url""",
+            (repo, start, start),
+        )
+        result = []
+        for row in rows:
+            fields = dict(row)
+            fields["integrity_flags"] = tuple(json.loads(fields["integrity_flags"]))
+            result.append(PrOutcomeQuality(**fields))
+        return result
 
     def _outcome_bounds(self, since: datetime) -> tuple[str, str]:
         """``(window_start, scan_start)`` as stored ISO text.
