@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -150,3 +153,71 @@ def test_packaged_fx_inputs_match_repo_root_and_manifest() -> None:
     assert "docker/agent-fx.Dockerfile" in _AGENT_IMAGE_BUILD_INPUTS
     assert "docker/agent-fx-entrypoint.sh" in _AGENT_IMAGE_BUILD_INPUTS
     assert AGENT_IMAGE_PIN_TAG_RE.fullmatch("kew-agent-fx:docker-0123456789ab")
+
+
+def test_fx_entrypoint_synthesizes_proxy_settings_without_jq(tmp_path: Path) -> None:
+    """agent-fx-entrypoint writes valid escaped settings.json without jq on PATH."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    captured_settings = tmp_path / "captured-settings.json"
+    fx_shim = bin_dir / "fx"
+    fx_shim.write_text(
+        "#!/bin/sh\n"
+        f'cp "$FX_HOME/settings.json" "{captured_settings}"\n'
+        'printf "%s\\n" "$*"\n',
+        encoding="utf-8",
+    )
+    fx_shim.chmod(0o755)
+    for tool in ("git", "mktemp", "cp"):
+        resolved = shutil.which(tool)
+        assert resolved is not None, f"required tool missing: {tool}"
+        (bin_dir / tool).symlink_to(resolved)
+
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    prompt_file = tmp_path / "prompt.txt"
+    prompt_file.write_text("fix the bug\n", encoding="utf-8")
+
+    env = {
+        "PATH": str(bin_dir),
+        "HOME": str(home_dir),
+        "KEW_PROMPT_FILE": str(prompt_file),
+        "KEW_AGENT_START_NONCE": "nonce-123",
+        "KEW_FX_BASE_URL": 'http://127.0.0.1:4000/v1?q="a\\b"',
+        "KEW_FX_API_FORMAT": "openai-chat-completions",
+        "KEW_FX_API_KEY": "secret-never-written",
+    }
+    bash = shutil.which("bash")
+    assert bash is not None
+    result = subprocess.run(
+        [bash, str(_FX_ENTRYPOINT), "--model", "local/qwen3"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "KEW_AGENT_START nonce-123" in result.stdout
+    raw = captured_settings.read_text(encoding="utf-8")
+    assert "secret-never-written" not in raw
+    assert json.loads(raw) == {
+        "providers": {
+            "kew-proxy": {
+                "protocol": "openai-chat-completions",
+                "base_url": 'http://127.0.0.1:4000/v1?q="a\\b"',
+                "auth": {"type": "bearer", "env": "KEW_FX_API_KEY"},
+            }
+        }
+    }
+
+    bad_env = dict(env, KEW_FX_BASE_URL="http://127.0.0.1:4000/v1\ninjected")
+    rejected = subprocess.run(
+        [bash, str(_FX_ENTRYPOINT), "--model", "local/qwen3"],
+        env=bad_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert rejected.returncode == 64
+    assert "control character" in rejected.stderr
+    assert not any(os.path.exists(p) for p in [bin_dir / "jq"])

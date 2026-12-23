@@ -161,6 +161,23 @@ class TestEveryAgentDockerfile:
             f"{dockerfile.name} must not carry the npm overlay verifier"
         )
 
+    def test_agent_image_pins_kew_boundary_and_omits_jq(self, dockerfile: Path) -> None:
+        content = _join_continuations(dockerfile.read_text())
+        assert (
+            "https://github.com/thossullivan/kew/releases/download/"
+            "v2.2.0/kew-boundary-$target.tar.gz"
+        ) in content, f"{dockerfile.name} must install pinned kew-boundary release"
+        assert re.search(
+            r"amd64\)\s*target=linux-x86_64;\s*sha=[0-9a-f]{64}\s*;;", content
+        ), f"{dockerfile.name} must pin amd64 kew-boundary SHA-256"
+        assert re.search(
+            r"arm64\)\s*target=linux-aarch64;\s*sha=[0-9a-f]{64}\s*;;", content
+        ), f"{dockerfile.name} must pin arm64 kew-boundary SHA-256"
+        assert "/usr/local/bin/kew-boundary --version" in content
+        assert not re.search(r"apt-get\s+install[^\n]*\bjq\b", content), (
+            f"{dockerfile.name} must not install jq via apt-get"
+        )
+
 
 _PR_CODE_STEPS = ("Test (pytest)", "Agent image CVE gate")
 _SECRETS_WORD = re.compile(r"(?<![a-z])secrets(?![a-z])", re.IGNORECASE)

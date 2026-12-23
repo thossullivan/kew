@@ -54,17 +54,30 @@ done
 FX_HOME="$(mktemp -d "${HOME}/fx-home.XXXXXX")"
 export FX_HOME
 
+json_escape() {
+  local LC_ALL=C
+  local value="$1"
+  if [[ "$value" =~ [[:cntrl:]] ]]; then
+    echo "ERROR: control character in fx proxy setting" >&2
+    exit 64
+  fi
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '"%s"' "$value"
+}
+
 if [[ -n "$BASE_URL" ]]; then
   if [[ -n "${KEW_FX_API_KEY:-}" ]]; then
     AUTH_JSON='{"type":"bearer","env":"KEW_FX_API_KEY"}'
   else
     AUTH_JSON='{"type":"none"}'
   fi
-  jq -n \
-    --arg protocol "$API_FORMAT" \
-    --arg base_url "$BASE_URL" \
-    --argjson auth "$AUTH_JSON" \
-    '{providers: {"kew-proxy": {protocol: $protocol, base_url: $base_url, auth: $auth}}}' \
+  PROTOCOL_JSON="$(json_escape "$API_FORMAT")"
+  BASE_URL_JSON="$(json_escape "$BASE_URL")"
+  printf '{"providers":{"kew-proxy":{"protocol":%s,"base_url":%s,"auth":%s}}}\n' \
+    "$PROTOCOL_JSON" \
+    "$BASE_URL_JSON" \
+    "$AUTH_JSON" \
     >"$FX_HOME/settings.json"
   FX_ARGS=("--provider" "kew-proxy" "${FX_ARGS[@]}")
 fi

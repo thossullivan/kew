@@ -290,10 +290,15 @@ class TestAgentDockerfileShape:
             "procps (for `ps`) must be installed via apt-get in the agent image"
         )
 
-    def test_jq_installed(self, content: str) -> None:
-        assert re.search(r"apt-get\s+install[^\n]*\bjq\b", content), (
-            "jq must be installed via apt-get in the agent image "
-            "(security-guard.sh parses its payload with jq)"
+    def test_kew_boundary_installed_and_jq_absent(self, content: str) -> None:
+        assert (
+            "https://github.com/thossullivan/kew/releases/download/"
+            "v2.2.0/kew-boundary-$target.tar.gz"
+        ) in content
+        assert "/usr/local/bin/kew-boundary --version" in content
+        assert not re.search(r"apt-get\s+install[^\n]*\bjq\b", content), (
+            "jq must not be installed in the agent image now that kew-boundary "
+            "handles guard hooks and artifact extraction natively"
         )
 
     def test_worker_filter_tools_installed(self, content: str) -> None:
