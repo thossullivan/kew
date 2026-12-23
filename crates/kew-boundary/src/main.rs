@@ -6,6 +6,7 @@ use kew_boundary::extract_artifact::extract_workspace_artifact;
 use kew_boundary::guard::{Decision, Options as GuardOptions};
 use kew_boundary::model_eol::{self, Options as EolOptions};
 use kew_boundary::receipt::{verify_receipt_bytes, ReceiptKind};
+use kew_boundary::scan::scan_bytes;
 use kew_boundary::timestamp::parse_rfc3339_micros;
 use kew_boundary::tree_hash::compute_git_tree_sha256;
 use std::io::{self, Read};
@@ -29,17 +30,30 @@ fn main() -> ExitCode {
         Some("verify-ed25519") => cmd_verify_ed25519(&args[1..]),
         Some("verify-receipt") => cmd_verify_receipt(&args[1..]),
         Some("verify-audit-chain") => cmd_verify_audit_chain(&args[1..]),
+        Some("scan-bytes") => cmd_scan_bytes(&args[1..]),
         Some("tree-hash") => cmd_tree_hash(&args[1..]),
         Some("extract-artifact") => cmd_extract_artifact(&args[1..]),
         Some("eval-eol-feed") => cmd_eval_eol_feed(&args[1..]),
         Some("guard") => cmd_guard(&args[1..]),
         _ => {
             eprintln!(
-                "usage: kew-boundary <verify-ed25519|verify-receipt|verify-audit-chain|tree-hash|extract-artifact|eval-eol-feed|guard|--version>"
+                "usage: kew-boundary <verify-ed25519|verify-receipt|verify-audit-chain|scan-bytes|tree-hash|extract-artifact|eval-eol-feed|guard|--version>"
             );
             ExitCode::from(2)
         }
     }
+}
+
+fn cmd_scan_bytes(args: &[String]) -> ExitCode {
+    if args.is_empty() {
+        if let Some(report) = read_stdin_all().ok().and_then(|input| scan_bytes(&input)) {
+            if serde_json::to_writer(io::stdout().lock(), &report).is_ok() {
+                return ExitCode::SUCCESS;
+            }
+        }
+    }
+    eprintln!("kew-boundary scan-bytes failed");
+    ExitCode::from(2)
 }
 
 fn read_stdin_all() -> Result<Vec<u8>, String> {

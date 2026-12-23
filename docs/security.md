@@ -525,6 +525,13 @@ iterations, review remediation, CI fixes, and conflict resolution; the host
 republish of an agent-pushed review head; the checkout escape hatch; and the
 normalized publication worker.
 
+When available, `kew-boundary scan-bytes` scans bounded batches of Git objects.
+The host sends credentials and object bytes through standard input.
+The scanner returns counts, source indexes, key classes, byte ranges, and overflow status.
+Python checks matched blob ranges against the trusted base.
+If the binary is missing or fails, Python scans the batch and all remaining objects.
+Invalid results also trigger this fallback.
+
 - **Scope:** every object the push transfers, enumerated with
   `git rev-list --objects <head> --not <tips the remote already has>` and read
   as raw bytes: every blob (including one a later commit removed), every tree
