@@ -16,6 +16,9 @@ the hook misses than let a pattern list pass for a wall.
 
 The security hook is opt-in: `kew setup --guard-hook` or `kew init --guard-hook` installs it, since it then runs in every Claude Code session in the repository, not only kew's agents. It runs as a Claude Code `PreToolUse` handler on the **Bash**, **Write**, and **Edit** tools. In a Claude Code session it runs before each of those tool calls, even with `--dangerously-skip-permissions` enabled. It runs for Claude Code only. Other runners do not load it.
 
+`security-guard.sh` automatically runs the native Rust guard (`kew-boundary guard`) when `kew-boundary` is on `PATH`.
+Otherwise, the hook uses Bash and `jq`. Set `KEW_GUARD_FORCE_BASH=1` to force the Bash implementation.
+
 **This is defense-in-depth, not a security boundary.** The hook is a pattern match against known-destructive shell commands; it *catches* casual and accidental damage, it does not *prevent* a sufficiently motivated or prompt-injected agent from working around it. The actual isolation boundary is [container or runner-native containment](#sandboxed-dispatch-credential-posture) - run the guard alongside containment, not instead of it.
 
 **Write/Edit protection (dispatched agents only):**

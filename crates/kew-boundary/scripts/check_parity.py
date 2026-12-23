@@ -612,8 +612,11 @@ class _GuardPair:
         if branch:
             env["AGENT_ASSIGNED_BRANCH"] = branch
         results = []
-        for cmd in (["bash", str(self.hook)], ["kew-boundary", "guard", *self.flags]):
-            result = run_bytes(cmd, stdin=payload, cwd=self.cwd, env=env)
+        for cmd, command_env in (
+            (["bash", str(self.hook)], {**env, "KEW_GUARD_FORCE_BASH": "1"}),
+            (["kew-boundary", "guard", *self.flags], env),
+        ):
+            result = run_bytes(cmd, stdin=payload, cwd=self.cwd, env=command_env)
             context = (payload, assigned, branch, result)
             assert result.returncode == status, context
             if not deny:

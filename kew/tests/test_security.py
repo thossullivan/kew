@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from kew.security import (
     is_user_managed,
     wire_hook_into_settings,
 )
+from kew.subprocess_utils import TOOL_PATHS, run_bytes
 
 
 class TestGenerateSecurityHook:
@@ -1699,6 +1701,89 @@ class TestHookExecutionBash:
     def test_allows_non_bash_non_write_tools(self, hook: Path):
         result = _run_hook(hook, "Read", {"file_path": "/etc/passwd"})
         assert result is None
+
+
+class TestGuardSelection:
+    @pytest.fixture()
+    def hook(self, tmp_path: Path) -> Path:
+        hook = tmp_path / "security-guard.sh"
+        config = DispatchConfig()
+        config.branches.prefix = "work/"
+        config.branches.base = "stable"
+        config.security.blocked_prefix_patterns = ["deploy ", "publish"]
+        config.security.blocked_exact_patterns = ["erase /", "destroy"]
+        generate_security_hook(hook, config)
+        TOOL_PATHS["bash"] = "/bin/bash"
+        return hook
+
+    def test_guard_receives_config_and_stdin_without_shell_utilities(self, hook: Path):
+        """Check the guard CLI contract with or without a local Rust binary."""
+        boundary = hook.parent / "kew-boundary"
+        env = {"PATH": str(hook.parent)}
+        if native := os.environ.get("KEW_BOUNDARY_BIN") or shutil.which("kew-boundary"):
+            env["NATIVE_GUARD"] = str(Path(native).resolve())
+        boundary.write_text(
+            f"""#!{sys.executable}
+import json, os, sys
+assert sys.argv[1] == "guard"
+args = list(zip(sys.argv[2::2], sys.argv[3::2], strict=True))
+assert ("--allowed-branch-prefix", "work/") in args
+assert ("--protected-base-branch", "stable") in args
+if "NATIVE_GUARD" in os.environ:
+    os.execv(os.environ["NATIVE_GUARD"], sys.argv)
+command = json.load(sys.stdin)["tool_input"]["command"]
+blocked = command == "git push --force"
+for flag, pattern in args:
+    if flag == "--extra-prefix" and command.startswith(pattern):
+        blocked = True
+    if flag == "--extra-exact" and command == pattern:
+        blocked = True
+if blocked:
+    print(json.dumps({{"hookSpecificOutput": {{"permissionDecision": "deny"}}}}))
+"""
+        )
+        boundary.chmod(0o755)
+        for command, deny in (
+            ("git push --force", True),
+            ("deploy prod", True),
+            ("publish-all", True),
+            ("erase /", True),
+            ("destroy", True),
+            ("erase /tmp", False),
+            ("deployment", False),
+            ("destroyed", False),
+            ("git status", False),
+        ):
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+            result = run_bytes(
+                ["bash", str(hook)],
+                stdin=json.dumps(payload).encode(),
+                env=env,
+                timeout=10,
+            )
+            assert result.returncode == 0, (command, result.stderr)
+            assert result.stderr == b""
+            if deny:
+                decision = json.loads(result.stdout)["hookSpecificOutput"]
+                assert decision["permissionDecision"] == "deny", command
+            else:
+                assert result.stdout == b"", command
+
+    def test_force_bash_requires_jq_even_with_a_native_guard(self, hook: Path):
+        cat = shutil.which("cat")
+        assert cat
+        (hook.parent / "kew-boundary").symlink_to(cat)
+        (hook.parent / "cat").symlink_to(cat)
+        result = run_bytes(
+            ["bash", str(hook)],
+            stdin=b'{"tool_name":"Bash","tool_input":{"command":"git status"}}',
+            env={"PATH": str(hook.parent), "KEW_GUARD_FORCE_BASH": "1"},
+            timeout=10,
+        )
+        assert result.returncode == 1
+        decision = json.loads(result.stdout)["hookSpecificOutput"]
+        assert decision["permissionDecision"] == "deny"
+        assert "jq is required" in decision["permissionDecisionReason"]
 
 
 @_REQUIRES_BASH
