@@ -508,7 +508,11 @@ def test_the_check_image_is_built_with_the_pinned_semgrep_and_setuptools(
         capture_output=True,
         text=True,
         check=True,
-        env={"PATH": os.environ["PATH"], "KEW_CHECK_RUNTIME": named},
+        env={
+            "PATH": os.environ["PATH"],
+            "KEW_CHECK_RUNTIME": named,
+            "TMPDIR": str(tmp_path),
+        },
     )
 
     argv = argv_log.read_text(encoding="utf-8").splitlines()
@@ -523,7 +527,8 @@ def test_the_check_image_tag_moves_with_the_agent_image_pin(tmp_path: Path) -> N
     root = _tag_inputs(tmp_path / "repo")
     first = _tag(root)
     kew_toml = root / "kew.toml"
-    pinned = f'claude-code = "{RUNNER_IMAGE}"'
+    digest = sandbox.agent_image_inputs_digest(REPO_ROOT)
+    pinned = f'claude-code = "kew-agent:docker-{digest[:12]}"'
     assert pinned in kew_toml.read_text()
     kew_toml.write_text(
         kew_toml.read_text().replace(

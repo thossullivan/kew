@@ -49,11 +49,15 @@
 # away, so a git that died halfway produced a SHORT list and a manifest that
 # quietly called the missing work no-change.
 #
-# Only git, jq and coreutils are used — the kew-agent image has no python3, and
+# The Bash fallback uses git, jq and coreutils. The image has no python3, and
 # jq is what makes the JSON escaping correct for paths this script must not try
 # to quote itself.
 # =============================================================================
 set -euo pipefail
+
+if [ "${KEW_EXTRACT_FORCE_BASH:-}" != "1" ] && [ -x "$(command -v kew-boundary)" ]; then
+    exec kew-boundary extract-artifact "$@"
+fi
 
 # Pin the C locale so every byte-wise operation is collation- and
 # encoding-independent — this script is a determinism contract. Without it a

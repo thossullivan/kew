@@ -810,6 +810,7 @@ def test_the_scan_gate_labels_every_agent_image_with_its_inputs_label(
         env={
             "PATH": f"{docker_bin}{os.pathsep}/usr/bin{os.pathsep}/bin",
             "HOME": str(tmp_path),
+            "TMPDIR": str(tmp_path),
         },
     )
 

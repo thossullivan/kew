@@ -96,6 +96,33 @@ def _commit(repo: Path, message: str = "work") -> None:
     _git(repo, "commit", "-qm", message)
 
 
+@pytest.mark.parametrize("boundary", ["missing", "nonexecutable", "forced-bash"])
+def test_bash_produces_the_artifact_when_native_extraction_is_unavailable_or_disabled(
+    tmp_path: Path, boundary: str
+) -> None:
+    repo, base = _repo(tmp_path, {"a.txt": "before\n"})
+    (repo / "a.txt").write_text("after\n")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for tool in (*_PRODUCER_TOOLS, "stat", "mkdir", "mktemp", "cat", "cut", "mv", "rm"):
+        executable = shutil.which(tool)
+        assert executable
+        (tools / tool).symlink_to(executable)
+    env = {"PATH": str(tools), "KEW_EXTRACT_FORCE_BASH": "0"}
+    if boundary != "missing":
+        native = tools / "kew-boundary"
+        native.write_text("#!/bin/sh\nexit 8\n")
+        if boundary == "forced-bash":
+            native.chmod(0o755)
+            env["KEW_EXTRACT_FORCE_BASH"] = "1"
+
+    out = tmp_path / "artifact"
+    result = _produce(repo, base, out, env=env)
+
+    assert result.returncode == 0, result.stderr
+    assert _content(read_artifact(out), "a.txt") == b"after\n"
+
+
 class TestTheWholeChain:
     def test_edits_additions_and_removals_survive_the_round_trip(self, tmp_path: Path):
         repo, base = _repo(

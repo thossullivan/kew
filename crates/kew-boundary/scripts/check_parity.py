@@ -298,7 +298,7 @@ def _compare_extractors(
     bash_script = REPO_ROOT / "docker" / "extract-artifact.sh"
     out_rs = out_root / "rs-artifact"
     out_sh = out_root / "sh-artifact"
-    env = {**os.environ, **extra_env} if extra_env else None
+    env = {**os.environ, **(extra_env or {})}
     res_rs = subprocess.run(
         [str(binary), "extract-artifact", base, str(out_rs)],
         cwd=repo,
@@ -317,7 +317,7 @@ def _compare_extractors(
             cwd=repo,
             capture_output=True,
             text=True,
-            env=env,
+            env={**env, "KEW_EXTRACT_FORCE_BASH": "1"},
             check=False,
         )
         assert res_sh.returncode == expect_code, (
