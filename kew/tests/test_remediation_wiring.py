@@ -128,7 +128,9 @@ class TestReviewWiring:
                 "body": "Closes #99",
                 "title": "Fix thing",
             }
-            fetch.return_value = [MagicMock(path="f.py", body="fix this")]
+            fetch.return_value = [
+                MagicMock(path="f.py", body="fix this", author="reviewer", line=1)
+            ]
             checkout.return_value = MagicMock(
                 path=tmp_path, head_sha="a" * 40, detached=False, conflict=None
             )
