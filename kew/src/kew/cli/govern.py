@@ -2,8 +2,9 @@
 
 Exposes kew's risk-tier classification, test/invariant/formal-spec integrity
 analysis, offline proof-receipt verification, counterfactual shadow policy
-evaluation, and credential-safe publication of untrusted workspaces without
-requiring ``kew run`` or ``kew epic`` to have orchestrated the coding loop.
+evaluation, credential-safe publication of untrusted workspaces, and offline
+review of a branch or pull request without requiring ``kew run`` or
+``kew epic`` to have orchestrated the coding loop.
 """
 
 from __future__ import annotations
@@ -34,6 +35,15 @@ from kew.govern_publish import (
     open_publish_ledger,
     publish_workspace,
     record_publish,
+)
+from kew.govern_review import (
+    DEFAULT_CANDIDATE_ID,
+    READY,
+    CouldNotReview,
+    ReviewReport,
+    ReviewRequest,
+    record_review,
+    review_range,
 )
 from kew.progress import _error
 from kew.proof_gate import evaluate_proof_gate_bytes
@@ -346,11 +356,11 @@ def govern_shadow_policy(
     )
 
 
-def _publish_config_path(repo_dir: Path) -> Path:
+def _own_config_path(repo_dir: Path) -> Path:
     """The repository's own ``kew.toml``, present or not.
 
-    Never discovered from the working directory, which may be the untrusted
-    workspace.
+    Never discovered from the working directory, which may be another
+    repository or the untrusted workspace.
     """
     for directory in (repo_dir, *repo_dir.parents):
         if (directory / "kew.toml").is_file():
@@ -467,7 +477,7 @@ def govern_publish(
 ) -> None:
     """Certify an untrusted workspace against a trusted base; push it with --push."""
     preflight_tools(required=("git",))
-    config_path = _publish_config_path(repo_dir.resolve())
+    config_path = _own_config_path(repo_dir.resolve())
     request = PublishRequest(
         workspace=workspace_dir,
         repo_dir=repo_dir,
@@ -489,5 +499,102 @@ def govern_publish(
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
     _print_publish_report(report, json_output=json_output)
     if report.status in ("held", "refused"):
+        raise typer.Exit(FINDINGS_EXIT_CODE)
+    raise typer.Exit(SUCCESS_EXIT_CODE)
+
+
+def _review_summary(report: ReviewReport) -> str:
+    rows = [
+        ("Verdict", report.verdict),
+        ("Head", f"{report.head_sha[:12]} ({len(report.touched_paths)} files)"),
+        ("Tier", f"{report.tier} ({report.merge_mode})"),
+        ("Integrity flags", ", ".join(report.integrity_flags) or "none"),
+        ("Missing proofs", ", ".join(report.missing_proofs) or "none"),
+        ("Shadow", str(report.shadow)),
+        ("Recorded", str(report.recorded)),
+        *(
+            (f"Finding [{found.severity}] {found.code}", found.describe())
+            for found in report.findings
+        ),
+    ]
+    return "\n".join(f"{label}: {_printable(value)}" for label, value in rows)
+
+
+@govern_app.command("review")
+def govern_review(
+    base: Annotated[
+        str,
+        typer.Option("--base", help="Base git ref for the merge-base diff."),
+    ] = "main",
+    head: Annotated[
+        str,
+        typer.Option("--head", help="Candidate git ref to review."),
+    ] = "HEAD",
+    repo_dir: Annotated[
+        Path,
+        typer.Option("--repo-dir", help="Trusted host repository to inspect."),
+    ] = Path("."),
+    item: Annotated[
+        str | None,
+        typer.Option("--item", help="Work item or PR identifier for the report."),
+    ] = None,
+    pr_url: Annotated[
+        str | None,
+        typer.Option("--pr-url", help="PR URL for later outcome settlement."),
+    ] = None,
+    candidate_id: Annotated[
+        str,
+        typer.Option("--candidate-id", help="Shadow candidate identifier."),
+    ] = DEFAULT_CANDIDATE_ID,
+    satisfied: Annotated[
+        str,
+        typer.Option(
+            "--satisfied",
+            help="Comma-separated proof names already verified for this head.",
+        ),
+    ] = "",
+    shadow: Annotated[
+        bool,
+        typer.Option(
+            "--shadow/--no-shadow",
+            help="Report only and exit 0, or exit 1 unless the verdict is READY.",
+        ),
+    ] = True,
+    record: Annotated[
+        bool,
+        typer.Option("--record", help="Append observation to the shadow journal."),
+    ] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print one JSON document on stdout."),
+    ] = False,
+) -> None:
+    """Review a branch or pull request offline; block on findings with --no-shadow."""
+    preflight_tools(required=("git",))
+    config = _c.load_config(_own_config_path(repo_dir.resolve()))
+    request = ReviewRequest(
+        repo_dir=repo_dir,
+        config=config,
+        base=base,
+        head=head,
+        item_id=item,
+        pr_url=pr_url,
+        candidate_id=candidate_id,
+        satisfied=_parse_satisfied(satisfied),
+        shadow=shadow,
+    )
+    try:
+        report = review_range(request)
+        if record:
+            report = record_review(report, shadow_journal_path(config.logging.dir))
+    except CouldNotReview as exc:
+        _error(f"kew govern review: {_printable(str(exc))}")
+        raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
+    typer.echo(
+        json.dumps(report.payload(), indent=2)
+        if json_output
+        else _review_summary(report)
+    )
+    if not shadow and report.verdict != READY:
         raise typer.Exit(FINDINGS_EXIT_CODE)
     raise typer.Exit(SUCCESS_EXIT_CODE)

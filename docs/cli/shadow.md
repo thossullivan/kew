@@ -31,7 +31,7 @@ Reports whether `[shadow]` is enabled, its daily spend cap, which targets
 
 ## kew shadow settle
 
-Use the same PR URL that you supplied to `kew govern shadow-policy --pr-url ... --record`.
+Use the same PR URL that you supplied to `kew govern shadow-policy` or `kew govern review` with `--pr-url ... --record`.
 Choose `clean_merge` for a merge that stands, `reverted` for a reverted merge, or `closed` for an unmerged PR.
 
 ```bash

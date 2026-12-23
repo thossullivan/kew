@@ -102,6 +102,7 @@ def test_frontend_change_classifies_elevated_and_requires_behavioral_ui_proof() 
         (["kew/src/kew/test_integrity.py"], (), "critical_path"),
         (["kew/src/kew/cli/govern.py"], (), "critical_path"),
         (["kew/src/kew/govern_publish.py"], (), "critical_path"),
+        (["kew/src/kew/govern_review.py"], (), "critical_path"),
         (
             ["kew/src/kew/wait_metrics.py"],
             ("hypothesis_examples_lowered",),

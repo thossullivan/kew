@@ -2,8 +2,9 @@
 
 `kew govern` exposes kew's trust-boundary primitives directly so external
 orchestrators, agent teams, and pilot repositories can classify risk tiers,
-verify offline proof receipts, run shadow-policy checks, and publish an
-untrusted workspace without routing dispatch through `kew run` or `kew epic`.
+verify offline proof receipts, run shadow-policy checks, publish an untrusted
+workspace, and review a branch or pull request without routing dispatch through
+`kew run` or `kew epic`.
 
 ```text
 Usage: kew govern [OPTIONS] COMMAND [ARGS]...
@@ -13,6 +14,7 @@ Commands:
   verify         Verify an offline proof-receipt/0.1 artifact against [verify.proof_gate].
   shadow-policy  Evaluate a branch against candidate policy tiers passively in shadow mode.
   publish        Certify an untrusted workspace against a trusted base; push it with --push.
+  review         Review a branch or pull request offline; block on findings with --no-shadow.
 ```
 
 ## kew govern classify
@@ -158,5 +160,87 @@ to the ledger of `--repo-dir`. The ledger is opened and tested before anything i
 pushed. If the event still cannot be written afterwards, the document says
 `recorded: false` and the command exits `2`. A run that exits `2` without a
 verdict records nothing.
+
+## kew govern review
+
+```text
+Usage: kew govern review [OPTIONS]
+
+Options:
+  --base TEXT             Base git ref for the merge-base diff.  [default: main]
+  --head TEXT             Candidate git ref to review.  [default: HEAD]
+  --repo-dir PATH         Trusted host repository to inspect.  [default: .]
+  --item TEXT             Work item or PR identifier for the report.
+  --pr-url TEXT           PR URL for later outcome settlement.
+  --candidate-id TEXT     Shadow candidate identifier.  [default: govern-review]
+  --satisfied TEXT        Comma-separated proof names already verified for this head.
+  --shadow / --no-shadow  Report only and exit 0, or exit 1 unless the verdict is READY.
+                          [default: shadow]
+  --record                Append observation to the shadow journal.
+  --json                  Print one JSON document on stdout.
+```
+
+Reviews the merge-base diff (`base...head`) of any branch or pull request with
+deterministic rules: no model runs and nothing is fetched. It reports changes
+that weaken tests, Hypothesis settings or formal specs, the paths that raise the
+risk tier under `[policy.tiers]` and `[epic] merge_gate_paths`, and the proofs
+that `--satisfied` does not name. kew takes the names in `--satisfied` as given;
+it does not check the proofs.
+
+**Example**
+
+```bash
+kew govern review --base origin/main --json
+kew govern review --base origin/main --no-shadow --satisfied static,held_out_base,invariants,adversarial_review
+kew govern review --base origin/main --record --item ENG-7 --pr-url https://github.com/example/demo/pull/101
+```
+
+| `verdict` | Meaning | `--shadow` | `--no-shadow` |
+| --- | --- | --- | --- |
+| `READY` | No integrity flag, no critical path, and every required proof satisfied | `0` | `0` |
+| `NEEDS_HUMAN_REVIEW` | The tier requires a person, or a proof is missing | `0` | `1` |
+| `NEEDS_CHANGES` | The diff raises at least one integrity flag | `0` | `1` |
+
+Shadow mode is the default, so a CI job can run the command from day one without
+blocking anyone. Neither mode comments on a pull request or changes a ref, the
+working tree or GitHub.
+
+Both modes exit `2`, and print no document, when there is no verdict: an
+unreadable repository, an unknown `--base` or `--head`, two refs with no merge
+base, an invalid `kew.toml`, or a shadow journal that cannot be written. A
+shallow CI clone usually lacks the merge base, so check out the full history and
+name a base ref that exists there, such as `origin/main`.
+
+The policy comes from the `kew.toml` in the `--repo-dir` checkout. A change to
+`kew.toml` is itself a critical path, so a branch that loosens the policy it is
+reviewed under still needs a person.
+
+### Review JSON document {#review-json}
+
+| Field | Value |
+| --- | --- |
+| `schema` | `1` |
+| `verdict` | One of the verdicts above |
+| `shadow` | Whether the run was in shadow mode |
+| `base`, `base_sha`, `head`, `head_sha` | The refs asked for and the commits they resolved to |
+| `item_id`, `pr_url`, `candidate_id` | The `--item`, `--pr-url` and `--candidate-id` values |
+| `findings` | A list of `severity`, `code`, `detail`, `path` and `line`; `path` and `line` are `null` when the finding has none |
+| `touched_paths` | Paths the range changes |
+| `integrity_flags`, `tier`, `merge_mode`, `required_proofs`, `satisfied_proofs`, `missing_proofs`, `escalation_reasons`, `eligible_for_auto_merge` | The classification, as in [`kew govern classify`](#kew-govern-classify) |
+| `recorded` | Whether the observation was appended to the shadow journal |
+
+A finding is `high` for an integrity flag or a critical path, `medium` for a
+missing proof or a required human review, and `low` for an elevated path, which
+does not hold the change by itself. `line` is the head line for added text and
+the base line for removed text. An integrity finding's `detail` quotes the
+changed line.
+
+`--record` appends one `review` observation to
+`<logging.dir>/shadow-observations.jsonl` and nothing to the audit ledger. It is
+compared with a live decision of `HELD:human_review`, so a `READY` verdict counts
+as looser and any other as agreement. Without `--item`, the observation is filed
+under the PR URL, or the head commit when there is none. Score observations with
+[`kew shadow report --kind review`](shadow.md), and settle them with
+[`kew shadow settle`](shadow.md#kew-shadow-settle) and the same `--pr-url`.
 
 See the [CLI exit-code scheme](exit-codes.md).

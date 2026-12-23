@@ -55,7 +55,7 @@ from kew.repo_host import repo_host
 from kew.risk_tier import classify_change, evaluate_proof_bundle
 from kew.run_store import SqliteRunStore
 from kew.subprocess_utils import run, run_bytes
-from kew.test_integrity import build_report
+from kew.test_integrity import build_report, decode_diff
 from kew.work_dirs import work_tempdir
 
 __all__ = [
@@ -76,7 +76,6 @@ CONFLICT_MARKERS = "conflict-markers"
 
 _GIT_TIMEOUT_SECONDS = 300
 _OID = re.compile(r"[0-9a-f]{40}")
-_LINE_SEPARATORS = str.maketrans(dict.fromkeys("\r\v\f\x1c\x1d\x1e\x85  ", " "))
 _OPERATIONAL = (
     RuntimeError,
     ValueError,
@@ -226,8 +225,7 @@ def _commit_diff(target: OutputScanTarget) -> tuple[tuple[str, ...], str]:
         for name in names.split(b"\0")
         if name
     )
-    decoded = text.decode("utf-8", errors="replace").replace("\r\n", "\n")
-    return paths, decoded.translate(_LINE_SEPARATORS)
+    return paths, decode_diff(text)
 
 
 def _diff(target: OutputScanTarget, *options: str) -> bytes:

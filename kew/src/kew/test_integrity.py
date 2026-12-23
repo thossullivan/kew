@@ -92,6 +92,9 @@ _FORMAL_SPEC_HEADER = re.compile(
     r"|\b(?:requires|ensures)\b"
 )
 _MIN_SAFE_HYPOTHESIS_EXAMPLES = 10
+_LINE_SEPARATORS = str.maketrans(
+    dict.fromkeys("\r\v\f\x1c\x1d\x1e\x85\u2028\u2029", " ")
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -287,6 +290,16 @@ class _Parser:
         elif not line.startswith("\\"):
             self.old_left = self.new_left = 0
             self.header(line)
+
+
+def decode_diff(raw: bytes) -> str:
+    """Git's diff output as text whose only line break is a newline.
+
+    :func:`parse_diff` splits on every separator ``str.splitlines`` knows, so
+    any other one inside a changed line would cut a hunk short.
+    """
+    decoded = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return decoded.translate(_LINE_SEPARATORS)
 
 
 def parse_diff(diff: str) -> tuple[FileDiff, ...]:
