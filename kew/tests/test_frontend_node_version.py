@@ -112,7 +112,11 @@ def _npmrc() -> str:
 def test_every_setup_node_step_reads_the_one_pin() -> None:
     steps = _setup_node_steps()
     jobs = {where for where, _ in steps}
-    assert {"ci.yml/frontend", "ci.yml/www", "release.yml/release"} <= jobs
+    assert {
+        "ci-checks.yml/frontend",
+        "ci-checks.yml/www",
+        "release.yml/release",
+    } <= jobs
     for where, with_ in steps:
         assert with_.get("node-version-file") == ".nvmrc", where
         assert "node-version" not in with_, where

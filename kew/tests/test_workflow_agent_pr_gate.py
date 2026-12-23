@@ -262,3 +262,14 @@ def test_expression_evaluator_models_contains_and_starts_with(
 ) -> None:
     context = _context(labels=("ci-approved",), head_ref="agent/issue-1")
     assert evaluate(expression, context) is expected
+
+
+def test_hosted_ci_checks_workflow_excludes_labeled_trigger() -> None:
+    """Hosted PR checks never subscribe to labeled events that would mask checks."""
+    data = _workflows()["ci-checks.yml"]
+    triggers = _triggers(data)
+    pr_types = (triggers["pull_request"] or {}).get("types", ())
+    assert "labeled" not in pr_types
+    assert {"opened", "synchronize", "reopened"} <= set(pr_types)
+    assert {"lint", "www", "rust-boundary"} <= set(data["jobs"])
+    assert not any(can_use_self_hosted(job) for job in data["jobs"].values())
