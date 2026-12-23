@@ -656,6 +656,10 @@ host process does not hold, such as a native CLI login cache, is caught only by
 its shape. Encryption, or a value split across files, defeats a value match.
 Review a pull request before you merge it.
 
+When the container has `kew-boundary` on `PATH`, `docker/extract-artifact.sh` runs the native Rust command `kew-boundary extract-artifact`.
+The native extractor does not require `jq`.
+The script uses Bash when the executable is missing or you set `KEW_EXTRACT_FORCE_BASH=1`.
+
 Canonical publication is the default. Kew reads checkout files as data after
 the agent exits. It skips `.git` and rejects symlinks and special files. Kew
 filters an artifact before rebuilding the tree in a fresh bare repository.

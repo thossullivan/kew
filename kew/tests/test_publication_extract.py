@@ -208,6 +208,26 @@ class TestTheBaseMustBeAResolvedObjectId:
             assert _argv(tmp_path, base_sha="0" * width)[-2] == "0" * width
 
 
+@pytest.mark.parametrize("force_bash", [None, "0"])
+def test_native_extractor_receives_arguments_and_returns_its_status_without_jq(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, force_bash: str | None
+) -> None:
+    script = Path(__file__).resolve().parents[2] / "docker" / "extract-artifact.sh"
+    boundary = tmp_path / "kew-boundary"
+    boundary.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 8\n")
+    boundary.chmod(0o755)
+    monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "bash", "/bin/bash")
+    env = {"PATH": str(tmp_path)}
+    if force_bash is not None:
+        env["KEW_EXTRACT_FORCE_BASH"] = force_bash
+    out = tmp_path / "artifact with spaces"
+
+    result = subprocess_utils.run_bytes(["bash", str(script), _OID, str(out)], env=env)
+
+    assert result.returncode == 8, result.stderr
+    assert result.stdout.decode().splitlines() == ["extract-artifact", _OID, str(out)]
+
+
 class TestEveryProducerRefusalHasAnExplanation:
     """The exit-code table and the producer must not drift apart.
 
