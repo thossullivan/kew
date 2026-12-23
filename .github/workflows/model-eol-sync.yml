@@ -1,0 +1,105 @@
+name: Sync model lifecycle
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 14 * * 1'
+
+permissions: {}
+
+concurrency:
+  group: model-eol-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.repository == 'thossullivan/kew')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      UV_PYTHON: "3.13"
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          cache-local-path: ${{ runner.temp }}/kew-uv-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+
+      - name: Verify and extract the latest model-eol release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://api.github.com/repos/thossullivan/model-eol/releases/latest > release.json
+          tag="$(jq -er '.tag_name | strings' release.json)"
+          [[ "$tag" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || exit 1
+          archive="model-eol-feeds-${tag}.tar.gz"
+          checksums="model-eol-feeds-${tag}-SHA256SUMS.txt"
+          for asset in "$archive" "$checksums"; do
+            jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' release.json > /dev/null
+            curl -fsSL "https://github.com/thossullivan/model-eol/releases/download/$tag/$asset" > "$asset"
+          done
+
+          # The release also lists a standalone manifest. Require exactly one digest for this archive.
+          digest="$(awk -v file="$archive" 'NF == 2 && $2 == file {print $1}' "$checksums")"
+          [[ "$digest" =~ ^[[:xdigit:]]{64}$ ]] || { echo "Invalid checksum for $archive" >&2; exit 1; }
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+          mkdir model-eol
+          tar -xzf "$archive" -C model-eol publication.json feeds
+          if [[ -n "$(find model-eol ! -type d ! -type f -print -quit)" ]]; then
+            echo "Unexpected link or special file in model-eol archive" >&2
+            exit 1
+          fi
+          jq -e '.schema == "model-eol/publication@0.1"' model-eol/publication.json > /dev/null
+
+      - name: Refresh lifecycle data and verify both catalog mirrors
+        working-directory: kew
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run kew models refresh --eol-only --eol-index "$RUNNER_TEMP/model-eol/publication.json" --write --report "$RUNNER_TEMP/refresh.md"
+          uv run python scripts/model_catalog_docs.py
+          uv run python scripts/model_catalog_docs.py --check
+
+      - name: Open or update the lifecycle pull request for human review
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files=(kew/src/kew/models.json docs/cli/model-eol.md www/src/lib/data/model-lifecycle.json)
+          changes="$(git status --porcelain -- "${files[@]}")"
+          if [[ -z "$changes" ]]; then
+            echo "The catalog and both mirrors are current."
+            exit 0
+          fi
+
+          branch=models-refresh/eol-weekly
+          title="Refresh model lifecycle data from the latest model-eol release"
+          git switch -c "$branch"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "${files[@]}"
+          git commit -m "$title" -- "${files[@]}"
+          gh auth setup-git
+          git push --force origin "HEAD:refs/heads/$branch"
+
+          labels=model-catalog-refresh,needs-human-merge
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/labels" --jq '.[].name')"
+          for label in model-catalog-refresh needs-human-merge; do
+            if ! grep -Fxq "$label" <<< "$existing"; then
+              gh label create "$label"
+            fi
+          done
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[0].number // empty')"
+          if [[ -n "$pr" ]]; then
+            gh pr edit "$pr" --body-file "$RUNNER_TEMP/refresh.md" --add-label "$labels"
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/refresh.md" --label "$labels"
+          fi
