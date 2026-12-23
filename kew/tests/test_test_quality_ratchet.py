@@ -2,10 +2,9 @@
 
 ``scripts/test_quality_scan.py`` counts, per test file, interaction-only tests,
 patches of code the file is testing, source-text tests, skip/xfail markers and
-imports from other ``test_*.py`` modules. This module compares those counts
-with ``ratchets/test_quality.json`` in both directions: a rise fails naming the
-file and the count, a fall fails asking for the baseline to be lowered, and a
-new file named for a review round or a PR number is refused.
+imports from other ``test_*.py`` modules. Counts above ``ratchets/test_quality.json``
+and new review round or PR names fail the check. Lower counts and removed
+legacy names pass without a ledger edit.
 
 The ledger lives outside ``tests/`` on purpose. ``kew/ratchets/`` is a
 merge-gate path and an always-guarded loop path, so the change that adds a
@@ -290,36 +289,52 @@ def test_a_new_import_from_a_test_module_fails(
     assert f"{key}: test_imports {before + 1} (baseline {before})" in problems[0]
 
 
-def test_a_lowered_count_fails_until_the_baseline_is_lowered(
-    counts: dict, baseline
-) -> None:
-    key, metric = next(
-        (key, metric)
-        for key, recorded in sorted(baseline.files.items())
-        for metric in scan.METRICS
-        if recorded.get(metric)
-    )
-    was = baseline.files[key][metric]
-    fewer = scan.FileCounts(**{**vars(counts[key]), metric: was - 1})
+@pytest.mark.parametrize("now", [1, 0])
+def test_a_lower_count_passes_and_can_be_banked(now: int) -> None:
+    key = "tests/test_example.py"
+    baseline = scan.Baseline(files={key: {"interaction_only": 2}})
+    counts = {key: scan.FileCounts(interaction_only=now)}
 
-    problems = scan.ratchet_problems({**counts, key: fewer}, baseline)
+    assert scan.ratchet_problems(counts, baseline) == []
+    improvements = scan.ratchet_improvements(counts, baseline)
+    assert len(improvements) == 1
+    assert "--lower" in improvements[0]
+    assert f"{key}: interaction_only {now} (baseline 2)" in improvements[0]
 
-    assert len(problems) == 1
-    assert "lower the baseline" in problems[0]
-    assert f"{key}: {metric} {was - 1} (baseline {was})" in problems[0]
-
-    banked = scan.lowered({**counts, key: fewer}, baseline)
-    assert scan.ratchet_problems({**counts, key: fewer}, banked) == []
+    banked = scan.lowered(counts, baseline)
+    assert banked.files[key]["interaction_only"] == now
+    assert scan.ratchet_problems(counts, banked) == []
+    assert scan.ratchet_improvements(counts, banked) == []
 
 
-def test_a_renamed_legacy_file_must_leave_the_ledger(counts: dict, baseline) -> None:
-    gone = baseline.legacy_names[0]
-    remaining = {k: v for k, v in counts.items() if k != gone}
+def test_removing_a_tracked_legacy_file_passes_and_can_be_banked() -> None:
+    gone = "tests/test_round42_example.py"
+    baseline = scan.Baseline(files={gone: {"self_patch": 1}}, legacy_names=[gone])
+    remaining = {"tests/test_example.py": scan.FileCounts()}
 
-    problems = scan.ratchet_problems(remaining, baseline)
+    assert scan.ratchet_problems(remaining, baseline) == []
+    improvements = scan.ratchet_improvements(remaining, baseline)
+    assert any(f"{gone}: self_patch 0 (baseline 1)" in p for p in improvements)
+    assert any("legacy_names" in p and gone in p for p in improvements)
 
-    assert any("lower the baseline" in p and gone in p for p in problems)
-    assert gone not in scan.lowered(remaining, baseline).legacy_names
+    banked = scan.lowered(remaining, baseline)
+    assert gone not in banked.legacy_names
+    assert scan.ratchet_improvements(remaining, banked) == []
+
+
+def test_a_lower_count_does_not_hide_a_rise_in_another_metric() -> None:
+    key = "tests/test_example.py"
+    baseline = scan.Baseline(files={key: {"self_patch": 1}})
+    counts = {key: scan.FileCounts(source_text=1)}
+
+    problems = scan.ratchet_problems(counts, baseline)
+    improvements = scan.ratchet_improvements(counts, baseline)
+
+    assert len(problems) == len(improvements) == 1
+    assert f"{key}: source_text 1 (baseline 0)" in problems[0]
+    assert "self_patch" not in problems[0]
+    assert f"{key}: self_patch 0 (baseline 1)" in improvements[0]
+    assert "source_text" not in improvements[0]
 
 
 def test_lowering_never_admits_a_rise_or_a_new_name(counts: dict, baseline) -> None:

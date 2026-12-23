@@ -30,14 +30,14 @@ The baseline lives OUTSIDE ``tests/`` — ``kew/ratchets/test_quality.json`` —
 so a change that adds a weak test cannot widen its own exceptions in the same
 tree; ``kew/ratchets/`` is a merge-gate path and an always-guarded loop path.
 
-The ratchet is two-way. A count above the baseline fails, naming the file and
-the count. A count BELOW the baseline also fails, asking for the baseline to be
-lowered, so a fix is banked and the debt can only shrink. The same goes for
-file names: a new file named like a review round (``test_round*``,
-``test_w42_round*``) or a PR/issue number is refused; the old ones are listed
-in the baseline's ``legacy_names`` until they are renamed or deleted. An
-acceptance contract, ``tests/acceptance/test_issue_<N>.py``, is the one
-exception: its number names the item it was generated for.
+The check fails when a count exceeds its baseline. Unlisted counts start at
+zero. The check also rejects new names based on review rounds (``test_round*``,
+``test_w42_round*``) or PR and issue numbers. The baseline's ``legacy_names``
+lists existing exceptions. Acceptance contracts in
+``tests/acceptance/test_issue_<N>.py`` can use their issue number.
+
+Lower counts and removed legacy names pass without a baseline edit.
+Use ``--lower`` to make those improvements permanent.
 
 Usage (from ``kew/``)::
 
@@ -65,8 +65,10 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import operator
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -594,28 +596,30 @@ def render_baseline(baseline: Baseline) -> str:
     return json.dumps(payload, indent=2) + "\n"
 
 
-def ratchet_problems(counts: dict[str, FileCounts], baseline: Baseline) -> list[str]:
-    """Every way *counts* differs from *baseline*, worded for the person fixing it.
-
-    Empty means the tree matches the ledger exactly.
-    """
-    rises: list[str] = []
-    falls: list[str] = []
-    for key in sorted(set(counts) | set(baseline.files)):
+def _count_changes(
+    counts: dict[str, FileCounts],
+    baseline: Baseline,
+    compare: Callable[[int, int], bool],
+) -> list[str]:
+    """Compare each current count with its baseline, treating missing counts as zero."""
+    changes: list[str] = []
+    for key in sorted(counts.keys() | baseline.files.keys()):
         have = counts.get(key, FileCounts())
         recorded = baseline.files.get(key, {})
         for metric in METRICS:
             now, was = getattr(have, metric), recorded.get(metric, 0)
-            if now > was:
-                rises.append(f"{key}: {metric} {now} (baseline {was})")
-            elif now < was:
-                falls.append(f"{key}: {metric} {now} (baseline {was})")
+            if compare(now, was):
+                changes.append(f"{key}: {metric} {now} (baseline {was})")
+    return changes
 
+
+def ratchet_problems(counts: dict[str, FileCounts], baseline: Baseline) -> list[str]:
+    """Report counts above the baseline and new files that violate naming rules."""
+    rises = _count_changes(counts, baseline, operator.gt)
     legacy = set(baseline.legacy_names)
     refused = sorted(k for k in counts if refused_name(k) and k not in legacy)
     strays = [k for k in refused if _in_contract_dir(k)]
     new_names = [k for k in refused if not _in_contract_dir(k)]
-    gone_names = sorted(legacy - set(counts))
 
     problems: list[str] = []
     if rises:
@@ -637,19 +641,28 @@ def ratchet_problems(counts: dict[str, FileCounts], baseline: Baseline) -> list[
             "New test file(s) named for a review round or a PR/issue number — "
             "name the file for the behaviour it covers:\n  " + "\n  ".join(new_names)
         )
+    return problems
+
+
+def ratchet_improvements(
+    counts: dict[str, FileCounts], baseline: Baseline
+) -> list[str]:
+    """Report lower counts and removed legacy names that ``--lower`` can record."""
+    falls = _count_changes(counts, baseline, operator.lt)
+    gone_names = sorted(set(baseline.legacy_names) - counts.keys())
+    improvements: list[str] = []
+    command = "`uv run python scripts/test_quality_scan.py --lower`"
     if falls:
-        problems.append(
-            "Test-quality counts fell below the baseline — good. Please lower the "
-            "baseline to bank it (`uv run python scripts/test_quality_scan.py "
-            "--lower`):\n  " + "\n  ".join(falls)
+        improvements.append(
+            f"Test-quality counts fell. You can lower the baseline with {command}.\n  "
+            + "\n  ".join(falls)
         )
     if gone_names:
-        problems.append(
-            "Legacy names no longer in the tree — please lower the baseline by "
-            "dropping them from legacy_names (`--lower` does it):\n  "
+        improvements.append(
+            f"You can drop these missing files from legacy_names with {command}.\n  "
             + "\n  ".join(gone_names)
         )
-    return problems
+    return improvements
 
 
 def lowered(counts: dict[str, FileCounts], baseline: Baseline) -> Baseline:
@@ -708,8 +721,10 @@ def main(argv: list[str] | None = None) -> int:
         BASELINE_PATH.write_text(render_baseline(lowered(counts, load_baseline())))
         return 0
     if args.check:
-        problems = ratchet_problems(counts, load_baseline())
-        print("\n\n".join(problems) or "test-quality ratchet: clean")
+        baseline = load_baseline()
+        problems = ratchet_problems(counts, baseline)
+        messages = problems or ratchet_improvements(counts, baseline)
+        print("\n\n".join(messages) or "test-quality ratchet: clean")
         return 1 if problems else 0
     print(
         json.dumps({k: c.nonzero() for k, c in counts.items() if c.nonzero()}, indent=2)

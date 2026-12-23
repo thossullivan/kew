@@ -208,12 +208,14 @@ tracked in #1764.
 over every test file and compares, per file, the count of interaction-only
 tests, patches of code the file is testing, source-text tests, skip/xfail
 markers and imports from other `test_*.py` modules with
-`kew/ratchets/test_quality.json`. A count above the ledger fails, naming the
-file and the count; a count below it fails too, asking you to bank the fall
-with `uv run python scripts/test_quality_scan.py --lower` (which only ever
-lowers). A new test file named for a review round (`test_round*`,
-`test_w42_round*`) or a PR/issue number is refused — name it for the
-behaviour it covers.
+`kew/ratchets/test_quality.json`. The check fails when a count exceeds its
+recorded value. Unlisted counts start at zero. The check also rejects new
+test files named for a review round (`test_round*`, `test_w42_round*`) or a
+PR or issue number. Name each test file for the behaviour it covers.
+
+Lower counts and removed legacy names pass without a ledger edit.
+To keep those improvements, run `uv run python scripts/test_quality_scan.py --lower`
+from `kew/`. This command only lowers counts and removes obsolete legacy names.
 
 `--initial` writes the first ledger from the tree as it stands, and refuses to
 run while a ledger exists. It records the starting point; it is never the way
