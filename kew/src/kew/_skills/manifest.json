@@ -17,10 +17,10 @@
     {
       "name": "security-guard",
       "kind": "hook",
-      "version": 24,
+      "version": 25,
       "source": "_templates/security-guard.sh",
       "target": ".claude/hooks/security-guard.sh",
-      "sha256": "4f0e335c3b9823930aa76297df5926be1ea090fc31b953ec3d38542de02fe7ef",
+      "sha256": "5982f357e256b41f0423f0864860c219aca32360dcfd7fee66fcd51467314024",
       "previous_sha256": [
         "570052fa6946cb7d752d1b1eb26022e16c15f9b73198d80337f65e5308399f9d",
         "41b52bda33730e8113c714eef9a60bec48d9b85be1514cfb422204b16eb4df52",
@@ -45,7 +45,8 @@
         "62cee649667beb6d8245cd3b5ad10894052b6abcdce1a97113e351f3ca5965bf",
         "a214b8758ec64e64bb19cdfba636081dfb6d8c26d4baed8df1ec5e0864fd3878",
         "71df00ec07b74002293a78ca83cd4a9715b6e930ee82c31e4beaff70db5df767",
-        "c4c19d04ee12efca0ec46f69d117ec5c5924f970d7b702aa90063301e4a38bc0"
+        "c4c19d04ee12efca0ec46f69d117ec5c5924f970d7b702aa90063301e4a38bc0",
+        "4f0e335c3b9823930aa76297df5926be1ea090fc31b953ec3d38542de02fe7ef"
       ]
     },
     {

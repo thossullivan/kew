@@ -20,6 +20,29 @@
 # quote handling, so it is denied) are outside it. Those shapes require a shell parser,
 # which this denylist is not.
 
+ALLOWED_BRANCH_PREFIX="agent/issue-"
+PROTECTED_BASE_BRANCH="main"
+EXTRA_PREFIX_PATTERNS=(
+# EXTRA_PREFIX_PATTERNS
+)
+EXTRA_EXACT_PATTERNS=(
+# EXTRA_EXACT_PATTERNS
+)
+
+if [ -z "${KEW_GUARD_FORCE_BASH:-}" ] && command -v kew-boundary >/dev/null 2>&1; then
+    GUARD_ARGS=(
+        --allowed-branch-prefix "$ALLOWED_BRANCH_PREFIX"
+        --protected-base-branch "$PROTECTED_BASE_BRANCH"
+    )
+    for pattern in "${EXTRA_PREFIX_PATTERNS[@]}"; do
+        GUARD_ARGS+=(--extra-prefix "$pattern")
+    done
+    for pattern in "${EXTRA_EXACT_PATTERNS[@]}"; do
+        GUARD_ARGS+=(--extra-exact "$pattern")
+    done
+    exec kew-boundary guard "${GUARD_ARGS[@]}"
+fi
+
 INPUT=$(cat)
 
 # --- Fail CLOSED when jq is unavailable ---
@@ -126,7 +149,7 @@ PREFIX_PATTERNS=(
     "echo \$GH_TOKEN"
     "sh -c "
     "bash -c "
-# EXTRA_PREFIX_PATTERNS
+    "${EXTRA_PREFIX_PATTERNS[@]}"
 )
 
 # --- Exact patterns: block the exact command but not subpaths ---
@@ -138,7 +161,7 @@ EXACT_PATTERNS=(
     # `env` alone dumps the whole environment; `env VAR=val cmd` is also caught
     # ("env "* below). Exact form covers the bare dump the prefix list missed.
     "env"
-# EXTRA_EXACT_PATTERNS
+    "${EXTRA_EXACT_PATTERNS[@]}"
 )
 
 # Check for pipe-to-shell patterns in the full command (S3, S4)
@@ -592,8 +615,6 @@ check_segment() {
         if [ -n "$actual_root" ] && command -v realpath >/dev/null 2>&1; then
             actual_root=$(realpath "$actual_root" 2>/dev/null || printf '%s' "$actual_root")
         fi
-        ALLOWED_BRANCH_PREFIX="agent/issue-"
-        PROTECTED_BASE_BRANCH="main"
         assigned_branch=""
         case "${AGENT_ASSIGNED_BRANCH:-}" in
             ""|main|master|refs/heads/main|refs/heads/master|"$PROTECTED_BASE_BRANCH"|"refs/heads/$PROTECTED_BASE_BRANCH") ;;
