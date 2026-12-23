@@ -1501,6 +1501,88 @@
       ]
     },
     {
+      "command": "kew govern review",
+      "path": [
+        "govern",
+        "review"
+      ],
+      "help": "Review a branch or pull request offline; block on findings with --no-shadow.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--base"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--head"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--repo-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--item"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--pr-url"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--candidate-id"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--satisfied"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--shadow",
+            "--no-shadow"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--record"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew govern shadow-policy",
       "path": [
         "govern",

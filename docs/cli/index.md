@@ -49,7 +49,7 @@ Options:
 | [`kew approve`](approve.md) | Release a needs-approval hold (records approval_granted). |
 | [`kew deny`](approve.md) | Deny a needs-approval hold (records approval_declined; parks the issue). |
 | [`kew verify`](verify.md) | Run the merge verification on a host and record what it returned. |
-| [`kew govern`](govern.md) | Standalone governance boundary: classify risk tiers, verify offline proof receipts, evaluate shadow policies, and publish untrusted workspaces. |
+| [`kew govern`](govern.md) | Standalone governance boundary: classify risk tiers, verify offline proof receipts, evaluate shadow policies, publish untrusted workspaces, and review a branch or pull request. |
 | [`kew shadow`](shadow.md) | Inspect passive shadow-mode targets and counterfactual promotion readiness reports. |
 
 ## Epics

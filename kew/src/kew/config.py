@@ -2602,6 +2602,7 @@ class PolicyTiersConfig(BaseModel):
                 "kew/src/kew/test_integrity.py",
                 "kew/src/kew/cli/govern.py",
                 "kew/src/kew/govern_publish.py",
+                "kew/src/kew/govern_review.py",
                 "specs/**/*.lean",
                 "specs/**/*.rtl",
                 "specs/**/*.tla",
