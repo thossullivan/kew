@@ -128,6 +128,7 @@ These commands take `--json` and print one JSON document on stdout:
 | `kew govern classify --json` | Risk tier, integrity flags, and proof-bundle eligibility |
 | `kew govern verify --json` | Offline `proof-receipt/0.1` verification verdict |
 | `kew govern shadow-policy --json` | Passive counterfactual policy evaluation |
+| `kew govern publish --json` | Certification or publication of an untrusted workspace |
 | `kew skills list --json` | Installed agent skills |
 
 `kew dispatch --json`, `kew run --json` and `kew review --json` print one

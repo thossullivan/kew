@@ -77,7 +77,7 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-ActorType = Literal["human", "policy", "agent"]
+ActorType = Literal["human", "policy", "agent", "operator"]
 
 _audit_repo: str | None = None
 _audit_policy_hash: str | None = None

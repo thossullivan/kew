@@ -541,6 +541,14 @@ cover is recorded once per head as `drive_merge_declined` - `epic`, `pr`,
 A verify host the drive cannot reach is recorded once per outage as
 `drive_verify_host_unreachable` - `host`, `detail` and `local_fallback`.
 
+## Standalone publication {#standalone-publication}
+
+[`kew govern publish --record`](cli/govern.md#kew-govern-publish) appends one
+`govern_publish` event per verdict: actor type `operator`, with the id the acting
+person has elsewhere in this log. `item_id` is the `--item` value. The payload is
+the command's [JSON document](cli/govern.md#publish-json) without `recorded`. A
+held or refused workspace is recorded too, and no payload holds a credential.
+
 ## Drive restarts {#drive-restarts}
 
 A [`kew drive`](cli/drive.md) that takes the drive lock from a holder that did
