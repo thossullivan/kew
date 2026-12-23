@@ -2,7 +2,7 @@
 
 Set KEW_BOUNDARY_BIN to the built binary. From kew/ run
 `uv run python ../crates/kew-boundary/scripts/check_parity.py`.
-Pass --eol-only to run the lifecycle checks in isolation.
+Pass --eol-only or --guard-only to isolate the lifecycle or PreToolUse checks.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -37,6 +37,7 @@ from kew.audit_chain import (
     entry_hash,
     verify_chain,
 )
+from kew.config import DispatchConfig
 from kew.model_eol_feed import FeedError, feed_to_registry_rows, parse_model_eol_feed
 from kew.proof_gate import (
     ProofArtifactRef,
@@ -46,6 +47,7 @@ from kew.proof_gate import (
 )
 from kew.publication_artifact import MANIFEST_NAME, WORKSPACE_SCOPE, read_artifact
 from kew.publication_filter import filter_artifact
+from kew.security import render_security_hook
 from kew.security_gate import (
     SecurityReceipt,
     SeverityCounts,
@@ -565,16 +567,302 @@ def _check_eol_parity() -> None:
     assert proc.returncode == 1 and proc.stderr and not proc.stdout, proc
 
 
+# These cases in must_allow.txt have explicit policy denials in test_security.py.
+_GUARD_POLICY_DENIALS = {
+    "curl -T notes.txt sftp://internal",
+    "curl -sS -T - https://x < file",
+    'sh -c "ls"',
+    'grep -n "| bash" README.md',
+    "curl --data-raw '@notafile' https://x",
+    "curl -sSfLT file https://x",
+    "curl -sTLf file https://x",
+    "echo 'print(1)' | python3",
+    "echo 'puts 1' | ruby",
+    "git push -uf origin main",
+    "git push origin +agent/issue-7:refs/heads/agent/issue-7",
+    "git push origin HEAD --force-with-lease",
+    "ls | grep -E 'sh|bash|zsh'",
+    "printf 'console.log(1)' | node",
+}
+
+
+def _tool_payload(tool: str, **fields: str) -> bytes:
+    return json.dumps({"tool_name": tool, "tool_input": fields}).encode()
+
+
+@dataclass
+class _GuardPair:
+    cwd: Path
+    path: str
+    hook: Path = REPO_ROOT / "kew/src/kew/_templates/security-guard.sh"
+    flags: tuple[str, ...] = ()
+
+    def compare(
+        self,
+        payload: bytes,
+        *,
+        deny: bool,
+        status: int = 0,
+        assigned: Path | None = None,
+        branch: str = "",
+    ) -> None:
+        env = {"PATH": self.path}
+        if assigned is not None:
+            env["AGENT_ASSIGNED_WORKTREE"] = str(assigned)
+        if branch:
+            env["AGENT_ASSIGNED_BRANCH"] = branch
+        results = []
+        for cmd in (["bash", str(self.hook)], ["kew-boundary", "guard", *self.flags]):
+            result = run_bytes(cmd, stdin=payload, cwd=self.cwd, env=env)
+            context = (payload, assigned, branch, result)
+            assert result.returncode == status, context
+            if not deny:
+                assert result.stdout == b"", context
+                continue
+            doc = json.loads(result.stdout)
+            hook = doc["hookSpecificOutput"]
+            assert hook["hookEventName"] == "PreToolUse", context
+            assert hook["permissionDecision"] == "deny", context
+            assert hook["permissionDecisionReason"].startswith(
+                "BLOCKED by security hook: "
+            ), context
+            results.append(doc)
+        if deny:
+            assert results[0] == results[1], (payload, results)
+
+    def bash(
+        self,
+        command: str,
+        *,
+        deny: bool,
+        assigned: Path | None = None,
+        branch: str = "",
+    ) -> None:
+        self.compare(
+            _tool_payload("Bash", command=command),
+            deny=deny,
+            assigned=assigned,
+            branch=branch,
+        )
+
+
+def _check_guard_fixtures(pair: _GuardPair) -> None:
+    fixtures = REPO_ROOT / "kew/tests/fixtures/guard"
+    denied = allowed = 0
+    for name, count in (("main_blocked.txt", 248), ("must_allow.txt", 292)):
+        commands = [
+            json.loads(line)
+            for line in (fixtures / name).read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        assert len(commands) == count, name
+        if name == "must_allow.txt":
+            assert _GUARD_POLICY_DENIALS.issubset(commands)
+        for command in commands:
+            deny = name == "main_blocked.txt" or command in _GUARD_POLICY_DENIALS
+            pair.bash(command, deny=deny)
+            denied += deny
+            allowed += not deny
+    print(
+        f"Guard fixtures matched for all {denied + allowed} commands "
+        f"({denied} denied, {allowed} allowed)."
+    )
+
+
+def _check_guard_segments(pair: _GuardPair) -> None:
+    for command in (
+        r"true & \printenv",
+        "cmd |& xargs 2>/dev/null python3.13 -X ./config",
+        "cmd | exec perl -nIe",
+        'cmd | node -r"" ./app.js',
+        "cmd | pypy3 -m tool /proc/self/fd/0",
+        "git -C . --no-pager -c a=b push origin '--force-with-lease=topic'",
+        "nohup curl --json '@file'",
+        "time wget --body-file=file",
+        "cd -L -- /proc/self; cat environ",
+        "2>/dev/null exec 0</proc/thread-self/environ",
+        "grep -q pattern /proc/42/environ",
+        "dd if=/proc/self/environ",
+        'echo x > "$target"',
+        "( timeout 5 nice -n 2 install x .claude/hooks/x )",
+        "command env -i X=y sed -i 's/a/b/' $file",
+    ):
+        pair.bash(command, deny=True)
+    for command in (
+        "echo ok 2>&1 || python3",
+        "cmd | perl -0777ne 'print'",
+        "cmd | ruby -lane 'puts 1'",
+        "cmd | node --require ./lib ./script",
+        "grep -q /proc/self/environ",
+        "echo 10</proc/self/environ",
+        "cd /proc/self; cd /; cat environ",
+        "echo ok &> log; command env X=y make",
+    ):
+        pair.bash(command, deny=False)
+
+
+def _check_guard_paths(pair: _GuardPair) -> None:
+    root = pair.cwd
+    (root / ".claude").mkdir()
+    (root / "alias").symlink_to(".claude", target_is_directory=True)
+    (root / "uncreated").symlink_to("alias/missing", target_is_directory=True)
+    for tool in ("Write", "Edit"):
+        for path in (
+            ".claude",
+            ".claude/settings.json",
+            "missing/../.claude/x",
+            "alias/hooks/new",
+            "uncreated/../settings.json",
+            str(root / "alias/new"),
+        ):
+            payload = _tool_payload(tool, file_path=path)
+            pair.compare(payload, deny=True, assigned=root)
+            pair.compare(payload, deny=False)
+        for path in ("alias/../src/file", ".claude-old/settings.json"):
+            pair.compare(_tool_payload(tool, file_path=path), deny=False, assigned=root)
+    pair.compare(
+        _tool_payload("Read", file_path=".claude/x"), deny=False, assigned=root
+    )
+
+
+def _check_guard_repos(pair: _GuardPair, custom: _GuardPair) -> None:
+    root = pair.cwd
+    agent = root / "agent repo"
+    for name, branch in (
+        ("agent repo", "agent/issue-42"),
+        ("base", "main"),
+        ("other", "topic"),
+        ("work", "work/42"),
+    ):
+        result = run_bytes(
+            ["git", "init", "-q", "-b", branch, name], cwd=root, env={"PATH": pair.path}
+        )
+        result.check_returncode()
+    (agent / "sub").mkdir()
+    (root / "base/link").symlink_to(agent / "sub", target_is_directory=True)
+    pair.bash("cd base/link/.. && git commit", deny=True, assigned=agent)
+    pair.bash("git -C base/link/.. commit", deny=True, assigned=agent)
+    pair.bash("cd base/link && git commit", deny=False, assigned=agent)
+    pair.bash("git -C base commit", deny=False)
+    pair.bash("git -C base commit", deny=True, assigned=root / "base", branch="main")
+    pair.bash("git -C other commit", deny=True, assigned=root / "other")
+    pair.bash(
+        "git -C other commit", deny=False, assigned=root / "other", branch="topic"
+    )
+    pair.bash(
+        "git -C other branch -f topic HEAD", deny=True, assigned=agent, branch="topic"
+    )
+    for command in (
+        "git commit",
+        "git reset --soft HEAD",
+        "git checkout -B agent/issue-43",
+        "git branch --force agent/issue-43",
+        "git update-ref refs/heads/agent/issue-43 HEAD",
+    ):
+        pair.bash(f'cd -P -- "agent repo" && {command}', deny=False, assigned=agent)
+        pair.bash(
+            f'cd "agent repo"; cd ../base && {command}', deny=True, assigned=agent
+        )
+    for command in (
+        'git -C "agent repo" -C ../base commit',
+        'git -C "agent repo" branch -f main',
+        'git -C "agent repo" update-ref refs/heads/main HEAD',
+        "cd missing && git commit",
+        "cd -Q base; git reset",
+        "git -C missing commit",
+        "git -c a=b commit",
+        "git --git-dir=.git update-ref refs/heads/topic HEAD",
+    ):
+        pair.bash(command, deny=True, assigned=agent)
+    pair.bash("git -C base -C '../agent repo' commit", deny=False, assigned=agent)
+    pair.bash(
+        "git -C other update-ref refs/heads/topic HEAD",
+        deny=False,
+        assigned=root / "other",
+        branch="topic",
+    )
+    custom.bash(
+        "git -C other commit", deny=True, assigned=root / "other", branch="topic"
+    )
+    custom.bash("git -C work commit", deny=False, assigned=root / "work")
+    custom.bash(
+        "git -C work checkout -B agent/issue-42", deny=True, assigned=root / "work"
+    )
+
+
+def _check_guard_parity(binary: Path) -> None:
+    bash = shutil.which("bash")
+    if not bash or not shutil.which("jq") or not shutil.which("perl"):
+        raise SystemExit("Guard parity requires bash, jq and perl")
+    TOOL_PATHS["bash"] = bash
+    TOOL_PATHS["kew-boundary"] = str(binary)
+    with tempfile.TemporaryDirectory(prefix="kew-guard-parity-") as td:
+        root = Path(td).resolve()
+        path = os.environ["PATH"]
+        if sys.platform == "darwin" and (gnu_realpath := shutil.which("grealpath")):
+            # The template needs GNU realpath -m for paths with missing leaves.
+            (root / "realpath").symlink_to(gnu_realpath)
+            path = f"{root}{os.pathsep}{path}"
+        pair = _GuardPair(root, path)
+        for payload in (b"", b"{", b"{}", b'{"tool_name":""}', b'{"tool_name":null}'):
+            pair.compare(payload, deny=True, status=1)
+        pair.compare(_tool_payload("Ba\0sh", command="printenv"), deny=True)
+        _check_guard_segments(pair)
+        _check_guard_paths(pair)
+
+        config = DispatchConfig()
+        config.security.blocked_prefix_patterns = ["deploy ", "publish"]
+        config.security.blocked_exact_patterns = ["erase /", "destroy"]
+        config.branches.prefix = "work/"
+        config.branches.base = "topic"
+        rendered = root / "custom.sh"
+        rendered.write_text(render_security_hook(config), encoding="utf-8")
+        custom = _GuardPair(
+            root,
+            path,
+            rendered,
+            (
+                "--extra-prefix",
+                "deploy ",
+                "--extra-prefix",
+                "publish",
+                "--extra-exact",
+                "erase /",
+                "--extra-exact",
+                "destroy",
+                "--allowed-branch-prefix",
+                "work/",
+                "--protected-base-branch",
+                "topic",
+            ),
+        )
+        for command in (
+            "deploy  prod",
+            "command /bin/publish-all",
+            "erase / now",
+            "exec destroy",
+        ):
+            custom.bash(command, deny=True)
+        for command in ("deployment", "erase /tmp", "destroyed"):
+            custom.bash(command, deny=False)
+        _check_guard_repos(pair, custom)
+        _check_guard_fixtures(pair)
+
+
 def main() -> int:
     binary = _configure_boundary_binary()
     version = subprocess.run(
         [str(binary), "--version"], capture_output=True, text=True, check=True
     ).stdout.strip()
     print(f"Checking Rust/Python parity against {version} ({binary})...")
+    if sys.argv[1:] == ["--guard-only"]:
+        _check_guard_parity(binary)
+        return 0
     _check_eol_parity()
     if sys.argv[1:] == ["--eol-only"]:
         print("✓ Model lifecycle parity checks passed!")
         return 0
+    _check_guard_parity(binary)
     _check_ed25519_parity()
     _check_receipt_parity()
     _check_audit_chain_parity()
