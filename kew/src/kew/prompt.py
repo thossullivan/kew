@@ -1,4 +1,4 @@
-"""Prompt template system using Jinja2.
+"""Prompt template system.
 
 Builds the dispatch prompt from a template + context dict.
 Supports three levels: built-in default, append mode, full override.
@@ -11,8 +11,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-from jinja2 import Environment, FileSystemLoader
 
 from kew import _TEMPLATES_DIR
 from kew.config import DispatchConfig
@@ -37,6 +35,7 @@ from kew.prompt_addendum import (
 from kew.prompt_addendum import (
     refuse_custom_template_with_addendum as refuse_custom_template_with_addendum,
 )
+from kew.prompt_template import PromptTemplate
 from kew.runners.protocol import PublicationStyle
 from kew.runtime_names import DOCKER_COMPATIBLE_RUNTIMES
 from kew.sandbox_caps import enforced_memory_cap
@@ -176,9 +175,9 @@ def fence_slot(
 
 
 def fence_vocabulary_filter(sentinel: str) -> Callable[[Any], Any]:
-    """A Jinja ``finalize`` that keeps the fence vocabulary host-only.
+    """A template ``finalize`` that keeps the fence vocabulary host-only.
 
-    Pass it as the ``finalize`` of every prompt Environment that fences with
+    Pass it as the ``finalize`` of every :class:`PromptTemplate` that fences with
     *sentinel*; *sentinel* itself passes through untouched, and so does a
     :class:`FencedSlot`.
     """
@@ -444,16 +443,13 @@ def build_prompt(
 
     if config.prompt.template:
         template_path = Path(config.prompt.template)
-        search_path, name = str(template_path.parent), template_path.name
+        directory, name = template_path.parent, template_path.name
     else:
-        search_path, name = str(_TEMPLATES_DIR), "dispatch.md.j2"
-    env = Environment(
-        loader=FileSystemLoader(search_path),
-        autoescape=False,
-        keep_trailing_newline=True,
-        finalize=fence_vocabulary_filter(str(context["sentinel"])),
+        directory, name = _TEMPLATES_DIR, "dispatch.md.j2"
+    template = PromptTemplate(
+        directory, name, finalize=fence_vocabulary_filter(str(context["sentinel"]))
     )
-    return env.get_template(name).render(**context)
+    return template.render(**context)
 
 
 @dataclass(frozen=True)

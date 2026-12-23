@@ -81,7 +81,7 @@ In `kew run --drain` mode with multiple workers, the full cycle runs continuousl
    - **Acceptance contract (optional)** - on a host-dispatched epic node with `kind = "test"` criteria and no contract yet, a separate `acceptance_author` session runs first (preferring the other model family when configured). It writes `kew/tests/acceptance/test_issue_<N>.py` with one `test_ac<k>` per criterion and nothing else. kew runs each test at the base commit and requires pytest's JUnit report to fail on an `AssertionError`; any other edit, error, or pass refuses and reverts the checkout. On success, kew commits the file as the branch's first commit and records its digest in the ledger (restored automatically on redispatch).
    - **Disputing a contract** - the implementer never edits the contract; it exits with `KEW_NEEDS_HUMAN: acceptance-disputed {json}` to hold the node for a human or [`kew epic acceptance amend`](cli/epic.md#kew-epic-acceptance-amend-amend-a-nodes-acceptance-contract) (each amendment writes an attested `acceptance_amended` audit event).
    - **Containment boundary** - because authoring and red-at-base pytest execute agent-written code on the host, a contained dispatch of a node that still needs an unauthored contract refuses up front; dispatch once on the host (or with `dangerously_skip_containment = true`) to record the contract, after which contained dispatches restore it.
-4. **Prompt** - build a Jinja2 prompt from the issue body, its recorded acceptance criteria, complexity labels, and your config
+4. **Prompt** - build a prompt from the issue body, its recorded acceptance criteria, complexity labels, and your config
 5. **Execute** - spawn the resolved runner with its governed command, timeout, budget controls, and security posture. Before this, the [approval gate](configuration.md#approval) estimates cost and either confirms or holds the issue.
 6. **Stream** - parse the runner's structured events in real time, showing tool use, token counts, and progress
 7. **Retry** - if the agent exits with a retriable code, back off and retry (with `--resume` to reuse session context)
@@ -1180,7 +1180,8 @@ included-plan value, not a native bill.
 
 ## Prompt system
 
-The dispatch prompt is built from a Jinja2 template with configurable sections:
+The dispatch prompt is built from a template with configurable sections. A
+custom one uses kew's [template syntax](configuration.md#prompt-template-syntax):
 
 - **Safety rules** - branch protection, no secrets
 - **Execution strategy** - TDD workflow, subagent delegation for plans

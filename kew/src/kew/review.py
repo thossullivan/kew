@@ -16,8 +16,6 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from jinja2 import Environment, FileSystemLoader
-
 from kew import _TEMPLATES_DIR
 from kew.behavior_declarations import (
     DeclarationRequest,
@@ -72,6 +70,7 @@ from kew.prompt_addendum import (
     profile_version_id,
 )
 from kew.prompt_refusals import record_prompt_refusal
+from kew.prompt_template import PromptTemplate
 from kew.pseudo_epics import external_pr_item_id
 from kew.publication import (
     PUBLICATION_CONFIGURATION_REFUSAL,
@@ -459,7 +458,7 @@ def build_review_prompt(
     proposal: DeclarationRequest | None = None,
     profile_addendum: ProfileAddendum | None = None,
 ) -> str:
-    """Build the review prompt from Jinja2 template and context.
+    """Build the review prompt from its template and context.
 
     Args:
         conflict_info: If set, prepend conflict resolution instructions.
@@ -499,13 +498,9 @@ def build_review_prompt(
             body=guard_untrusted(c.body, sentinel),
         )
         grouped.setdefault(row.path, []).append(row)
-    env = Environment(
-        loader=FileSystemLoader(str(_TEMPLATES_DIR)),
-        autoescape=False,
-        keep_trailing_newline=True,
-        finalize=fence_vocabulary_filter(sentinel),
+    template = PromptTemplate(
+        _TEMPLATES_DIR, "review.md.j2", finalize=fence_vocabulary_filter(sentinel)
     )
-    template = env.get_template("review.md.j2")
     return template.render(
         pr_number=pr_number,
         issue_number=issue_number,

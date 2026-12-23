@@ -61,7 +61,7 @@ commit_prefix = {{COMMIT_PREFIX}}
 # co_author = ""
 
 [prompt]
-# template = ""              # Custom Jinja2 template path
+# template = ""              # Custom prompt template path
 # append = ""                # Extra instructions appended to prompt
 include_safety_rules = true
 include_execution_strategy = true

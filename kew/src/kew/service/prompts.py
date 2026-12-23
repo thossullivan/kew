@@ -10,7 +10,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from jinja2 import TemplateError
 from pydantic import BaseModel, Field
 
 from kew.config import DispatchConfig, PromptConfig
@@ -19,6 +18,7 @@ from kew.prompt_addendum import (
     PromptConfigurationError,
     refuse_custom_template_with_addendum,
 )
+from kew.prompt_template import PromptTemplateError
 from kew.review_contract import (
     ReviewerPromptReadError,
     ReviewerPromptText,
@@ -291,7 +291,7 @@ def _refused_render(
     rendered = _render(role, renderers, base)
     if isinstance(error, PromptConfigurationError):
         refusal = str(error)
-    elif isinstance(error, TemplateError):
+    elif isinstance(error, PromptTemplateError):
         refusal = f"the [prompt] template cannot be rendered: {error}"
     else:
         refusal = (
@@ -302,7 +302,7 @@ def _refused_render(
 
 def _served_refusal(inputs: PreviewInputs, error: Exception) -> bool:
     """Whether *error*, raised rendering *inputs*, is its launch's refusal."""
-    if isinstance(error, (PromptConfigurationError, TemplateError)):
+    if isinstance(error, (PromptConfigurationError, PromptTemplateError)):
         return True
     if isinstance(error, (UnknownPromptRole, PreviewUnavailable)):
         return False

@@ -10,8 +10,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from jinja2 import Environment, FileSystemLoader
-
 from kew import _TEMPLATES_DIR, subprocess_utils
 from kew.audit import (
     DEFAULT_ANCHORS_PATH,
@@ -59,6 +57,7 @@ from kew.prompt_addendum import (
     profile_version_id,
 )
 from kew.prompt_refusals import PromptRefusal, record_prompt_refusal
+from kew.prompt_template import PromptTemplate
 from kew.publication import PublicationMode, select_publication_mode
 from kew.publication_credentials import (
     CREDENTIAL_PUBLICATION_REFUSAL,
@@ -319,13 +318,9 @@ def build_ci_fix_prompt(
     sentinel = make_sentinel()
     ci_log_fenced = fence_untrusted(safe_log, sentinel)
 
-    env = Environment(
-        loader=FileSystemLoader(str(_TEMPLATES_DIR)),
-        autoescape=False,
-        keep_trailing_newline=True,
-        finalize=fence_vocabulary_filter(sentinel),
+    template = PromptTemplate(
+        _TEMPLATES_DIR, "ci-fix.md.j2", finalize=fence_vocabulary_filter(sentinel)
     )
-    template = env.get_template("ci-fix.md.j2")
 
     return template.render(
         pr_number=pr_number,
