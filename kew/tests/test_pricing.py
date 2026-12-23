@@ -548,3 +548,16 @@ def test_build_pricing_overrides_returns_typed_tuples():
     result = build_pricing_overrides(raw)
     assert result is not None
     assert result["my-model"] == (5.0, 25.0)
+
+
+def test_claude_opus_5_6_pricing():
+    """claude-opus-5-6 is priced at $4/M input, $20/M output with cache rates."""
+    assert PRICES["claude-opus-5-6"] == (4.0, 20.0)
+    cost = estimate_cost(
+        "claude-opus-5-6",
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+        cache_read_tokens=1_000_000,
+        cache_creation_tokens=1_000_000,
+    )
+    assert cost == pytest.approx(29.2)
