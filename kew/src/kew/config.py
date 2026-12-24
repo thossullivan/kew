@@ -1276,12 +1276,22 @@ class ProofGateConfig(BaseModel):
     expected_spec_tree_sha256: str | None = None
     require_signature: bool = True
     verifying_keys: dict[str, str] = {}
+    require_artifacts_present: bool = False
+    required_artifact_kinds: list[
+        Literal["video", "screenshot", "trace", "log", "certificate"]
+    ] = []
 
     @field_validator("receipt_path")
     @classmethod
     def relative_receipt_path(cls, value: str) -> str:
         """Restrict the receipt path to a relative file path inside the checkout."""
         return _validate_relative_receipt_path(value, section="verify.proof_gate")
+
+    @field_validator("required_artifact_kinds")
+    @classmethod
+    def unique_required_artifact_kinds(cls, value: list[str]) -> list[str]:
+        """Drop repeated artifact kinds, keeping first-seen order."""
+        return list(dict.fromkeys(value))
 
     @field_validator("allowed_provers")
     @classmethod
@@ -1319,6 +1329,7 @@ class ProofGateConfig(BaseModel):
         "require_zero_unapproved_axioms",
         "require_tree_match",
         "require_signature",
+        "require_artifacts_present",
         mode="before",
     )
     @classmethod

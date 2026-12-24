@@ -1414,6 +1414,135 @@
       ]
     },
     {
+      "command": "kew govern emit-receipt",
+      "path": [
+        "govern",
+        "emit-receipt"
+      ],
+      "help": "Emit a proof-receipt/0.1 bound to a commit, optionally Ed25519-signed.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--kind"
+          ],
+          "is_flag": false,
+          "required": true,
+          "choices": [
+            "formal",
+            "invariant",
+            "behavioral"
+          ]
+        },
+        {
+          "flags": [
+            "--prover"
+          ],
+          "is_flag": false,
+          "required": true,
+          "choices": [
+            "lean4",
+            "kani",
+            "rattle",
+            "antt",
+            "hypothesis",
+            "playwright"
+          ]
+        },
+        {
+          "flags": [
+            "--prover-version"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--toolchain-image-digest"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--target-repo"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--checks-executed"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--failed-checks"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--repo-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--ref"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--artifact"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--artifacts-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--signing-key-env"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--key-id"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--output"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew govern publish",
       "path": [
         "govern",
@@ -1689,6 +1818,13 @@
         {
           "flags": [
             "--tree-sha"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--artifacts-dir"
           ],
           "is_flag": false,
           "required": false

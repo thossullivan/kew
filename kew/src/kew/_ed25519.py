@@ -1,7 +1,10 @@
-"""Pure-Python RFC 8032 Ed25519 signature verification using stdlib SHA-512.
+"""Pure-Python RFC 8032 Ed25519 signing and verification using stdlib SHA-512.
 
-Provides offline Ed25519 verification for signed calibration receipts without
-adding native cryptographic dependencies to the kew wheel.
+Provides offline Ed25519 verification for signed calibration and proof receipts,
+and deterministic signing of receipts an operator emits on a trusted host,
+without adding native cryptographic dependencies to the kew wheel. Signing is
+not constant-time: use it on the operator's own host, never inside a sandbox
+shared with untrusted code.
 """
 
 from __future__ import annotations
@@ -76,6 +79,52 @@ def _point_equal(p1: _Point, p2: _Point) -> bool:
     return (x1 * z2 - x2 * z1) % _P == 0 and (y1 * z2 - y2 * z1) % _P == 0
 
 
+def _encode_point(point: _Point) -> bytes:
+    x, y, z, _ = point
+    z_inv = pow(z, _P - 2, _P)
+    affine_x = (x * z_inv) % _P
+    affine_y = (y * z_inv) % _P
+    return (affine_y | ((affine_x & 1) << 255)).to_bytes(32, "little")
+
+
+def _expand_seed(seed: bytes) -> tuple[int, bytes]:
+    if len(seed) != 32:
+        raise ValueError("Ed25519 seed must be exactly 32 bytes")
+    digest = hashlib.sha512(seed).digest()
+    scalar = int.from_bytes(digest[:32], "little")
+    scalar &= (1 << 254) - 8
+    scalar |= 1 << 254
+    return scalar, digest[32:]
+
+
+def ed25519_public_key(seed: bytes) -> bytes:
+    """Return the 32-byte Ed25519 public key for a 32-byte private *seed*.
+
+    Raises ``ValueError`` when *seed* is not exactly 32 bytes.
+    """
+    scalar, _ = _expand_seed(seed)
+    return _encode_point(_scalar_mult(scalar, _BASE_POINT))
+
+
+def sign_ed25519(seed: bytes, message: bytes) -> bytes:
+    """Return the deterministic 64-byte RFC 8032 Ed25519 signature of *message*.
+
+    Raises ``ValueError`` when *seed* is not exactly 32 bytes.
+    """
+    scalar, prefix = _expand_seed(seed)
+    public_key = _encode_point(_scalar_mult(scalar, _BASE_POINT))
+    nonce = int.from_bytes(hashlib.sha512(prefix + message).digest(), "little") % _L
+    r_bytes = _encode_point(_scalar_mult(nonce, _BASE_POINT))
+    challenge = (
+        int.from_bytes(
+            hashlib.sha512(r_bytes + public_key + message).digest(), "little"
+        )
+        % _L
+    )
+    s = (nonce + challenge * scalar) % _L
+    return r_bytes + s.to_bytes(32, "little")
+
+
 def verify_ed25519_python(public_key: bytes, message: bytes, signature: bytes) -> bool:
     """Verify a raw 64-byte Ed25519 signature in pure Python using stdlib SHA-512."""
     if len(public_key) != 32 or len(signature) != 64:
@@ -106,4 +155,9 @@ def verify_ed25519(public_key: bytes, message: bytes, signature: bytes) -> bool:
     return verify_ed25519_python(public_key, message, signature)
 
 
-__all__ = ["verify_ed25519", "verify_ed25519_python"]
+__all__ = [
+    "ed25519_public_key",
+    "sign_ed25519",
+    "verify_ed25519",
+    "verify_ed25519_python",
+]

@@ -2,9 +2,9 @@
 
 `kew govern` exposes kew's trust-boundary primitives directly so external
 orchestrators, agent teams, and pilot repositories can classify risk tiers,
-verify offline proof receipts, run shadow-policy checks, publish an untrusted
-workspace, and review a branch or pull request without routing dispatch through
-`kew run` or `kew epic`.
+emit and verify offline proof receipts, run shadow-policy checks, publish an
+untrusted workspace, and review a branch or pull request without routing
+dispatch through `kew run` or `kew epic`.
 
 ```text
 Usage: kew govern [OPTIONS] COMMAND [ARGS]...
@@ -12,6 +12,7 @@ Usage: kew govern [OPTIONS] COMMAND [ARGS]...
 Commands:
   classify       Classify a branch's risk tier, integrity flags, and proof-bundle eligibility.
   verify         Verify an offline proof-receipt/0.1 artifact against [verify.proof_gate].
+  emit-receipt   Emit a proof-receipt/0.1 bound to a commit, optionally Ed25519-signed.
   shadow-policy  Evaluate a branch against candidate policy tiers passively in shadow mode.
   publish        Certify an untrusted workspace against a trusted base; push it with --push.
   review         Review a branch or pull request offline; block on findings with --no-shadow.
@@ -42,16 +43,107 @@ proofs satisfy that tier's merge policy. Exits `0` when auto-merge eligible,
 Usage: kew govern verify [OPTIONS]
 
 Options:
-  --receipt PATH   Path to a proof-receipt/0.1 JSON file (defaults to verify.proof_gate.receipt_path).
-  --repo-dir PATH  Repository directory for tree-hash binding.  [default: .]
-  --tree-sha TEXT  Explicit expected 64-hex tree sha256.
-  --json           Print one JSON document on stdout.
+  --receipt PATH        Path to a proof-receipt/0.1 JSON file (defaults to verify.proof_gate.receipt_path).
+  --repo-dir PATH       Repository directory for tree-hash binding.  [default: .]
+  --tree-sha TEXT       Explicit expected 64-hex tree sha256.
+  --artifacts-dir PATH  Directory the receipt's artifact paths resolve under; each must match its
+                        sha256 (defaults to --repo-dir when require_artifacts_present is set).
+  --json                Print one JSON document on stdout.
 ```
 
 Evaluates an offline Ed25519-verifiable `proof-receipt/0.1` artifact (Lean 4,
 Kani, Rattle/AnTT, Hypothesis, or Playwright) against `[verify.proof_gate]`
 without network access or executing candidate code. Exits `0` on pass, `1` on
 refusal, and `2` when `[verify.proof_gate]` is unconfigured or unreadable.
+`kew govern verify-receipt` is the same command.
+
+With `--artifacts-dir`, every artifact the receipt names is checked by content.
+Its `path` must be relative with no `..` segment, every directory under
+`--artifacts-dir` and the file itself are opened without following symlinks, the
+file must be a regular file, and its SHA-256 must equal the receipt's `sha256`.
+The artifacts directory itself may be a symlink. Each failure adds one reason
+and one `artifact_failures` entry (`<reason>:<path>`) to the verdict:
+
+| Reason | Meaning |
+| --- | --- |
+| `artifact_missing` | No file at the path |
+| `artifact_path_unsafe` | Absolute path, `..` segment, symlink, or not a regular file |
+| `artifact_sha256_mismatch` | The file's bytes differ from the receipt |
+| `artifacts_root_missing` | `require_artifacts_present` is set but no artifacts directory was given |
+| `required_artifact_kind_missing` | A kind in `required_artifact_kinds` is absent from the receipt |
+
+Two `[verify.proof_gate]` keys control artifacts:
+
+```toml
+[verify.proof_gate]
+receipt_path = ".kew/behavioral-receipt.json"
+allowed_provers = ["playwright"]
+require_artifacts_present = true          # check artifact files; --artifacts-dir defaults to --repo-dir
+required_artifact_kinds = ["video"]       # any of video, screenshot, trace, log, certificate
+
+[verify.proof_gate.verifying_keys]
+pw-ci-v1 = "<64-hex Ed25519 public key>"
+```
+
+## kew govern emit-receipt
+
+```text
+Usage: kew govern emit-receipt [OPTIONS]
+
+Options:
+  --kind [formal|invariant|behavioral]  What the proof establishes.  [required]
+  --prover [lean4|kani|rattle|antt|hypothesis|playwright]
+                                        Prover or test runner that produced it.  [required]
+  --prover-version TEXT                 Version of the prover.  [required]
+  --toolchain-image-digest TEXT         Digest of the container image the prover ran in.  [required]
+  --target-repo TEXT                    owner/name of the proven repository.  [required]
+  --checks-executed INTEGER RANGE [x>=0]  Checks the prover ran.  [required]
+  --failed-checks INTEGER RANGE [x>=0]    Checks that failed.  [default: 0]
+  --repo-dir PATH                       Repository whose tree the receipt binds.  [default: .]
+  --ref TEXT                            Commit the receipt binds.  [default: HEAD]
+  --artifact TEXT                       kind:relpath of a video, screenshot, trace, log or certificate
+                                        under --artifacts-dir; repeatable.
+  --artifacts-dir PATH                  Directory --artifact paths resolve under (defaults to --repo-dir).
+  --signing-key-env TEXT                Environment variable holding the 64-hex Ed25519 private seed.
+  --key-id TEXT                         verifier_key_id the signature is bound to.
+  --output PATH                         Write the receipt here instead of stdout.
+  --json                                Print one JSON document on stdout.
+```
+
+Writes a `proof-receipt/0.1` for a UX, end-to-end, property or formal run that
+finished on the operator's host, so `kew govern verify` and
+`kew-boundary verify-receipt --kind proof` can check it later. The receipt binds
+`--ref` by commit SHA and by the same tree SHA-256 `kew govern verify` computes,
+leaving out `verify.proof_gate.receipt_path` (or the `--output` path inside the
+repository when no proof gate is configured). Each `--artifact` is hashed with
+the same no-symlink rules `verify` applies.
+
+The private key is never taken on the command line: `--signing-key-env` names an
+environment variable holding the 32-byte Ed25519 seed as 64 hex characters, and
+`--key-id` names the `verifying_keys` entry that verifies it. Without both, the
+receipt is unsigned, and a gate with `require_signature = true` (the default)
+refuses it.
+
+**Example**
+
+```bash
+KEW_PROOF_SEED="$(cat ~/.config/kew/proof-seed.hex)" kew govern emit-receipt \
+  --kind behavioral --prover playwright --prover-version 1.52.0 \
+  --toolchain-image-digest sha256:... --target-repo example/demo \
+  --checks-executed 6 --artifacts-dir test-results \
+  --artifact video:approval-flow.webm --artifact trace:approval-flow.zip \
+  --signing-key-env KEW_PROOF_SEED --key-id pw-ci-v1 \
+  --output .kew/behavioral-receipt.json --json
+kew govern verify --artifacts-dir test-results
+```
+
+Without `--output` the receipt is printed on stdout. With `--json` one document
+is printed instead: `schema` (`1`), `output`, `signed`, `verifier_key_id`,
+`public_key_hex` (put this in `verifying_keys`), `receipt_sha256`, and the
+`receipt` itself. The command exits `0` once the receipt is written, and `2`,
+writing nothing, when the signing variable is unset or malformed, only one of
+`--signing-key-env` and `--key-id` is given, an artifact is missing or unsafe,
+or `--ref` does not resolve.
 
 ## kew govern shadow-policy
 
