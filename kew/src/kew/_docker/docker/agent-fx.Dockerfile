@@ -20,7 +20,6 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && \
     curl \
     git \
     iptables \
-    jq \
     nftables \
     procps \
     && rm -rf /var/lib/apt/lists/*
@@ -63,6 +62,25 @@ RUN arch="$(dpkg --print-architecture)" && \
     chmod 0755 /usr/local/bin/uv /usr/local/bin/uvx && \
     rm -f /tmp/uv.tar.gz && \
     /usr/local/bin/uv --version
+
+# --- kew-boundary (static musl Rust verifier, pinned v2.2.0) ---
+RUN arch="$(dpkg --print-architecture)" && \
+    case "$arch" in \
+        amd64) target=linux-x86_64; \
+            sha=830fd265bbf7aa0ce38f4563abe74faf9f87fa0c88e940ee02d283d1c727c81b ;; \
+        arm64) target=linux-aarch64; \
+            sha=18b4688dbba9e4cee314ea125bb3116b87ad8a9aff5f8323df862b3f0f05ba58 ;; \
+        *) echo "no kew-boundary build is pinned for $arch" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL -o /tmp/kew-boundary.tar.gz \
+        "https://github.com/thossullivan/kew/releases/download/v2.2.0/kew-boundary-$target.tar.gz" && \
+    if ! printf '%s  %s\n' "$sha" /tmp/kew-boundary.tar.gz | sha256sum --check --status; then \
+        echo 'the kew-boundary archive does not match its pinned SHA-256' >&2; exit 1; \
+    fi && \
+    tar -xzf /tmp/kew-boundary.tar.gz -C /usr/local/bin --no-same-owner kew-boundary && \
+    chmod 0755 /usr/local/bin/kew-boundary && \
+    rm -f /tmp/kew-boundary.tar.gz && \
+    /usr/local/bin/kew-boundary --version
 
 # --- Non-root user + agent-owned workdir ---
 RUN useradd -m -s /bin/bash -u 1001 agent \

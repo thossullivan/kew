@@ -323,7 +323,7 @@ def test_every_remote_install_input_is_pinned_by_digest(
             ), (path, run.checked)
         after = run.calls[run.calls.index(curls[-1]) + 1 :]
         assert after[0][0] == "sha256sum", after
-    assert downloaded == 2
+    assert downloaded == 3
     assert "deb.nodesource.com" not in dockerfile.read_text()
 
 
@@ -357,6 +357,16 @@ def test_the_uv_step_refuses_an_unpinned_architecture(
     run = _run_step(tmp_path, _step(dockerfile, "uv"), arch="riscv64")
     assert run.returncode != 0
     assert "no uv build is pinned for riscv64" in run.stderr
+    assert not run.ran("curl")
+
+
+@pytest.mark.parametrize("dockerfile", _AGENT_IMAGE_DOCKERFILES, ids=_ids)
+def test_the_kew_boundary_step_refuses_an_unpinned_architecture(
+    tmp_path: Path, dockerfile: Path
+) -> None:
+    run = _run_step(tmp_path, _step(dockerfile, "kew-boundary"), arch="riscv64")
+    assert run.returncode != 0
+    assert "no kew-boundary build is pinned for riscv64" in run.stderr
     assert not run.ran("curl")
 
 

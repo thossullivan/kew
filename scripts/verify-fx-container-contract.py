@@ -182,13 +182,8 @@ for proto in openai-chat-completions anthropic-messages openai-responses; do
   for auth in '{"type":"bearer","env":"KEW_FX_API_KEY"}' '{"type":"none"}'; do
     FX_HOME=$(mktemp -d)
     export FX_HOME
-    jq -n \
-      --arg protocol "$proto" \
-      --arg base_url "http://127.0.0.1:9/v1" \
-      --argjson auth "$auth" \
-      '{providers: {"kew-proxy": {
-        protocol: $protocol, base_url: $base_url, auth: $auth
-      }}}' \
+    printf '{"providers":{"kew-proxy":{"protocol":"%s","base_url":"http://127.0.0.1:9/v1","auth":%s}}}\n' \
+      "$proto" "$auth" \
       >"$FX_HOME/settings.json"
     fx status --json >/dev/null
     rm -rf "$FX_HOME"

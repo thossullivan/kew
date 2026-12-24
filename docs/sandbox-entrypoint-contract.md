@@ -266,10 +266,10 @@ extract-artifact.sh <base-commit> <output-dir>
 - The producer **MUST NOT** carry anything that is not a regular file at
   `100644` or `100755`. It drops them rather than refusing the whole
   publication; this is belt, not braces - the host refuses those modes as well.
-- The image **MUST** provide `git`, `jq` and `sha256sum`. The reference producer
-  is POSIX-ish bash for exactly this reason: the kew-agent image has no
-  `python3`, and `jq` is what makes path escaping correct for the one input that
-  is entirely attacker-controlled.
+- The image **MUST** provide `git`, `kew-boundary` (or `jq` + `sha256sum` when
+  running the Bash fallback). The reference agent images install the static
+  `kew-boundary` binary at `/usr/local/bin/kew-boundary` so artifact extraction
+  and security-guard hook evaluation run natively without `jq` or `python3`.
 - Nothing in the image is trusted to produce an honest artifact. The host
   re-hashes every blob, refuses unreferenced content, and re-verifies on every
   read - so tampering after extraction is caught, not assumed away.
@@ -493,7 +493,7 @@ elements.
 
 **Image layout** (`docker/agent.Dockerfile`):
 
-- `debian:bookworm-slim`, pinned by digest for reproducibility.
+- `debian:trixie-slim`, pinned by digest for reproducibility.
 - Non-root user `agent`, **uid 1001** - the uid the tmpfs `HOME` mount is
   pinned to. The Dockerfile and `AGENT_HOME` / `_AGENT_UID` in
   `kew/src/kew/sandbox.py` must be kept in sync; a mismatch makes `/home/agent`
@@ -502,9 +502,10 @@ elements.
   is usable even when `/work` is not a bind mount.
 - Preinstalled tooling so agents do not re-download it into the bind-mounted
   checkout every dispatch: `git`, `curl`, `ca-certificates`, `procps`
-  (`ps`), `jq` (the security-guard hook parses its payload with it and fails
-  closed without it), Node.js 22 + `npm`, `uv` in `/usr/local/bin`, and the
-  Claude Code CLI.
+  (`ps`), `nftables`, `iptables`, `kew-boundary` in `/usr/local/bin` (handles
+  `security-guard.sh` hook payloads and workspace artifact extraction natively
+  without `jq` or Node.js), `uv` in `/usr/local/bin`, and the native Claude
+  Code CLI.
 - `ENTRYPOINT ["/usr/local/bin/kew-agent-entrypoint"]`, `WORKDIR /work`, and no
   baked credentials - ever.
 
