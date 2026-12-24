@@ -2069,3 +2069,53 @@ Every verification appends one `verify_completed` [audit](audit.md) event - ref
 sha, base sha and ref, host, exit code, seconds, whether `ui-check` ran, and the
 outcome - whether it passed, failed, or never finished. See
 [`kew verify`](cli/verify.md) for what the job itself runs.
+
+## `[policy]` {#policy}
+
+Declarative risk-tier rules (`[policy.tiers]`) and offline pre-review policy
+enforcement (`[policy] enforce`). Risk tiers are computed deterministically by
+the host from the `base...head` diff and test/spec integrity signals without
+network calls, model calls, or repository git hooks.
+
+```toml
+[policy]
+enforce = false               # true to fail closed in pre-review on integrity defects
+
+[shadow.policy]
+enabled = false               # true to record passive shadow observations before enforcing
+```
+
+- **`enforce`** (default `false`) - opt-in live enforcement of `[policy]` risk
+  tiers and offline `kew govern review` findings in the pre-review gate
+  (`policy_gate`). Keeping it `false` preserves existing repository behavior:
+  the gate never blocks review. When set to `true`:
+  - High-severity test and formal-spec integrity defects (`verdict =
+    "NEEDS_CHANGES"`, such as `changed_expected`, `asserts_removed`,
+    `skip_added`, `tests_removed`, `raises_loosened`, `formal_spec_modified`,
+    or `formal_cheat_added`) fail closed in the pre-review gate with
+    file-and-line findings before any reviewer launches.
+  - Clean `critical`-tier changes (`merge_mode = "human_required"` with no
+    high-severity integrity defects) are marked `human_review_required = true`
+    and `blocked = false`, so they proceed to human review rather than
+    deadlocking in remediation loops.
+- **`[policy.tiers]`** - path patterns, required proofs, and `merge_mode`
+  (`"standing_rule"` or `"human_required"`) for `routine`, `elevated`, and
+  `critical` tiers, plus `formal_spec_paths` (default `["**/*.lean",
+  "**/*.rtl", "**/*.tla"]`). The built-in `critical.paths` list protects
+  governance, sandbox, security, audit, and policy enforcement modules
+  (including `kew/src/kew/policy_enforcement.py`).
+
+### Graduating from shadow mode to live enforcement
+
+1. **Observe passively:** leave `[policy] enforce = false` and set
+   `[shadow.policy] enabled = true`. During pre-review, kew evaluates the
+   offline policy on each head and appends a `policy` observation to
+   `shadow-observations.jsonl` without blocking review.
+2. **Score counterfactuals:** settle merged or reverted PR outcomes with
+   `kew shadow settle --pr-url <url> --outcome <clean_merge|reverted|closed>`
+   and inspect `kew shadow report --kind policy` until the promotion gate
+   reports `READY` with zero false passes.
+3. **Graduate to live enforcement:** set `[policy] enforce = true` in
+   `kew.toml`. Pre-review now blocks `NEEDS_CHANGES` integrity defects fail
+   closed while allowing clean `human_required` changes through to human
+   review.

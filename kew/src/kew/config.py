@@ -2599,6 +2599,7 @@ class PolicyTiersConfig(BaseModel):
                 "kew/src/kew/security*.py",
                 "kew/src/kew/risk_tier.py",
                 "kew/src/kew/proof_gate.py",
+                "kew/src/kew/policy_enforcement.py",
                 "kew/src/kew/test_integrity.py",
                 "kew/src/kew/cli/govern.py",
                 "kew/src/kew/govern_publish.py",
@@ -2625,6 +2626,7 @@ class PolicyConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
+    enforce: bool = False
     tiers: PolicyTiersConfig = Field(default_factory=PolicyTiersConfig)
 
 
