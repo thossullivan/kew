@@ -25,6 +25,7 @@ from typing import Annotated, TypeGuard
 import typer
 
 from kew import subprocess_utils, work_dirs
+from kew._boundary import boundary_status
 from kew.audit import DEFAULT_ANCHORS_PATH, default_anchors_path, newest_anchor_age
 from kew.audit_chain import Anchor, parse_anchors
 from kew.cli._apps import doctor_app
@@ -149,6 +150,7 @@ CHECK_IDS: tuple[str, ...] = (
     "shadow-db",
     "route-live",
     "runner-quota",
+    "boundary-verifier",
 )
 
 _OK = CheckStatus.OK
@@ -1807,6 +1809,31 @@ def _check_project_config() -> None:
     )
 
 
+def _check_boundary_verifier() -> str | None:
+    """Report whether the native Rust ``kew-boundary`` verifier is active."""
+    info = boundary_status()
+    if info["backend"] == "rust" and info["version"]:
+        _record(
+            "boundary-verifier",
+            _OK,
+            f"native {info['version']} active at {info['path']}",
+        )
+        return None
+    if info["backend"] == "rust":
+        summary = f"kew-boundary at {info['path']} did not answer --version"
+    else:
+        summary = "Python fallback verifier active; kew-boundary is not on PATH"
+    _record(
+        "boundary-verifier",
+        _WARN,
+        summary,
+        hint="kew boundary install fetches the SHA-256-verified release binary "
+        "into ~/.local/bin; that directory must be on PATH",
+        fix="kew boundary install",
+    )
+    return "native kew-boundary verifier is not active"
+
+
 def _check_editable_install() -> str | None:
     warning = check_editable_staleness()
     if warning is None:
@@ -2191,6 +2218,7 @@ def _check_groups(
         (("shadow-db",), lambda: _check_shadow_db(db_path)),
         (("route-live",), lambda: _check_route_live(db_path, config)),
         (("runner-quota",), lambda: _check_runner_quota(db_path)),
+        (("boundary-verifier",), _check_boundary_verifier),
     ]
 
 

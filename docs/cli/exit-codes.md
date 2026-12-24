@@ -33,6 +33,7 @@ Normal successful writes, exports, and clean shutdowns return `0`.
 | `attach` | Stream read successfully | — | Missing run or log; configuration failure |
 | `audit` | Intact chain, including empty log; successful export or anchor | Tamper, anchor, or policy findings | Missing or unreadable ledger or anchors; configuration failure |
 | `backup` | Archive written | — | Missing database; configuration failure |
+| `boundary` | Status reported; binary installed and answered `--version` | Install refused: malformed checksum file, missing checksum entry, SHA-256 mismatch, oversized or unsafe archive, or a binary that fails `--version` | Unsupported platform; no release version; download or file read failed; install path exists without `--force` |
 | `canary` | Every requested runner passed | Runner verification drift | Runner unavailable or incomplete check without drift; configuration failure |
 | `ci-fix` | Successful dispatch; no CI repair needed | Reported dispatch failure | PR lookup query failure; unavailable CI logs; Preparation failure; configuration failure |
 | `cleanup` | No orphaned states or stale records | Orphaned states found or repaired; stale records repaired | Issue query failure; invalid reset target; configuration failure |

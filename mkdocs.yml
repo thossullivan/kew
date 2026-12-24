@@ -121,6 +121,7 @@ nav:
       - setup: cli/setup.md
       - config: cli/config.md
       - doctor: cli/doctor.md
+      - boundary: cli/boundary.md
       - health: cli/health.md
       - skills: cli/skills.md
       - schema: cli/schema.md

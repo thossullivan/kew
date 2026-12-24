@@ -87,6 +87,18 @@ def _editable_install_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+def _native_boundary_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Give unrelated doctor tests a real ``kew-boundary`` executable to find."""
+    shim = tmp_path / "boundary-bin" / "kew-boundary"
+    shim.parent.mkdir()
+    shim.write_text('#!/bin/sh\necho "kew-boundary 0.1.0"\n', encoding="utf-8")
+    shim.chmod(0o755)
+    monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "kew-boundary", str(shim))
+
+
 def _image_row(repository: str, tag: str, identity: str, size: str) -> str:
     return "\t".join(json.dumps(value) for value in (repository, tag, identity, size))
 
@@ -2057,6 +2069,7 @@ _PINNED_CHECK_IDS = (
     "shadow-db",
     "route-live",
     "runner-quota",
+    "boundary-verifier",
 )
 _RESULT_FIELDS = {"id", "status", "summary", "hint", "fix", "details", "warnings"}
 _HUMAN_SUMMARY_PREFIX = "kew doctor: "

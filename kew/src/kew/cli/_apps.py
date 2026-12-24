@@ -71,3 +71,6 @@ govern_app = typer.Typer(
         "run shadow checks."
     )
 )
+boundary_app = typer.Typer(
+    help="Report and install the native kew-boundary verifier binary."
+)
