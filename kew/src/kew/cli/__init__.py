@@ -42,6 +42,7 @@ from kew.canary import CanaryReport, RunnerOutcome
 from kew.ci_fix import CI_FIX_CANNOT_RUN, CI_FIX_QUERY_FAILED, dispatch_ci_fix
 from kew.cli import json_result
 from kew.cli._apps import (
+    boundary_app,
     config_app,
     delegate_app,
     doctor_app,
@@ -304,6 +305,7 @@ app.add_typer(merge_app, name="merge")
 app.add_typer(run_request_app, name="run-request")
 app.add_typer(shadow_app, name="shadow")
 app.add_typer(govern_app, name="govern")
+app.add_typer(boundary_app, name="boundary")
 
 report_app = typer.Typer(
     help="Outcome-linked spend reports and the evidence-pack export."
@@ -4630,6 +4632,7 @@ def restore(
     )
 
 
+from kew.cli import boundary as _boundary_cmds  # noqa: E402,F401
 from kew.cli import config as _config_cmds  # noqa: E402,F401
 from kew.cli import delegate as _delegate_cmds  # noqa: E402,F401
 from kew.cli import doctor as _doctor_cmds  # noqa: E402,F401

@@ -70,6 +70,7 @@ Options:
 | [`kew setup`](setup.md) | Create labels and directories; the guard hook and AGENTS.md block on request. |
 | [`kew config`](config.md) | Show effective runtime configuration and winning sources. |
 | [`kew doctor`](doctor.md) | Run local environment diagnostics. |
+| [`kew boundary`](boundary.md) | Report the active verifier backend and install the SHA-256-verified native `kew-boundary` binary. |
 | [`kew health`](health.md) | Attest the control plane is functioning: meter, budgets, audit, runner. |
 | [`kew skills`](skills.md) | Install and maintain kew's shipped agent skills and security-guard hook. |
 | [`kew schema`](schema.md) | Print every visible command, its options, and exit codes as JSON. |

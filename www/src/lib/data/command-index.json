@@ -260,6 +260,70 @@
       ]
     },
     {
+      "command": "kew boundary install",
+      "path": [
+        "boundary",
+        "install"
+      ],
+      "help": "Install the SHA-256-verified native kew-boundary binary.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--version"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--dest"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--from-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--force"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "kew boundary status",
+      "path": [
+        "boundary",
+        "status"
+      ],
+      "help": "Show which verifier backend is active: native Rust or the Python fallback.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew canary",
       "path": [
         "canary"
