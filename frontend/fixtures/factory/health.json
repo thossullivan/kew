@@ -156,5 +156,11 @@
     }
   ],
   "loops": { "pursuing": 1, "stale": 0 },
-  "fleet": { "stopped": false, "pending": 0, "reason": "" }
+  "fleet": { "stopped": false, "pending": 0, "reason": "" },
+  "governance": {
+    "boundary_backend": "rust",
+    "boundary_version": "kew-boundary 2.2.0",
+    "policy_enforce": false,
+    "shadow_policy": { "settled_observations": 7, "false_passes": 0, "promotion_ready": false }
+  }
 }

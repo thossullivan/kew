@@ -437,6 +437,22 @@ export type HealthSweep = {
   last_attempt_age_s?: number | null;
 };
 
+/** Which verifier checks receipts, and how the risk-tier policy is applied. */
+export type HealthGovernance = {
+  /** `rust` when `kew-boundary` is installed, else the built-in `python` verifier. */
+  boundary_backend: string;
+  /** What `kew-boundary --version` prints; `null` for `python`, or when it did not answer. */
+  boundary_version: string | null;
+  /** `[policy] enforce`. */
+  policy_enforce: boolean;
+  shadow_policy: {
+    settled_observations: number;
+    /** Settled changes the candidate policy would have merged that were reverted or closed. */
+    false_passes: number;
+    promotion_ready: boolean;
+  };
+};
+
 export type Health = {
   checked_at: string;
   observed_window_days: number;
@@ -452,6 +468,8 @@ export type Health = {
   watchers: HealthWatcher[];
   loops: { pursuing: number; stale: number };
   fleet: { stopped: boolean; pending: number; reason: string };
+  /** Optional for an older `kew serve`. */
+  governance?: HealthGovernance;
 };
 
 /** One environment variable, by NAME. No surface ever carries its value. */

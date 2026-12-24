@@ -32,6 +32,7 @@
     credentialWords,
     emptyKind,
     fieldValueLabel,
+    governanceRows,
     loopsNote,
     healthHeadline,
     healthWarnings,
@@ -108,11 +109,13 @@
   const runners = $derived(health?.runners ?? []);
   const drivers = $derived(health?.drivers ?? []);
   const watchers = $derived(health?.watchers ?? []);
+  const governance = $derived(health?.governance ? governanceRows(health.governance) : []);
   const envVars = $derived(env?.vars ?? []);
 
   const shownRuntimes = $derived(runtimes.filter((r) => keep(runtimeState(r))));
   const shownImages = $derived(images.filter((i) => keep(imageState(i))));
   const shownLanes = $derived(lanes.filter((l) => keep(postureState(l))));
+  const shownGovernance = $derived(governance.filter((row) => keep(row.state)));
   const shownRunners = $derived(runners.filter((r) => keep(runnerState(r))));
   const shownDrivers = $derived(drivers.filter((d) => keep(driverState(d))));
   const shownWatchers = $derived(watchers.filter((w) => keep(watcherState(w))));
@@ -385,6 +388,33 @@
       {/each}
     {/if}
   </section>
+
+  <!-- An older `kew serve` reports no governance, and the page then says nothing. -->
+  {#if health?.governance}
+    <section id="governance" aria-label="Governance" class="flex flex-col scroll-mt-8">
+      <SectionHead label="Governance" note="who verifies receipts, and whether policy blocks" />
+      {#if shownGovernance.length === 0}
+        <p class="py-4 text-13 text-text-3">{emptyLine(governance.length, 0, 'governance reading')}</p>
+      {:else}
+        {#each shownGovernance as row (row.label)}
+          <div class={idRow} data-governance-row>
+            <span class="text-13 text-text-1">{row.label}</span>
+            <span class="min-w-0 text-13 text-text-2 wrap-anywhere">{row.detail}</span>
+            <span class="flex justify-end">
+              <StatusMark
+                kind={STATE_MARK[row.state]}
+                vocabulary="run"
+                word
+                label={row.word}
+                size={12}
+                class="text-11"
+              />
+            </span>
+          </div>
+        {/each}
+      {/if}
+    </section>
+  {/if}
 
   <section id="runners" aria-label="Runners" class="flex flex-col scroll-mt-8">
     <SectionHead label="Runners and credentials" note="names only — no value is ever read" />

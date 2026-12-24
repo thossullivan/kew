@@ -3,9 +3,10 @@ plus ``/api/readiness``, the ``kew doctor`` checks as JSON.
 
 Both routes are read-only, sit behind ``read_guard``, and make no GitHub call:
 the tracker reading is whatever the serve sweep already cached in the ledger,
-and the host probes (container runtime, image presence) sit behind the reader's
-TTL cache, which the sweep warms. A tab left open on ``/health`` therefore costs
-one SQLite read per refresh and nothing else.
+and the host probes (container runtime, image presence, native verifier) sit
+behind the reader's TTL cache, which the sweep warms. A tab left open on
+``/health`` therefore costs one SQLite read and one read of the shadow journal
+per refresh.
 
 Neither response carries the value of any environment variable. Credentials and
 env vars travel as ``{name, set}`` — ``tests/test_serve_api_health.py`` exports a
@@ -86,7 +87,7 @@ def _epic_pollers(request: Request) -> int | None:
 
 @health_router.get("", dependencies=[Depends(read_guard)])
 def get_health(request: Request) -> dict[str, Any]:
-    """Can the factory work? Runtimes, images, posture, runners, daemons."""
+    """Can the factory work? Runtimes, images, posture, runners, daemons, governance."""
     with request.app.state.store_factory() as store:
         return health_reader(request).read(
             store,

@@ -12,7 +12,8 @@ observed at all is ``None`` — never ``False``.
 
 **No GitHub call per request.** The tracker reading is the one the serve sweep
 already cached in the ledger (``github_rate_limit``). The probes that touch the
-host — the container runtime, the image list — are behind :class:`ProbeCache`.
+host — the container runtime, the image list, the native verifier — are behind
+:class:`ProbeCache`.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
+from kew._boundary import boundary_status
 from kew.drive_heartbeat import DriveHeartbeat, read_drive_heartbeat
 from kew.epic_archive import archived_epic_refs, epic_is_retired
 from kew.runners.registry import runner_required_credentials
@@ -56,6 +58,12 @@ from kew.service.epics import (
     read_driver_waiting,
     reconciled_epic_snapshots,
     waiting_is_fresh,
+)
+from kew.shadow import (
+    KIND_POLICY,
+    compute_shadow_report,
+    load_shadow_observations,
+    shadow_journal_path,
 )
 
 if TYPE_CHECKING:
@@ -143,6 +151,7 @@ class HealthProbes:
     runtime_present: Callable[[str], bool | None] = _probe_runtime
     image_present: Callable[[str, str], bool | None] = _probe_image
     env_set: Callable[[str], bool] = _probe_env
+    boundary: Callable[[], dict[str, Any]] = boundary_status
 
 
 class ProbeCache:
@@ -177,11 +186,16 @@ class ProbeCache:
             ("image", runtime, ref), lambda: self._probes.image_present(runtime, ref)
         )
 
+    def boundary(self) -> dict[str, Any]:
+        return self._cached(("boundary",), self._probes.boundary)
+
     def env_set(self, name: str) -> bool:
         return self._probes.env_set(name)
 
     def warm(self, config: DispatchConfig) -> None:
         """Refresh every probe this config's lanes will be asked about."""
+        self._values.pop(("boundary",), None)
+        self.boundary()
         sandbox = config.sandbox
         for runtime in SUPPORTED_RUNTIMES:
             self._values.pop(("runtime", runtime), None)
@@ -726,6 +740,7 @@ def assemble_health(
         "watchers": _watcher_rows(config, store, moment, epic_pollers),
         "loops": _loop_counts(store),
         "fleet": _fleet(store),
+        "governance": _governance(config, probe_cache),
     }
 
 
@@ -784,6 +799,38 @@ def _fleet(store: Any) -> dict[str, Any]:
         "stopped": status.stopped,
         "pending": status.pending,
         "reason": (stopped or {}).get("reason", "") if stopped else "",
+    }
+
+
+def _shadow_policy(logging_dir: str) -> dict[str, Any]:
+    """Promotion evidence from the policy shadow journal.
+
+    A journal that is absent or cannot be read is no evidence: zero settled
+    observations, and not ready.
+    """
+    try:
+        observations = load_shadow_observations(shadow_journal_path(logging_dir))
+    except (OSError, ValueError, OverflowError, RecursionError) as exc:
+        _logger.warning(
+            "health: shadow journal could not be read: %s", type(exc).__name__
+        )
+        observations = []
+    report = compute_shadow_report(observations, kind=KIND_POLICY)
+    return {
+        "settled_observations": report.settled_observations,
+        "false_passes": report.false_passes,
+        "promotion_ready": report.promotion_ready,
+    }
+
+
+def _governance(config: DispatchConfig, cache: ProbeCache) -> dict[str, Any]:
+    """Which verifier checks receipts, and whether the risk tiers are enforced."""
+    boundary = cache.boundary()
+    return {
+        "boundary_backend": boundary["backend"],
+        "boundary_version": boundary["version"],
+        "policy_enforce": config.policy.enforce,
+        "shadow_policy": _shadow_policy(config.logging.dir),
     }
 
 

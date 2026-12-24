@@ -454,6 +454,7 @@ Sections, each with its own anchor:
 | Container runtimes | Which runtimes this build can drive, which one `[sandbox] runtime` selects, and whether it is on the host - beside the runtimes your last week of runs actually recorded. |
 | Agent images | Each runner's image, where the ref comes from (`[sandbox] images.<runner>`, the legacy `image`, or unmapped), whether it is present locally, and whether any lane routes to it. |
 | Posture by lane | Per dispatch lane and for the `[review]` lane: the containment dispatch itself resolves, the egress boundary, and whether a real credential is present or only a placeholder. |
+| Governance (`#governance`) | Which verifier checks receipts (`rust` for an installed `kew-boundary`, with its version, or the built-in `python` one), whether `[policy] enforce` is on (`enforced`) or not (`shadow`), and the policy shadow evidence: settled observations, false passes, and whether it is ready to promote. A shadow journal that is missing or unreadable reads as no evidence. Never counted as down. |
 | Runners and credentials | Binary on PATH, version, and each credential **name** the runner declares with whether it is set. Never a value. |
 | Trackers | The GitHub reading the serve sweep cached (auth, scopes, remaining core quota) and whether Linear is configured. The page makes no GitHub call of its own. |
 | Daemons | The serve sweep's cadence and heartbeat, the delegation watcher, the SSE fan-out, and the loop counts. |
