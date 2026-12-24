@@ -1,4 +1,4 @@
-"""The merge gate's static checks and ui-checks, run on a head before review.
+"""Run configured checks against the pull request head before review.
 
 This step runs those gates before any reviewer launches:
 
@@ -8,12 +8,13 @@ This step runs those gates before any reviewer launches:
 
 Both run inside the approved image with no credentials and no network, never on
 the host: mypy loads the plugins the candidate's ``pyproject.toml`` names, so
-the static command executes candidate code. Without a container the step does
-not run and the head goes to review.
+the static command executes candidate code. Without a container these two
+checks skip. The offline receipt and policy gates run independently.
 
 **Host git never reads a tree a container wrote.**
 
-**A failure counts against the head only when the base passes.**
+Static and UI failures count against the head only when the base passes.
+Receipt gates also reject modified failing receipts and new failure reasons.
 
 With ``[verify] held_out_before_review`` the step also runs the merge
 verify's **held-out** phase on the merge candidate, on the verify host
@@ -48,7 +49,12 @@ from pathlib import Path
 from typing import Literal
 
 from kew import work_dirs
-from kew.config import DispatchConfig, EvalGateConfig, SecurityGateConfig
+from kew.config import (
+    DispatchConfig,
+    EvalGateConfig,
+    ProofGateConfig,
+    SecurityGateConfig,
+)
 from kew.credential_surface import redact_credentials
 from kew.eval_gate import (
     EVAL_GATE_NAME,
@@ -78,6 +84,12 @@ from kew.policy_enforcement import (
     evaluate_policy_enforcement,
     format_policy_enforcement_findings,
     record_policy_shadow_observation,
+)
+from kew.proof_gate import (
+    PROOF_GATE_NAME,
+    ProofGateVerdict,
+    evaluate_proof_gate_bytes,
+    format_proof_gate_findings,
 )
 from kew.public_log import public_line
 from kew.review_contract import PRE_REVIEW_GATE_LOCATION, GateFinding
@@ -129,6 +141,7 @@ MERGE_GATE = "merges with the base"
 HELD_OUT_GATE = "held-out base tests on the merge candidate"
 EVAL_GATE_GATE = EVAL_GATE_NAME
 SECURITY_GATE_GATE = SECURITY_GATE_NAME
+PROOF_GATE_GATE = PROOF_GATE_NAME
 POLICY_GATE_GATE = POLICY_GATE_NAME
 
 STATIC_HALF = "static"
@@ -136,6 +149,7 @@ UI_HALF = "ui_check"
 HELD_OUT_HALF = "held_out"
 EVAL_GATE_HALF = "eval_gate"
 SECURITY_GATE_HALF = "security_gate"
+PROOF_GATE_HALF = "proof_gate"
 POLICY_GATE_HALF = "policy_gate"
 _HALVES = (
     STATIC_HALF,
@@ -143,10 +157,17 @@ _HALVES = (
     HELD_OUT_HALF,
     EVAL_GATE_HALF,
     SECURITY_GATE_HALF,
+    PROOF_GATE_HALF,
     POLICY_GATE_HALF,
 )
 _NON_CONTAINED_HALVES = frozenset(
-    {HELD_OUT_HALF, EVAL_GATE_HALF, SECURITY_GATE_HALF, POLICY_GATE_HALF}
+    {
+        HELD_OUT_HALF,
+        EVAL_GATE_HALF,
+        SECURITY_GATE_HALF,
+        PROOF_GATE_HALF,
+        POLICY_GATE_HALF,
+    }
 )
 
 _NOT_RUNNABLE_EXITS = frozenset({126, 127})
@@ -258,6 +279,7 @@ def configured_halves(config: DispatchConfig) -> frozenset[str]:
         (config.verify.held_out_before_review, HELD_OUT_HALF),
         (config.verify.eval_gate is not None, EVAL_GATE_HALF),
         (config.verify.security_gate is not None, SECURITY_GATE_HALF),
+        (config.verify.proof_gate is not None, PROOF_GATE_HALF),
         (config.policy.enforce or config.shadow.policy.enabled, POLICY_GATE_HALF),
     )
     return frozenset(half for enabled, half in flags if enabled)
@@ -600,6 +622,10 @@ def _receipt_gate_halves(
         results.append(
             _security_gate_half(config.verify.security_gate, prepared, now_utc=now_utc)
         )
+    if PROOF_GATE_HALF in halves and config.verify.proof_gate is not None:
+        results.append(
+            _proof_gate_half(config.verify.proof_gate, prepared, now_utc=now_utc)
+        )
     return results
 
 
@@ -704,6 +730,73 @@ def _security_gate_half(
     return _Half(
         SECURITY_GATE_HALF, "skipped", detail=detail, ran=(SECURITY_GATE_GATE,)
     )
+
+
+def _proof_artifacts_root(clone: Path, commit: str, dirs: _Dirs) -> Path:
+    """Stage only the specified commit's files, isolated from the merge candidate."""
+    directory = dirs.new()
+    root = directory / "artifacts"
+    root.mkdir()
+    env = checkout_object_env()
+    env["GIT_INDEX_FILE"] = str(directory / "index")
+    run(["git", "read-tree", commit], cwd=clone, env=env)
+    run(["git", "checkout-index", "--all", f"--prefix={root}/"], cwd=clone, env=env)
+    return root
+
+
+def _proof_gate_half(
+    proof_cfg: ProofGateConfig,
+    prepared: _Prepared,
+    *,
+    now_utc: datetime | None = None,
+) -> _Half:
+    """Compare committed proof receipts using each commit's own tree and one clock."""
+    now = now_utc if now_utc is not None else datetime.now(UTC)
+    ran = (PROOF_GATE_GATE,)
+
+    def evaluate(commit: str, raw: bytes | None) -> ProofGateVerdict:
+        tree_sha = compute_git_tree_sha256(
+            prepared.clone,
+            commit,
+            exclude_paths=(proof_cfg.receipt_path,),
+            env=checkout_object_env(),
+        )
+        with ExitStack() as stack:
+            artifacts_root = None
+            if proof_cfg.require_artifacts_present:
+                artifacts_root = _proof_artifacts_root(
+                    prepared.clone, commit, _Dirs(stack)
+                )
+            return evaluate_proof_gate_bytes(
+                raw,
+                proof_cfg,
+                expected_tree_sha256=tree_sha,
+                now_utc=now,
+                artifacts_root=artifacts_root,
+            )
+
+    head_meta, head_raw = _committed_receipt_bytes(
+        prepared.clone, prepared.head, proof_cfg.receipt_path
+    )
+    head_verdict = evaluate(prepared.head, head_raw)
+    if head_verdict.passed:
+        return _Half(PROOF_GATE_HALF, "passed", ran=ran)
+    base_meta, base_raw = _committed_receipt_bytes(
+        prepared.clone, prepared.base_sha, proof_cfg.receipt_path
+    )
+    base_verdict = evaluate(prepared.base_sha, base_raw)
+    receipt_modified = head_meta != base_meta or head_raw != base_raw
+    new_reasons = set(head_verdict.reasons) - set(base_verdict.reasons)
+    if base_verdict.passed or receipt_modified or new_reasons:
+        findings = format_proof_gate_findings(
+            head_verdict, receipt_path=proof_cfg.receipt_path
+        )
+        return _Half(PROOF_GATE_HALF, "failed", findings, ran=ran)
+    detail = (
+        f"{PROOF_GATE_GATE} fails on base {prepared.base_sha[:12]} as well "
+        f"({', '.join(base_verdict.reasons)})"
+    )
+    return _Half(PROOF_GATE_HALF, "skipped", detail=detail, ran=ran)
 
 
 def _policy_evaluation_error_findings(

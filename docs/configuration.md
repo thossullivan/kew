@@ -2040,6 +2040,39 @@ timeout_seconds = 7200                             # wall-clock ceiling; 0 = unb
     verified offline via kew's pure-Python `_ed25519` verifier (`S < L`).
   - `[verify.security_gate.verifying_keys]` - map of `verifier_key_id` to
     64-hex raw Ed25519 public verifying key.
+- **`[verify.proof_gate]`** (optional, unset by default) - check a committed
+  `proof-receipt/0.1` before review. Kew reads Git objects offline and never
+  runs the candidate's prover or tests on the host. A passing receipt clears
+  this gate immediately. On refusal, kew checks the base using the same timestamp.
+  Kew requests changes if the base passed, the receipt changed, or the head
+  adds a failure reason. Otherwise, kew skips the inherited failure.
+  See [`kew govern verify`](cli/govern.md#kew-govern-verify) to check a receipt locally.
+    - `receipt_path` (required) - repository-relative path to the committed
+      receipt JSON file. Kew adds this path to `merge_gate_paths`.
+    - `allowed_provers` - accept receipts from these provers. The default is
+      `["lean4", "kani", "rattle", "antt", "hypothesis", "playwright"]`.
+    - `min_checks_executed` (default `1`) - minimum number of checks, at least one.
+      Kew rejects failed checks, unsafe proofs, and partial proofs.
+    - `max_proof_age_days` (default `14`) - maximum receipt age in days, at least one.
+      Kew rejects timestamps more than 60 seconds ahead of its clock.
+    - `require_zero_sorry` (default `true`) - reject any `sorry` or `admit` placeholders.
+    - `require_zero_unapproved_axioms` (default `true`) - reject any unapproved axioms.
+    - `require_tree_match` (default `true`) - match `evaluated_tree_sha256` to
+      the commit's tree digest. Kew excludes only `receipt_path` from this digest.
+      If both proof and security gates require tree matches, changing either
+      receipt invalidates the other receipt's digest.
+    - `expected_target_repo` (optional) - require this exact `target_repo` value.
+    - `expected_spec_tree_sha256` (optional) - pin the specification tree digest
+      to 64 lowercase hexadecimal characters.
+    - `require_signature` (default `true`) - require a valid Ed25519 signature
+      from a configured key.
+    - `[verify.proof_gate.verifying_keys]` (default empty) - map each
+      `verifier_key_id` to its 64-character hexadecimal Ed25519 public key.
+    - `required_artifact_kinds` (default `[]`) - require references for each
+      listed kind. Choose from `video`, `screenshot`, `trace`, `log`, and `certificate`.
+    - `require_artifacts_present` (default `false`) - verify every referenced
+      artifact against its SHA-256 digest in the corresponding commit.
+      Paths must name regular files inside the repository without symlinks.
 - **`suite`** (default `"full"`) - which tests a PR's merge verify runs.
   `"full"` runs the whole suite. `"tiered"` runs the test files its change
   selects plus every `policy` test in the two pytest phases, and everything
