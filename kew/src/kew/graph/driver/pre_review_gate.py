@@ -56,6 +56,7 @@ from kew.eval_gate import (
     evaluate_eval_gate_bytes,
     format_eval_gate_findings,
 )
+from kew.govern_review import CouldNotReview
 from kew.graph.driver.merge_queue import touched_gate_paths
 from kew.graph.driver.overlay import DriverStatus
 from kew.held_out_selection import FULL, SELECTED
@@ -71,6 +72,12 @@ from kew.merge_verify import (
     held_out_check_candidate,
     red_on_main,
     run_held_out_check,
+)
+from kew.policy_enforcement import (
+    POLICY_GATE_NAME,
+    evaluate_policy_enforcement,
+    format_policy_enforcement_findings,
+    record_policy_shadow_observation,
 )
 from kew.public_log import public_line
 from kew.review_contract import PRE_REVIEW_GATE_LOCATION, GateFinding
@@ -122,20 +129,25 @@ MERGE_GATE = "merges with the base"
 HELD_OUT_GATE = "held-out base tests on the merge candidate"
 EVAL_GATE_GATE = EVAL_GATE_NAME
 SECURITY_GATE_GATE = SECURITY_GATE_NAME
+POLICY_GATE_GATE = POLICY_GATE_NAME
 
 STATIC_HALF = "static"
 UI_HALF = "ui_check"
 HELD_OUT_HALF = "held_out"
 EVAL_GATE_HALF = "eval_gate"
 SECURITY_GATE_HALF = "security_gate"
+POLICY_GATE_HALF = "policy_gate"
 _HALVES = (
     STATIC_HALF,
     UI_HALF,
     HELD_OUT_HALF,
     EVAL_GATE_HALF,
     SECURITY_GATE_HALF,
+    POLICY_GATE_HALF,
 )
-_NON_CONTAINED_HALVES = frozenset({HELD_OUT_HALF, EVAL_GATE_HALF, SECURITY_GATE_HALF})
+_NON_CONTAINED_HALVES = frozenset(
+    {HELD_OUT_HALF, EVAL_GATE_HALF, SECURITY_GATE_HALF, POLICY_GATE_HALF}
+)
 
 _NOT_RUNNABLE_EXITS = frozenset({126, 127})
 
@@ -190,6 +202,8 @@ class GateOutcome:
     """``(half, why)`` for each half that did not check the head."""
     awaiting_security_certification: bool = False
     """True when only an unmodified security receipt mismatched on tree sha."""
+    human_review_required: bool = False
+    """True when policy enforcement classified the head as human-review-required."""
 
 
 @dataclass(frozen=True)
@@ -208,6 +222,8 @@ class _Half:
     share (a busy verify host, a runtime that refused the launch)."""
     awaiting_security_certification: bool = False
     """True when security_gate failed only on tree_sha256_mismatch unmodified."""
+    human_review_required: bool = False
+    """True when policy_gate classified a clean head as requiring human review."""
 
 
 @dataclass(frozen=True)
@@ -235,19 +251,16 @@ def gate_configured(config: DispatchConfig) -> bool:
 
 
 def configured_halves(config: DispatchConfig) -> frozenset[str]:
-    """The halves the operator configured a command for."""
-    halves = set()
-    if config.commands.static.strip():
-        halves.add(STATIC_HALF)
-    if config.commands.ui_check.strip():
-        halves.add(UI_HALF)
-    if config.verify.held_out_before_review:
-        halves.add(HELD_OUT_HALF)
-    if config.verify.eval_gate is not None:
-        halves.add(EVAL_GATE_HALF)
-    if config.verify.security_gate is not None:
-        halves.add(SECURITY_GATE_HALF)
-    return frozenset(halves)
+    """The halves the operator configured a command or policy for."""
+    flags = (
+        (bool(config.commands.static.strip()), STATIC_HALF),
+        (bool(config.commands.ui_check.strip()), UI_HALF),
+        (config.verify.held_out_before_review, HELD_OUT_HALF),
+        (config.verify.eval_gate is not None, EVAL_GATE_HALF),
+        (config.verify.security_gate is not None, SECURITY_GATE_HALF),
+        (config.policy.enforce or config.shadow.policy.enabled, POLICY_GATE_HALF),
+    )
+    return frozenset(half for enabled, half in flags if enabled)
 
 
 def settled_key(item_id: str, half: str) -> str:
@@ -400,6 +413,8 @@ def run_pre_review_gate(
     pr_body: str | None = None,
     store: RunStore | None = None,
     now_utc: datetime | None = None,
+    item_id: str | None = None,
+    pr_url: str | None = None,
 ) -> GateOutcome:
     """Run the configured gates on *head* that have not settled on it yet.
 
@@ -427,6 +442,17 @@ def run_pre_review_gate(
             with_merge=HELD_OUT_HALF in halves,
         )
         results += _receipt_gate_halves(config, halves, prepared, now_utc=now_utc)
+        if POLICY_GATE_HALF in halves:
+            results.append(
+                _policy_gate_half(
+                    config,
+                    prepared,
+                    repo_root=repo_root,
+                    now_utc=now_utc,
+                    item_id=item_id,
+                    pr_url=pr_url,
+                )
+            )
         if admission is not None:
             stale = partial(_check_image_inputs_changed, config, prepared)
             runner = _Runner(prepared, dirs, admission, stale_image_inputs=stale)
@@ -677,6 +703,90 @@ def _security_gate_half(
     )
     return _Half(
         SECURITY_GATE_HALF, "skipped", detail=detail, ran=(SECURITY_GATE_GATE,)
+    )
+
+
+def _policy_evaluation_error_findings(
+    prepared: _Prepared, detail: str
+) -> tuple[GateFinding, ...]:
+    summary = (
+        f"{POLICY_GATE_GATE} could not evaluate head {prepared.head[:12]} "
+        f"(base {prepared.base_sha[:12]}): {detail}"
+    )
+    return (
+        GateFinding(
+            location=f"{PRE_REVIEW_GATE_LOCATION}:{POLICY_GATE_GATE}",
+            summary=summary,
+            command=POLICY_GATE_GATE,
+            output=detail,
+            check=POLICY_GATE_GATE,
+        ),
+    )
+
+
+def _policy_gate_half(
+    config: DispatchConfig,
+    prepared: _Prepared,
+    *,
+    repo_root: Path,
+    now_utc: datetime | None = None,
+    item_id: str | None = None,
+    pr_url: str | None = None,
+) -> _Half:
+    """Evaluate offline risk-tier and test/spec integrity policy on head."""
+    try:
+        verdict = evaluate_policy_enforcement(
+            prepared.clone,
+            prepared.base_sha,
+            prepared.head,
+            config,
+            item_id=item_id,
+            pr_url=pr_url,
+        )
+    except CouldNotReview as exc:
+        _logger.warning(
+            "pre-review policy gate could not evaluate %s...%s: %s",
+            prepared.base_sha[:12],
+            prepared.head[:12],
+            exc,
+        )
+        if config.policy.enforce:
+            return _Half(
+                POLICY_GATE_HALF,
+                "failed",
+                _policy_evaluation_error_findings(prepared, str(exc)),
+                ran=(POLICY_GATE_GATE,),
+            )
+        return _Half(
+            POLICY_GATE_HALF,
+            "skipped",
+            detail=f"{POLICY_GATE_GATE}: {exc}",
+            settles=False,
+        )
+    if not config.policy.enforce:
+        if config.shadow.policy.enabled:
+            record_policy_shadow_observation(
+                verdict,
+                config,
+                repo_root=repo_root,
+                item_id=item_id,
+                pr_url=pr_url,
+                now_utc=now_utc,
+            )
+        return _Half(
+            POLICY_GATE_HALF,
+            "passed",
+            ran=(POLICY_GATE_GATE,),
+            human_review_required=verdict.human_review_required,
+        )
+    if verdict.blocked:
+        findings = format_policy_enforcement_findings(verdict)
+        return _Half(POLICY_GATE_HALF, "failed", findings, ran=(POLICY_GATE_GATE,))
+    return _Half(
+        POLICY_GATE_HALF,
+        "passed",
+        ran=(POLICY_GATE_GATE,),
+        human_review_required=verdict.human_review_required,
     )
 
 
@@ -1331,6 +1441,7 @@ def _combine(halves: list[_Half]) -> GateOutcome:
         held_out=tuple(chain.from_iterable(half.held_out for half in halves)),
         skipped=tuple((h.name, h.detail) for h in halves if h.kind == "skipped"),
         awaiting_security_certification=_awaiting_security_certification(halves),
+        human_review_required=any(half.human_review_required for half in halves),
     )
 
 
