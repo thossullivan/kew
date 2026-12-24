@@ -425,7 +425,12 @@ PR" and the human approval surface. It is **opt-in**
 
 **How the stage works.** When enabled, a node that opens a PR enters
 `adversarial_review` instead of going straight to `in_review`. The driver
-records the PR head SHA and dispatches a fresh-context, sandboxed reviewer
+records the PR head SHA and runs the configured pre-review gates.
+The [receipt gates](configuration.md#verify) check committed calibration,
+security, and proof receipts offline. The [policy gate](configuration.md#policy)
+can block integrity defects or flag critical changes for human review.
+
+When review can proceed, the driver dispatches a fresh-context, sandboxed reviewer
 against *that recorded SHA* - never the implementing session, and with the
 head-ref auto-load files (`CLAUDE.md`, `.claude/`, `.mcp.json`, …) masked to
 their base-ref copies so code under review can't rewrite the reviewer's own

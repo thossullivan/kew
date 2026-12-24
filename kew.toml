@@ -250,6 +250,9 @@ merge_context_ttl_minutes = 60
 # docs/run-reports.md.
 enabled = true
 
+[policy]
+enforce = true
+
 [verify.security_gate]
 receipt_path = ".kew/security-receipt.json"
 required_suites = [
