@@ -1,22 +1,27 @@
 """`kew govern` command group: standalone governance primitives for any orchestrator.
 
 Exposes kew's risk-tier classification, test/invariant/formal-spec integrity
-analysis, offline proof-receipt verification, counterfactual shadow policy
-evaluation, credential-safe publication of untrusted workspaces, and offline
-review of a branch or pull request without requiring ``kew run`` or
+analysis, offline proof-receipt emission and verification, counterfactual
+shadow policy evaluation, credential-safe publication of untrusted workspaces,
+and offline review of a branch or pull request without requiring ``kew run`` or
 ``kew epic`` to have orchestrated the coding loop.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import os
+import re
 import subprocess
-from dataclasses import asdict
+import tempfile
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast, get_args
 
 import typer
+from pydantic import ValidationError
 
 from kew import cli as _c
 from kew._boundary import boundary_status
@@ -46,7 +51,21 @@ from kew.govern_review import (
     review_range,
 )
 from kew.progress import _error
-from kew.proof_gate import evaluate_proof_gate_bytes
+from kew.proof_gate import (
+    ArtifactKind,
+    ArtifactRefused,
+    ProofArtifactRef,
+    ProofGateVerdict,
+    ProofKind,
+    ProofReceipt,
+    ProverName,
+    artifact_ref_for_file,
+    build_proof_receipt,
+    evaluate_proof_gate_bytes,
+    proof_receipt_bytes,
+    proof_signing_public_key_hex,
+    sign_proof_receipt,
+)
 from kew.risk_tier import classify_change, evaluate_proof_bundle
 from kew.security_gate import compute_git_tree_sha256
 from kew.shadow import (
@@ -217,6 +236,7 @@ def _resolve_tree_sha(
     )
 
 
+@govern_app.command("verify-receipt", hidden=True)
 @govern_app.command("verify")
 def govern_verify(
     receipt: Annotated[
@@ -236,6 +256,17 @@ def govern_verify(
     tree_sha: Annotated[
         str | None,
         typer.Option("--tree-sha", help="Explicit expected 64-hex tree sha256."),
+    ] = None,
+    artifacts_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--artifacts-dir",
+            help=(
+                "Directory the receipt's artifact paths resolve under; each must "
+                "match its sha256 (defaults to --repo-dir when "
+                "require_artifacts_present is set)."
+            ),
+        ),
     ] = None,
     json_output: Annotated[
         bool,
@@ -263,17 +294,297 @@ def govern_verify(
         _error(f"kew govern verify: {exc}")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
 
-    verdict = evaluate_proof_gate_bytes(raw, gate, expected_tree_sha256=expected_tree)
+    if artifacts_dir is None and gate.require_artifacts_present:
+        artifacts_dir = root
+    verdict = evaluate_proof_gate_bytes(
+        raw,
+        gate,
+        expected_tree_sha256=expected_tree,
+        artifacts_root=artifacts_dir.resolve() if artifacts_dir else None,
+    )
+    _print_proof_verdict(verdict, json_output=json_output)
+    raise typer.Exit(SUCCESS_EXIT_CODE if verdict.passed else FINDINGS_EXIT_CODE)
+
+
+def _print_proof_verdict(verdict: ProofGateVerdict, *, json_output: bool) -> None:
     if json_output:
         typer.echo(verdict.model_dump_json(indent=2))
-    else:
-        status = "PASS" if verdict.passed else "FAIL"
-        reasons = ", ".join(verdict.reasons) or "clean"
-        typer.echo(
-            f"Proof gate: {status} ({verdict.prover or 'unknown'}: {reasons}) "
-            f"[verifier={_verifier_label()}]"
+        return
+    status = "PASS" if verdict.passed else "FAIL"
+    reasons = ", ".join(verdict.reasons) or "clean"
+    typer.echo(
+        f"Proof gate: {status} ({verdict.prover or 'unknown'}: {reasons}) "
+        f"[verifier={_verifier_label()}]"
+    )
+    for failure in verdict.artifact_failures:
+        typer.echo(f"Artifact refused: {_printable(failure)}")
+
+
+_SEED_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_ARTIFACT_KINDS: tuple[str, ...] = get_args(ArtifactKind)
+
+
+class _EmitRefused(Exception):
+    """``kew govern emit-receipt`` could not build a receipt; the message says why."""
+
+
+@dataclass(frozen=True)
+class _EmitRequest:
+    """Everything ``kew govern emit-receipt`` needs to build one receipt."""
+
+    root: Path
+    ref: str
+    kind: ProofKind
+    prover: ProverName
+    prover_version: str
+    toolchain_image_digest: str
+    target_repo: str
+    checks_executed: int
+    failed_checks: int
+    artifact_specs: tuple[str, ...]
+    artifacts_root: Path
+    output: Path | None
+
+
+def _signing_seed(env_name: str | None, key_id: str | None) -> bytes | None:
+    """The Ed25519 seed named by *env_name*, or ``None`` when signing is off.
+
+    Raises :class:`_EmitRefused` without echoing the variable's value when the
+    variable is unset or not 64 hex characters, or only one flag is given.
+    """
+    if env_name is None and key_id is None:
+        return None
+    if env_name is None or key_id is None:
+        raise _EmitRefused("--signing-key-env and --key-id must be given together")
+    if not key_id or key_id != key_id.strip():
+        raise _EmitRefused("--key-id must be non-empty without surrounding spaces")
+    value = os.environ.get(env_name, "").strip().lower()
+    if not value:
+        raise _EmitRefused(f"signing key variable {env_name} is unset or empty")
+    if not _SEED_HEX_RE.fullmatch(value):
+        raise _EmitRefused(
+            f"signing key variable {env_name} must hold a 64-hex Ed25519 seed"
         )
-    raise typer.Exit(SUCCESS_EXIT_CODE if verdict.passed else FINDINGS_EXIT_CODE)
+    return bytes.fromhex(value)
+
+
+def _parse_artifact(root: Path, spec: str) -> ProofArtifactRef:
+    kind, sep, relpath = spec.partition(":")
+    if not sep or kind not in _ARTIFACT_KINDS or not relpath:
+        raise _EmitRefused(
+            f"--artifact {spec!r} must be kind:relpath with kind one of "
+            f"{', '.join(_ARTIFACT_KINDS)}"
+        )
+    try:
+        return artifact_ref_for_file(root, cast(ArtifactKind, kind), relpath)
+    except ArtifactRefused as exc:
+        raise _EmitRefused(f"--artifact {spec!r} refused: {exc.reason}") from None
+
+
+def _receipt_exclusion(request: _EmitRequest) -> tuple[str, ...]:
+    """The receipt path left out of the tree hash, matching ``kew govern verify``."""
+    gate = _safe_load_config(request.root).verify.proof_gate
+    if gate is not None:
+        return (gate.receipt_path,)
+    if request.output is not None:
+        target = request.output.resolve()
+        if target.is_relative_to(request.root):
+            return (target.relative_to(request.root).as_posix(),)
+    return ()
+
+
+def _evaluated_commit(request: _EmitRequest) -> tuple[str, str]:
+    try:
+        commit = _git_output(
+            request.root, ["rev-parse", "--verify", f"{request.ref}^{{commit}}"]
+        ).strip()
+        tree = compute_git_tree_sha256(
+            request.root, commit=commit, exclude_paths=_receipt_exclusion(request)
+        )
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise _EmitRefused(f"cannot hash {request.ref}: {exc}") from None
+    return commit, tree
+
+
+def _build_receipt(request: _EmitRequest) -> ProofReceipt:
+    artifacts = [
+        _parse_artifact(request.artifacts_root, spec) for spec in request.artifact_specs
+    ]
+    commit, tree = _evaluated_commit(request)
+    try:
+        return build_proof_receipt(
+            kind=request.kind,
+            prover=request.prover,
+            prover_version=request.prover_version,
+            toolchain_image_digest=request.toolchain_image_digest,
+            target_repo=request.target_repo,
+            evaluated_tree_sha256=tree,
+            target_commit_sha=commit,
+            checks_executed=request.checks_executed,
+            failed_checks=request.failed_checks,
+            artifacts=artifacts,
+        )
+    except ValidationError as exc:
+        fields = ", ".join(str(err["loc"][0]) for err in exc.errors() if err["loc"])
+        raise _EmitRefused(f"invalid receipt fields: {fields}") from None
+
+
+def _write_receipt(path: Path, raw: bytes) -> None:
+    """Atomically replace *path* with *raw*; raises :class:`_EmitRefused`."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    except OSError as exc:
+        raise _EmitRefused(f"cannot write {path}: {exc.strerror}") from None
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, path)
+    except OSError as exc:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise _EmitRefused(f"cannot write {path}: {exc.strerror}") from None
+
+
+def _emit_payload(
+    receipt: ProofReceipt, raw: bytes, *, output: Path | None, seed: bytes | None
+) -> dict[str, object]:
+    return {
+        "schema": 1,
+        "output": str(output) if output is not None else None,
+        "signed": receipt.signature_hex is not None,
+        "verifier_key_id": receipt.verifier_key_id,
+        "public_key_hex": proof_signing_public_key_hex(seed) if seed else None,
+        "receipt_sha256": hashlib.sha256(raw).hexdigest(),
+        "receipt": json.loads(raw),
+    }
+
+
+def _print_emitted(
+    payload: dict[str, object], raw: bytes, *, json_output: bool
+) -> None:
+    if json_output:
+        typer.echo(json.dumps(payload, indent=2))
+    elif payload["output"] is None:
+        typer.echo(raw.decode("utf-8").rstrip("\n"))
+    else:
+        typer.echo(
+            f"Receipt: {payload['output']}\n"
+            f"Signed: {payload['signed']} "
+            f"(key {payload['verifier_key_id'] or 'none'}, "
+            f"public key {payload['public_key_hex'] or 'none'})\n"
+            f"Receipt sha256: {payload['receipt_sha256']}"
+        )
+
+
+@govern_app.command("emit-receipt")
+def govern_emit_receipt(
+    kind: Annotated[
+        ProofKind,
+        typer.Option("--kind", help="What the proof establishes."),
+    ],
+    prover: Annotated[
+        ProverName,
+        typer.Option("--prover", help="Prover or test runner that produced it."),
+    ],
+    prover_version: Annotated[
+        str,
+        typer.Option("--prover-version", help="Version of the prover."),
+    ],
+    toolchain_image_digest: Annotated[
+        str,
+        typer.Option(
+            "--toolchain-image-digest",
+            help="Digest of the container image the prover ran in.",
+        ),
+    ],
+    target_repo: Annotated[
+        str,
+        typer.Option("--target-repo", help="owner/name of the proven repository."),
+    ],
+    checks_executed: Annotated[
+        int,
+        typer.Option("--checks-executed", min=0, help="Checks the prover ran."),
+    ],
+    failed_checks: Annotated[
+        int,
+        typer.Option("--failed-checks", min=0, help="Checks that failed."),
+    ] = 0,
+    repo_dir: Annotated[
+        Path,
+        typer.Option("--repo-dir", help="Repository whose tree the receipt binds."),
+    ] = Path("."),
+    ref: Annotated[
+        str,
+        typer.Option("--ref", help="Commit the receipt binds."),
+    ] = "HEAD",
+    artifact: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--artifact",
+            help=(
+                "kind:relpath of a video, screenshot, trace, log or certificate "
+                "under --artifacts-dir; repeatable."
+            ),
+        ),
+    ] = None,
+    artifacts_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--artifacts-dir",
+            help="Directory --artifact paths resolve under (defaults to --repo-dir).",
+        ),
+    ] = None,
+    signing_key_env: Annotated[
+        str | None,
+        typer.Option(
+            "--signing-key-env",
+            help="Environment variable holding the 64-hex Ed25519 private seed.",
+        ),
+    ] = None,
+    key_id: Annotated[
+        str | None,
+        typer.Option("--key-id", help="verifier_key_id the signature is bound to."),
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", help="Write the receipt here instead of stdout."),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print one JSON document on stdout."),
+    ] = False,
+) -> None:
+    """Emit a proof-receipt/0.1 bound to a commit, optionally Ed25519-signed."""
+    root = repo_dir.resolve()
+    request = _EmitRequest(
+        root=root,
+        ref=ref,
+        kind=kind,
+        prover=prover,
+        prover_version=prover_version,
+        toolchain_image_digest=toolchain_image_digest,
+        target_repo=target_repo,
+        checks_executed=checks_executed,
+        failed_checks=failed_checks,
+        artifact_specs=tuple(artifact or ()),
+        artifacts_root=(artifacts_dir or root).resolve(),
+        output=output,
+    )
+    try:
+        seed = _signing_seed(signing_key_env, key_id)
+        receipt = _build_receipt(request)
+        if seed is not None and key_id is not None:
+            receipt = sign_proof_receipt(receipt, seed=seed, key_id=key_id)
+        raw = proof_receipt_bytes(receipt)
+        if output is not None:
+            _write_receipt(output, raw)
+    except _EmitRefused as exc:
+        _error(f"kew govern emit-receipt: {_printable(str(exc))}")
+        raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
+    payload = _emit_payload(receipt, raw, output=output, seed=seed)
+    _print_emitted(payload, raw, json_output=json_output)
+    raise typer.Exit(SUCCESS_EXIT_CODE)
 
 
 @govern_app.command("shadow-policy")

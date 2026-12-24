@@ -3,22 +3,34 @@
 Reads committed ``proof-receipt/0.1`` JSON bytes (produced by Lean 4, Kani,
 Rattle/AnTT, Hypothesis, or Playwright verify containers) and evaluates them
 offline against ``[verify.proof_gate]`` thresholds without network access or
-host execution of candidate code.
+host execution of candidate code. Artifacts a receipt names (videos,
+screenshots, traces, logs, certificates) are checked by content: each must be a
+regular, non-symlinked file under the artifacts root whose SHA-256 matches the
+receipt. :func:`build_proof_receipt` and :func:`sign_proof_receipt` produce
+receipts that both this module and ``kew-boundary verify-receipt`` accept.
 """
 
 from __future__ import annotations
 
+import errno
+import hashlib
 import json
+import logging
+import os
 import re
-from collections.abc import Mapping
+import stat
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
+from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from kew._ed25519 import verify_ed25519
+from kew._ed25519 import ed25519_public_key, sign_ed25519, verify_ed25519
 from kew.config import ProofGateConfig
 from kew.review_contract import PRE_REVIEW_GATE_LOCATION, GateFinding
+
+_logger = logging.getLogger(__name__)
 
 PROOF_GATE_NAME = "verify.proof_gate"
 PROOF_RECEIPT_SPEC: Literal["proof-receipt/0.1"] = "proof-receipt/0.1"
@@ -30,9 +42,14 @@ _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _HEX128_RE = re.compile(r"^[0-9a-f]{128}$")
 _FUTURE_SKEW = timedelta(seconds=-60)
 _MAX_DETAIL_CHARS = 300
+_HASH_CHUNK_BYTES = 1024 * 1024
 
 ProofKind = Literal["formal", "invariant", "behavioral"]
 ProverName = Literal["lean4", "kani", "rattle", "antt", "hypothesis", "playwright"]
+ArtifactKind = Literal["video", "screenshot", "trace", "log", "certificate"]
+ArtifactRefusal = Literal[
+    "artifact_missing", "artifact_path_unsafe", "artifact_sha256_mismatch"
+]
 
 
 def _ensure_utc(value: datetime) -> datetime:
@@ -55,7 +72,7 @@ class ProofArtifactRef(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
     name: str = Field(min_length=1)
-    kind: Literal["video", "screenshot", "trace", "log", "certificate"]
+    kind: ArtifactKind
     sha256: str = Field(pattern=SHA256_HEX_PATTERN)
     path: str = Field(min_length=1)
 
@@ -116,6 +133,7 @@ class ProofGateVerdict(BaseModel):
     unsafe_or_partial_count: int | None = None
     failed_checks: int | None = None
     artifact_count: int = 0
+    artifact_failures: tuple[str, ...] = ()
     age_seconds: int | None = None
 
 
@@ -201,6 +219,187 @@ def verify_proof_receipt_signature(
     )
 
 
+def build_proof_receipt(
+    *,
+    kind: ProofKind,
+    prover: ProverName,
+    prover_version: str,
+    toolchain_image_digest: str,
+    target_repo: str,
+    evaluated_tree_sha256: str,
+    checks_executed: int,
+    failed_checks: int = 0,
+    target_commit_sha: str | None = None,
+    spec_tree_sha256: str | None = None,
+    artifacts: Iterable[ProofArtifactRef] = (),
+    created_at_utc: datetime | None = None,
+) -> ProofReceipt:
+    """Return an unsigned ``proof-receipt/0.1`` with the given facts.
+
+    ``created_at_utc`` defaults to the current UTC second. Raises
+    ``pydantic.ValidationError`` when a field breaks the receipt schema.
+    """
+    created = (
+        datetime.now(UTC).replace(microsecond=0)
+        if created_at_utc is None
+        else created_at_utc
+    )
+    return ProofReceipt.model_validate(
+        {
+            "kind": kind,
+            "prover": prover,
+            "prover_version": prover_version,
+            "toolchain_image_digest": toolchain_image_digest,
+            "target_repo": target_repo,
+            "target_commit_sha": target_commit_sha,
+            "evaluated_tree_sha256": evaluated_tree_sha256,
+            "spec_tree_sha256": spec_tree_sha256,
+            "checks_executed": checks_executed,
+            "failed_checks": failed_checks,
+            "artifacts": tuple(artifacts),
+            "created_at_utc": created,
+        }
+    )
+
+
+def proof_signing_public_key_hex(seed: bytes) -> str:
+    """Return the hex Ed25519 public key that verifies receipts signed by *seed*."""
+    return ed25519_public_key(seed).hex()
+
+
+def sign_proof_receipt(
+    receipt: ProofReceipt, *, seed: bytes, key_id: str
+) -> ProofReceipt:
+    """Return *receipt* bound to *key_id* and signed with the Ed25519 *seed*.
+
+    The signature covers :func:`canonical_proof_receipt_signing_bytes`, so the
+    result verifies with :func:`verify_proof_receipt_signature` and with
+    ``kew-boundary verify-receipt --kind proof``. Raises ``ValueError`` when
+    *key_id* is blank or padded with whitespace, or *seed* is not 32 bytes.
+    """
+    if not key_id or key_id != key_id.strip():
+        raise ValueError("key_id must be non-empty without surrounding whitespace")
+    bound = receipt.model_copy(
+        update={"verifier_key_id": key_id, "signature_hex": None}
+    )
+    signature = sign_ed25519(seed, canonical_proof_receipt_signing_bytes(bound))
+    return bound.model_copy(update={"signature_hex": signature.hex()})
+
+
+def proof_receipt_bytes(receipt: ProofReceipt) -> bytes:
+    """Return the newline-terminated UTF-8 JSON bytes a receipt file holds."""
+    return receipt.model_dump_json().encode("utf-8") + b"\n"
+
+
+class ArtifactRefused(ValueError):
+    """An artifact path is unsafe, missing, or its bytes differ from the receipt.
+
+    ``reason`` is the verdict reason code and ``path`` the receipt-relative path.
+    """
+
+    def __init__(self, reason: ArtifactRefusal, path: str) -> None:
+        super().__init__(f"{reason}: {path}")
+        self.reason: ArtifactRefusal = reason
+        self.path = path
+
+
+_DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+_DIR_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_FILE_OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+
+def _artifact_parts(relpath: str) -> tuple[str, ...]:
+    unsafe = (
+        not relpath
+        or "\x00" in relpath
+        or "\\" in relpath
+        or PurePosixPath(relpath).is_absolute()
+        or _DRIVE_PREFIX_RE.match(relpath) is not None
+    )
+    parts = tuple(part for part in relpath.split("/") if part not in ("", "."))
+    if unsafe or not parts or ".." in parts:
+        _logger.warning("proof artifact path %r refused as unsafe", relpath)
+        raise ArtifactRefused("artifact_path_unsafe", relpath)
+    return parts
+
+
+def _open_refusal(exc: OSError, relpath: str) -> ArtifactRefused:
+    reason: ArtifactRefusal = (
+        "artifact_missing" if exc.errno == errno.ENOENT else "artifact_path_unsafe"
+    )
+    _logger.warning(
+        "proof artifact %r refused as %s: %s", relpath, reason, exc.strerror
+    )
+    return ArtifactRefused(reason, relpath)
+
+
+def _open_artifact(root: Path, relpath: str) -> int:
+    parts = _artifact_parts(relpath)
+    try:
+        dir_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as exc:
+        raise _open_refusal(exc, relpath) from None
+    try:
+        for part in parts[:-1]:
+            child_fd = os.open(part, _DIR_OPEN_FLAGS, dir_fd=dir_fd)
+            os.close(dir_fd)
+            dir_fd = child_fd
+        return os.open(parts[-1], _FILE_OPEN_FLAGS, dir_fd=dir_fd)
+    except OSError as exc:
+        raise _open_refusal(exc, relpath) from None
+    finally:
+        os.close(dir_fd)
+
+
+def artifact_sha256(root: Path, relpath: str) -> str:
+    """Return the SHA-256 hex digest of the artifact at *relpath* under *root*.
+
+    *relpath* must be a relative POSIX path without ``..`` segments; every
+    component below *root* is opened without following symlinks and the final
+    one must be a regular file. Raises :class:`ArtifactRefused` otherwise.
+    """
+    fd = _open_artifact(root, relpath)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            _logger.warning("proof artifact %r is not a regular file", relpath)
+            raise ArtifactRefused("artifact_path_unsafe", relpath)
+        digest = hashlib.sha256()
+        while chunk := os.read(fd, _HASH_CHUNK_BYTES):
+            digest.update(chunk)
+        return digest.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def artifact_ref_for_file(
+    root: Path, kind: ArtifactKind, relpath: str, *, name: str | None = None
+) -> ProofArtifactRef:
+    """Return a content-addressed reference to the artifact *relpath* under *root*.
+
+    The stored path is *relpath* normalised to ``/``-joined segments; *name*
+    defaults to that path. Raises :class:`ArtifactRefused` when the file cannot
+    be read safely.
+    """
+    normalized = "/".join(_artifact_parts(relpath))
+    digest = artifact_sha256(root, normalized)
+    return ProofArtifactRef(
+        name=name or normalized, kind=kind, sha256=digest, path=normalized
+    )
+
+
+def verify_artifact_ref(root: Path, ref: ProofArtifactRef) -> ArtifactRefusal | None:
+    """Return why *ref* fails content verification under *root*, or ``None``."""
+    try:
+        actual = artifact_sha256(root, ref.path)
+    except ArtifactRefused as exc:
+        _logger.warning("proof artifact %r failed verification: %s", ref.name, exc)
+        return exc.reason
+    if actual != ref.sha256:
+        _logger.warning("proof artifact %r sha256 differs from receipt", ref.name)
+        return "artifact_sha256_mismatch"
+    return None
+
+
 def _soundness_reasons(receipt: ProofReceipt, policy: ProofGateConfig) -> list[str]:
     reasons: list[str] = []
     if receipt.prover not in policy.allowed_provers:
@@ -271,6 +470,32 @@ def _binding_reasons(
     return reasons
 
 
+def _artifact_kind_reasons(receipt: ProofReceipt, policy: ProofGateConfig) -> list[str]:
+    present = {artifact.kind for artifact in receipt.artifacts}
+    if any(kind not in present for kind in policy.required_artifact_kinds):
+        return ["required_artifact_kind_missing"]
+    return []
+
+
+def _artifact_checks(
+    receipt: ProofReceipt,
+    policy: ProofGateConfig,
+    artifacts_root: Path | None,
+) -> tuple[list[str], tuple[str, ...]]:
+    reasons = _artifact_kind_reasons(receipt, policy)
+    if artifacts_root is None:
+        if policy.require_artifacts_present:
+            reasons.append("artifacts_root_missing")
+        return reasons, ()
+    failures = [
+        (reason, ref.path)
+        for ref in receipt.artifacts
+        if (reason := verify_artifact_ref(artifacts_root, ref)) is not None
+    ]
+    reasons.extend(dict.fromkeys(reason for reason, _ in failures))
+    return reasons, tuple(f"{reason}:{path}" for reason, path in failures)
+
+
 def _failure_verdict(*reasons: str) -> ProofGateVerdict:
     return ProofGateVerdict(passed=False, exit_code=1, reasons=reasons)
 
@@ -281,8 +506,15 @@ def evaluate_proof_gate_bytes(
     *,
     expected_tree_sha256: str | None = None,
     now_utc: datetime | None = None,
+    artifacts_root: Path | None = None,
 ) -> ProofGateVerdict:
-    """Evaluate raw ``proof-receipt/0.1`` JSON bytes against *policy* offline."""
+    """Evaluate raw ``proof-receipt/0.1`` JSON bytes against *policy* offline.
+
+    When *artifacts_root* is given every artifact the receipt names must be a
+    regular, non-symlinked file under it whose SHA-256 matches the receipt;
+    ``policy.require_artifacts_present`` refuses a receipt evaluated without
+    one. ``policy.required_artifact_kinds`` must each appear in the receipt.
+    """
     if raw is None:
         return _failure_verdict("receipt_missing")
     if len(raw) > MAX_RECEIPT_BYTES:
@@ -294,11 +526,15 @@ def evaluate_proof_gate_bytes(
 
     now = _normalize_now(now_utc)
     age = now - receipt.created_at_utc
+    artifact_reasons, artifact_failures = _artifact_checks(
+        receipt, policy, artifacts_root
+    )
     reasons = [
         *_soundness_reasons(receipt, policy),
         *_binding_reasons(
             receipt, policy, expected_tree_sha256=expected_tree_sha256, age=age
         ),
+        *artifact_reasons,
     ]
     passed = not reasons
     return ProofGateVerdict(
@@ -314,6 +550,7 @@ def evaluate_proof_gate_bytes(
         unsafe_or_partial_count=receipt.unsafe_or_partial_count,
         failed_checks=receipt.failed_checks,
         artifact_count=len(receipt.artifacts),
+        artifact_failures=artifact_failures,
         age_seconds=int(age.total_seconds()),
     )
 
