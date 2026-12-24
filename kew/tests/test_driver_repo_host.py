@@ -29,6 +29,7 @@ def test_repo_host_uses_the_origin_remote_host(tmp_path: Path) -> None:
 def test_project_github_urls_use_repo_host_instead_of_literals() -> None:
     src = Path(__file__).parents[1] / "src" / "kew"
     self_service_files = {
+        src / "boundary_install.py",
         src / "staleness.py",
         src / "cli" / "__init__.py",
         src / "cli" / "serve.py",
