@@ -28,6 +28,7 @@ import { formatDuration } from '$lib/time/duration';
 import type {
   Health,
   HealthDriver,
+  HealthGovernance,
   HealthImage,
   HealthPosture,
   HealthRunner,
@@ -234,6 +235,51 @@ export function observedRuntimesNote(observed: Record<string, number> | null | u
 /** The lane's credential posture in words, or '' when there is nothing to say. */
 export function credentialWords(lane: HealthPosture): string {
   return lane.credential_mode === 'real' ? 'uses a real credential' : '';
+}
+
+/** One line of the Governance section: what it is about, its words, its reading. */
+export type GovernanceRow = { label: string; detail: string; word: string; state: HealthState };
+
+/**
+ * The governance posture as three rows: verifier, policy mode, shadow readiness.
+ *
+ * None of them is ever `required`. The Python verifier, a policy left in shadow
+ * and evidence still gathering are all working configurations, so the page draws
+ * them quietly and the header badge does not count them.
+ */
+export function governanceRows(governance: HealthGovernance): GovernanceRow[] {
+  const { boundary_backend: backend, boundary_version: version, shadow_policy: shadow } = governance;
+  const rust = backend === 'rust';
+  return [
+    {
+      label: 'boundary verifier',
+      detail: rust ? (version ?? 'version not reported') : 'built in — kew-boundary is not in use',
+      word: backend,
+      state: rust ? 'running' : 'not-enabled'
+    },
+    {
+      label: 'policy enforcement',
+      detail: governance.policy_enforce
+        ? 'an integrity defect stops a change before review'
+        : 'risk tiers do not stop a change',
+      word: governance.policy_enforce ? 'enforced' : 'shadow',
+      state: governance.policy_enforce ? 'running' : 'not-enabled'
+    },
+    {
+      label: 'shadow policy',
+      detail: shadowEvidence(shadow.settled_observations, shadow.false_passes),
+      word: shadow.promotion_ready ? 'ready to promote' : 'not ready',
+      state: shadow.promotion_ready ? 'running' : 'waiting'
+    }
+  ];
+}
+
+/** The settled evidence in words; a zero is said as "no", never as a digit. */
+function shadowEvidence(settled: number, falsePasses: number): string {
+  if (settled === 0) return 'no settled observations';
+  const observations = `${settled} settled observation${settled === 1 ? '' : 's'}`;
+  const passes = `${falsePasses === 0 ? 'no' : falsePasses} false pass${falsePasses === 1 ? '' : 'es'}`;
+  return `${observations} · ${passes}`;
 }
 
 /** One counted warning: what is wrong, and where on the page to look. */
@@ -460,6 +506,7 @@ export const HEALTH_SECTIONS = [
   'runtimes',
   'images',
   'posture',
+  'governance',
   'runners',
   'trackers',
   'daemons',

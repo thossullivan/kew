@@ -1896,6 +1896,10 @@ _OWNED_SAMPLES: dict[str, tuple[str, ...]] = {
         "src/routes/(factory)/health/+page.ts",
         "fixtures/factory/readiness.json",
     ),
+    "health-governance": (
+        "src/routes/(factory)/health/+page.svelte",
+        "src/lib/health.ts",
+    ),
     "health-runner-ids": ("src/routes/(factory)/health/+page.svelte",),
     "hidden-tab": (
         "src/lib/shell/visibility.svelte.ts",

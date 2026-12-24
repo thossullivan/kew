@@ -7623,7 +7623,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "Can the factory work? Runtimes, images, posture, runners, daemons.",
+        "description": "Can the factory work? Runtimes, images, posture, runners, daemons, governance.",
         "operationId": "get_health_api_health_get",
         "responses": {
           "200": {
