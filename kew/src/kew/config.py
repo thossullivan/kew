@@ -2615,6 +2615,7 @@ class PolicyTiersConfig(BaseModel):
                 "kew/src/kew/cli/govern.py",
                 "kew/src/kew/govern_publish.py",
                 "kew/src/kew/govern_review.py",
+                "kew/src/kew/standing_merge.py",
                 "specs/**/*.lean",
                 "specs/**/*.rtl",
                 "specs/**/*.tla",
@@ -2639,6 +2640,18 @@ class PolicyConfig(BaseModel):
 
     enforce: bool = False
     tiers: PolicyTiersConfig = Field(default_factory=PolicyTiersConfig)
+    standing_rule_auto_merge: bool = False
+    auto_merge_tiers: list[Literal["routine", "elevated"]] = ["routine"]
+
+    @field_validator("auto_merge_tiers")
+    @classmethod
+    def _distinct_auto_merge_tiers(
+        cls, value: list[Literal["routine", "elevated"]]
+    ) -> list[Literal["routine", "elevated"]]:
+        """The tiers in first-named order, each once; an empty list is refused."""
+        if not value:
+            raise ValueError("auto_merge_tiers must name routine, elevated or both")
+        return list(dict.fromkeys(value))
 
 
 class ShadowPolicyConfig(BaseModel):
