@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -13,6 +12,7 @@ from pathlib import Path
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from support.boundary_receipt import rust_accepts
 from typer.testing import CliRunner
 
 from kew._ed25519 import ed25519_public_key, sign_ed25519, verify_ed25519_python
@@ -79,34 +79,9 @@ def _signed_bytes(artifacts: list[ProofArtifactRef]) -> bytes:
 
 
 def _rust_accepts(raw: bytes) -> bool | None:
-    """Whether native ``kew-boundary verify-receipt`` accepts *raw*.
-
-    ``None`` when ``kew-boundary`` is not on ``PATH``; the Python verdict in the
-    same test still decides it.
-    """
-    binary = shutil.which("kew-boundary")
-    if binary is None:
-        return None
-    proc = subprocess.run(
-        [
-            binary,
-            "verify-receipt",
-            "--kind",
-            "proof",
-            "--pubkey-hex",
-            proof_signing_public_key_hex(SEED),
-            "--key-id",
-            KEY_ID,
-        ],
-        input=raw,
-        capture_output=True,
-        check=False,
-        timeout=30,
+    return rust_accepts(
+        raw, pubkey_hex=proof_signing_public_key_hex(SEED), key_id=KEY_ID
     )
-    assert proc.returncode in (0, 1), proc.stderr
-    outcome: dict[str, object] = json.loads(proc.stdout)
-    assert outcome["ok"] is (proc.returncode == 0)
-    return proc.returncode == 0
 
 
 def test_signer_matches_rfc8032_vector_and_verifies() -> None:
