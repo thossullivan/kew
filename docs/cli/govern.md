@@ -3,8 +3,9 @@
 `kew govern` exposes kew's trust-boundary primitives directly so external
 orchestrators, agent teams, and pilot repositories can classify risk tiers,
 emit and verify offline proof receipts, run shadow-policy checks, publish an
-untrusted workspace, and review a branch or pull request without routing
-dispatch through `kew run` or `kew epic`.
+untrusted workspace, review a branch or pull request, and decide whether it may
+auto-merge under the standing rule without routing dispatch through `kew run`
+or `kew epic`.
 
 ```text
 Usage: kew govern [OPTIONS] COMMAND [ARGS]...
@@ -16,6 +17,7 @@ Commands:
   shadow-policy  Evaluate a branch against candidate policy tiers passively in shadow mode.
   publish        Certify an untrusted workspace against a trusted base; push it with --push.
   review         Review a branch or pull request offline; block on findings with --no-shadow.
+  merge-check    Decide whether a branch may auto-merge under the standing rule; fail closed.
 ```
 
 ## kew govern classify
@@ -334,5 +336,59 @@ as looser and any other as agreement. Without `--item`, the observation is filed
 under the PR URL, or the head commit when there is none. Score observations with
 [`kew shadow report --kind review`](shadow.md), and settle them with
 [`kew shadow settle`](shadow.md#kew-shadow-settle) and the same `--pr-url`.
+
+## kew govern merge-check
+
+```text
+Usage: kew govern merge-check [OPTIONS]
+
+Options:
+  --base TEXT                    Base git ref for the merge-base diff.  [default: main]
+  --head TEXT                    Candidate git ref to check.  [default: HEAD]
+  --repo-dir PATH                Trusted host repository to inspect.  [default: .]
+  --satisfied TEXT               Comma-separated proof names already verified for this head.
+  --ci-passed / --no-ci-passed   Whether required CI passed on the head.
+                                 [default: no-ci-passed]
+  --item TEXT                    Work item or PR identifier for the review.
+  --pr-url TEXT                  PR URL for the review.
+  --json                         Print one JSON document on stdout.
+```
+
+Decides whether a branch or pull request may merge without a person under the
+standing rule. It runs the same offline review as
+[`kew govern review --no-shadow`](#kew-govern-review) and fails closed: the
+change is eligible only when every condition below holds, and the refusal names
+every one that does not.
+
+| Condition | Refusal reason |
+| --- | --- |
+| `[policy] enforce = true` | `policy_enforce_disabled` |
+| `[policy] standing_rule_auto_merge = true` | `standing_rule_disabled` |
+| The tier is listed in `[policy] auto_merge_tiers`, is not `critical`, and its `merge_mode` is `standing_rule` | `tier_requires_human_review` |
+| `--ci-passed` was given | `ci_not_passed` |
+| The review raised no integrity flag | `integrity_flags_present` |
+| `--satisfied` names every proof the tier requires | `proofs_missing` |
+| The review verdict is `READY` | `verdict_not_ready` |
+
+Exits `0` when the change is eligible, `1` when it is refused, and `2`, with no
+document, when there is no decision: an unreadable repository, an unknown
+`--base` or `--head`, two refs with no merge base, or an invalid `kew.toml`.
+kew takes `--satisfied` and `--ci-passed` as given; it does not check the
+proofs or query CI. The command merges nothing and writes nothing.
+
+**Example**
+
+```bash
+kew govern merge-check --base origin/main --ci-passed \
+  --satisfied static,held_out_base,invariants,adversarial_review --json
+```
+
+The JSON document holds `schema` (`1`), `eligible`, `tier`, `merge_mode`,
+`verdict`, `reasons`, `integrity_flags`, `missing_proofs`, `base_sha` and
+`head_sha`. An orchestrator that merges on an eligible decision records it with
+`kew.standing_merge.record_standing_merge_decision`, which appends a
+`standing_rule_merged` event to the hash-chained audit ledger, or a
+`standing_rule_refused` event for a decision it did not merge, and refuses to
+record a refused decision as merged.
 
 See the [CLI exit-code scheme](exit-codes.md).

@@ -73,6 +73,7 @@ from kew.shadow import (
     evaluate_policy_shadow,
     shadow_journal_path,
 )
+from kew.standing_merge import StandingMergeDecision, evaluate_standing_merge
 from kew.subprocess_utils import preflight_tools, run
 from kew.test_integrity import build_report
 
@@ -909,3 +910,82 @@ def govern_review(
     if not shadow and report.verdict != READY:
         raise typer.Exit(FINDINGS_EXIT_CODE)
     raise typer.Exit(SUCCESS_EXIT_CODE)
+
+
+def _merge_check_summary(decision: StandingMergeDecision) -> str:
+    rows = [
+        ("Eligible", str(decision.eligible)),
+        ("Head", decision.head_sha[:12]),
+        ("Tier", f"{decision.tier} ({decision.merge_mode})"),
+        ("Verdict", decision.verdict),
+        ("Integrity flags", ", ".join(decision.integrity_flags) or "none"),
+        ("Missing proofs", ", ".join(decision.missing_proofs) or "none"),
+        ("Reasons", ", ".join(decision.reasons) or "none"),
+    ]
+    return "\n".join(f"{label}: {_printable(value)}" for label, value in rows)
+
+
+@govern_app.command("merge-check")
+def govern_merge_check(
+    base: Annotated[
+        str,
+        typer.Option("--base", help="Base git ref for the merge-base diff."),
+    ] = "main",
+    head: Annotated[
+        str,
+        typer.Option("--head", help="Candidate git ref to check."),
+    ] = "HEAD",
+    repo_dir: Annotated[
+        Path,
+        typer.Option("--repo-dir", help="Trusted host repository to inspect."),
+    ] = Path("."),
+    satisfied: Annotated[
+        str,
+        typer.Option(
+            "--satisfied",
+            help="Comma-separated proof names already verified for this head.",
+        ),
+    ] = "",
+    ci_passed: Annotated[
+        bool,
+        typer.Option(
+            "--ci-passed/--no-ci-passed",
+            help="Whether required CI passed on the head.",
+        ),
+    ] = False,
+    item: Annotated[
+        str | None,
+        typer.Option("--item", help="Work item or PR identifier for the review."),
+    ] = None,
+    pr_url: Annotated[
+        str | None,
+        typer.Option("--pr-url", help="PR URL for the review."),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print one JSON document on stdout."),
+    ] = False,
+) -> None:
+    """Decide whether a branch may auto-merge under the standing rule; fail closed."""
+    preflight_tools(required=("git",))
+    config = _c.load_config(_own_config_path(repo_dir.resolve()))
+    try:
+        decision = evaluate_standing_merge(
+            repo_dir,
+            base,
+            head,
+            config,
+            satisfied_proofs=_parse_satisfied(satisfied),
+            ci_passed=ci_passed,
+            item_id=item,
+            pr_url=pr_url,
+        )
+    except CouldNotReview as exc:
+        _error(f"kew govern merge-check: {_printable(str(exc))}")
+        raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
+    typer.echo(
+        json.dumps(decision.payload(), indent=2)
+        if json_output
+        else _merge_check_summary(decision)
+    )
+    raise typer.Exit(SUCCESS_EXIT_CODE if decision.eligible else FINDINGS_EXIT_CODE)

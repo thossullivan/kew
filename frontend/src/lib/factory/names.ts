@@ -189,6 +189,8 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   stale_container_removal_intended: 'Stale container removal intended',
   stale_container_removed: 'Stale container removed',
   standalone_review_reserved: 'Standalone review reserved',
+  standing_rule_merged: 'Merged under the standing rule',
+  standing_rule_refused: 'Standing-rule merge refused',
   stop_label_reset_completed: 'Stop label reset',
   stop_label_reset_requested: 'Stop label reset requested',
   verify_completed: 'Merge verification completed',

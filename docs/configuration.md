@@ -2113,6 +2113,8 @@ network calls, model calls, or repository git hooks.
 ```toml
 [policy]
 enforce = false               # true to fail closed in pre-review on integrity defects
+standing_rule_auto_merge = false  # true to let clean changes merge without a person
+auto_merge_tiers = ["routine"]    # tiers the standing rule may merge: routine, elevated
 
 [shadow.policy]
 enabled = false               # true to record passive shadow observations before enforcing
@@ -2136,7 +2138,17 @@ enabled = false               # true to record passive shadow observations befor
   `critical` tiers, plus `formal_spec_paths` (default `["**/*.lean",
   "**/*.rtl", "**/*.tla"]`). The built-in `critical.paths` list protects
   governance, sandbox, security, audit, and policy enforcement modules
-  (including `kew/src/kew/policy_enforcement.py`).
+  (including `kew/src/kew/policy_enforcement.py` and
+  `kew/src/kew/standing_merge.py`).
+- **`standing_rule_auto_merge`** (default `false`) - opt-in standing-rule
+  auto-merge, decided by [`kew govern merge-check`](cli/govern.md#kew-govern-merge-check).
+  It takes effect only together with `enforce = true`, and a change is eligible
+  only when its tier is in `auto_merge_tiers` with `merge_mode =
+  "standing_rule"`, CI passed, and the offline review is `READY` with no
+  integrity flag and no missing proof. Every other change is refused.
+- **`auto_merge_tiers`** (default `["routine"]`) - the tiers the standing rule
+  may merge: `"routine"`, `"elevated"`, or both. `"critical"`, an unknown
+  tier, or an empty list is a configuration error; a repeated tier is kept once.
 
 ### Graduating from shadow mode to live enforcement
 
