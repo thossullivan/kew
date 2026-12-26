@@ -1607,6 +1607,74 @@
       ]
     },
     {
+      "command": "kew govern merge-check",
+      "path": [
+        "govern",
+        "merge-check"
+      ],
+      "help": "Decide whether a branch may auto-merge under the standing rule; fail closed.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--base"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--head"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--repo-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--satisfied"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--ci-passed",
+            "--no-ci-passed"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--item"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--pr-url"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew govern publish",
       "path": [
         "govern",
