@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+from enum import Enum
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Annotated, Any
+from uuid import UUID
 
 import pytest
+import typer
 from typer.core import TyperCommand
 from typer.main import get_command
 from typer.testing import CliRunner
@@ -162,3 +166,154 @@ def test_shape_names_an_exit_code_family_documented_in_the_scheme() -> None:
         assert exit_codes["family"] == entry["path"][0]
         assert exit_codes["family"] in families, entry["command"]
         assert exit_codes["reference"].endswith("/cli/exit-codes/")
+
+
+class _Mode(Enum):
+    FAST = "fast"
+    SAFE = "safe"
+
+
+def _every_type(
+    issue: Annotated[int, typer.Argument()],
+    items: Annotated[list[str], typer.Argument(metavar="ITEM")],
+    text: Annotated[str, typer.Option()] = "a",
+    count: Annotated[int, typer.Option(min=0)] = 1,
+    ratio: Annotated[float, typer.Option()] = 0.5,
+    cap: Annotated[float | None, typer.Option(max=2)] = None,
+    limits: Annotated[list[int] | None, typer.Option(min=1)] = None,
+    force: Annotated[bool, typer.Option("--force")] = False,
+    run_id: Annotated[UUID | None, typer.Option()] = None,
+    where: Annotated[Path | None, typer.Option()] = None,
+    config: Annotated[Path | None, typer.Option(dir_okay=False)] = None,
+    root: Annotated[Path | None, typer.Option(file_okay=False)] = None,
+    paths: Annotated[list[Path] | None, typer.Option()] = None,
+    log: Annotated[typer.FileText | None, typer.Option()] = None,
+    mode: Annotated[_Mode, typer.Option()] = _Mode.FAST,
+    modes: Annotated[list[_Mode] | None, typer.Option()] = None,
+) -> None:
+    """Take one parameter of every kind."""
+
+
+def test_every_parameter_kind_has_one_type_name_on_any_installed_typer() -> None:
+    app = typer.Typer(add_completion=False)
+    app.command("every-type")(_every_type)
+    app.command("other")(lambda: None)
+    entry = _entry(command_schema(get_command(app)), "every-type")
+
+    assert [(a["name"], a["type"], a["multiple"]) for a in entry["arguments"]] == [
+        ("ISSUE", "integer", False),
+        ("ITEM", "text", True),
+    ]
+    assert {o["name"]: o["type"] for o in entry["options"]} == {
+        "--text": "text",
+        "--count": "integer range",
+        "--ratio": "float",
+        "--cap": "float range",
+        "--limits": "integer range",
+        "--force": "boolean",
+        "--run-id": "uuid",
+        "--where": "path",
+        "--config": "file",
+        "--root": "directory",
+        "--paths": "path",
+        "--log": "filename",
+        "--mode": "choice",
+        "--modes": "choice",
+    }
+    assert _option(entry, "--mode")["choices"] == ["fast", "safe"]
+    assert _option(entry, "--modes")["choices"] == ["fast", "safe"]
+
+
+def _descriptor(annotation: Any, **overrides: Any) -> SimpleNamespace:
+    """The public attributes of the descriptor Typer 0.29 and later attach."""
+    return SimpleNamespace(
+        **{
+            "annotation": annotation,
+            "parameter_info": SimpleNamespace(min=None, max=None),
+            "is_list": False,
+            "is_file": False,
+            "path_type": "path",
+            "choices": None,
+            **overrides,
+        }
+    )
+
+
+def _typeless_option(flag: str, descriptor: SimpleNamespace) -> SimpleNamespace:
+    """An option carrying ``type_descriptor`` and no Click ``type``."""
+    return SimpleNamespace(
+        param_type_name="option",
+        name=flag.strip("-"),
+        opts=[flag],
+        secondary_opts=[],
+        required=False,
+        default=None,
+        is_flag=False,
+        multiple=descriptor.is_list,
+        type_descriptor=descriptor,
+    )
+
+
+def test_parameters_without_a_click_type_are_described_from_their_descriptor() -> None:
+    argument = SimpleNamespace(
+        param_type_name="argument",
+        name="issue",
+        metavar=None,
+        required=True,
+        default=None,
+        nargs=1,
+        type_descriptor=_descriptor(int),
+    )
+    at_least_one = SimpleNamespace(min=1, max=None)
+    options = [
+        _typeless_option("--text", _descriptor(str)),
+        _typeless_option(
+            "--limits",
+            _descriptor(list[int], is_list=True, parameter_info=at_least_one),
+        ),
+        _typeless_option("--root", _descriptor(Path, path_type="dir")),
+        _typeless_option("--log", _descriptor(typer.FileText, is_file=True)),
+        _typeless_option("--mode", _descriptor(_Mode, choices=tuple(_Mode))),
+    ]
+    command = SimpleNamespace(
+        help="Control.", hidden=False, params=[argument, *options]
+    )
+    root = SimpleNamespace(commands={"control": command})
+
+    entry = _entry(command_schema(root), "control")
+
+    assert entry["arguments"] == [
+        {
+            "name": "ISSUE",
+            "type": "integer",
+            "required": True,
+            "default": None,
+            "multiple": False,
+        }
+    ]
+    assert {o["name"]: o["type"] for o in entry["options"]} == {
+        "--text": "text",
+        "--limits": "integer range",
+        "--root": "directory",
+        "--log": "filename",
+        "--mode": "choice",
+    }
+    assert _option(entry, "--mode")["choices"] == ["fast", "safe"]
+    assert "choices" not in _option(entry, "--text")
+
+
+@pytest.mark.parametrize(
+    ("renamed", "expected"),
+    [("str", "text"), ("int", "integer"), ("int range", "integer range")],
+)
+def test_types_typer_renamed_keep_their_click_names(
+    renamed: str, expected: str
+) -> None:
+    option = _typeless_option("--value", _descriptor(str))
+    option.type = SimpleNamespace(name=renamed)
+    command = SimpleNamespace(help="Control.", hidden=False, params=[option])
+    root = SimpleNamespace(commands={"control": command})
+
+    entry = _entry(command_schema(root), "control")
+
+    assert _option(entry, "--value")["type"] == expected
