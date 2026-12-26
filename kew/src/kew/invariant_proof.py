@@ -21,7 +21,6 @@ import platform
 import re
 import subprocess
 import sys
-import tempfile
 import xml.etree.ElementTree as ET  # nosec B405
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -54,6 +53,7 @@ from kew.subprocess_utils import (
     run_bytes,
     strip_publication_credentials,
 )
+from kew.work_dirs import work_tempdir
 
 _logger = logging.getLogger(__name__)
 
@@ -199,7 +199,10 @@ def _target_repo(request: InvariantProofRequest, root: Path) -> str:
         return request.target_repo
     try:
         remote = _git(root, "remote", "get-url", "origin").strip()
-    except EmitRefused:
+    except EmitRefused as exc:
+        _logger.warning(
+            "invariant proof: cannot read origin remote for %s: %s", root, exc
+        )
         remote = ""
     match = _REMOTE_SLUG_RE.search(remote)
     if match is None:
@@ -267,7 +270,7 @@ def _prove(
     request: InvariantProofRequest, target: _Target
 ) -> tuple[InvariantTally, str]:
     """Run the suites on the target commit; return the counts and pytest's output."""
-    with tempfile.TemporaryDirectory(prefix="kew-invariant-proof-") as tmp:
+    with work_tempdir("kew-invariant-proof-") as tmp:
         scratch = Path(tmp).resolve()
         project = _export_commit(target, scratch)
         for suite in request.suites:
