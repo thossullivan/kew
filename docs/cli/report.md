@@ -5,7 +5,7 @@ fleet did, what it cost and what shipped. Its headline metric is **cost per
 merged PR**.
 
 ```text
-Usage: kew report [OPTIONS]
+Usage: kew report [OPTIONS] [COMMAND] [ARGS]...
 
 Options:
   --days INTEGER     Reporting window in days [default: 7]
@@ -274,6 +274,52 @@ kew report --models --json -o scorecard.json
 # Rejected — --notify is for the spend report, not the scorecard
 kew report --models --notify
 ```
+
+## Routing advice (`report recommend`)
+
+Run `kew report sync` first to refresh PR outcomes and revert checks.
+The advisor reads local history and never edits `kew.toml`.
+
+```bash
+kew report recommend
+kew report recommend --days 14 --min-prs 5 --json
+```
+
+The default window covers 30 days of run starts.
+Choose 1 to 90 days with `--days`.
+The default minimum is three distinct settled PRs per model.
+Use `--min-prs` to set a positive minimum.
+
+Kew compares each configured complexity lane using that complexity's history.
+The `default` lane uses all complexities.
+Runner-only entries inherit `agent.model`.
+Without a `[routing]` section, Kew returns no recommendations.
+
+Only merged or closed PRs count toward the sample and clean merge rate.
+The cost per clean PR includes all model spend in the window.
+Missing quality observations can overstate clean merges.
+
+| Action | Decision |
+| --- | --- |
+| `DEMOTE` | The active model meets the minimum and exceeds 5% reverted merges or 20% integrity-flagged PRs. |
+| `PROMOTE` | A qualifying candidate has a higher clean merge rate or a lower cost at the same rate. |
+| `HOLD` | Neither condition applies. |
+
+Candidates need the minimum sample, a clean merge, zero reverts and zero integrity flags.
+Kew prefers the highest clean merge rate, then the lowest cost, then the model ID.
+A `PROMOTE_CANDIDATE` grade also breaks a tie against a model without that grade.
+Only that grade supports promotion when the active model has too few settled PRs.
+Demotion takes precedence over promotion.
+
+The table shows the current model, candidate, sample sizes and reason for each decision.
+Review the suggested model and runner before copying assignments into your existing `[routing]` section.
+Kew omits assignments for holds and demotions without a qualified replacement.
+
+`--json` and `GET /api/scorecard?days=30&min_prs=3` return the same data.
+The response includes `days`, `min_prs`, `quality_observed`, `rows` and `recommendations`.
+The rows include open PRs, as in `kew report --models --json`.
+The recommendations count only settled PRs.
+The endpoint uses the Console's read access rules.
 
 ## Evidence pack (`report export`)
 

@@ -210,8 +210,11 @@ const WRITES = new Set([
   '/api/verbs/work/{}/action'
 ]);
 
-/** `api.ts` clients no page calls: the run step timeline (`fetchTimeline`) predates the flight recorder. */
-const NEVER_READ: Record<string, string> = { '/api/runs/{}/timeline': 'fetchTimeline' };
+/** No page calls these clients. The scorecard page reads the spend and outcome reports. */
+const NEVER_READ: Record<string, string> = {
+  '/api/runs/{}/timeline': 'fetchTimeline',
+  '/api/scorecard': 'fetchRoutingScorecard'
+};
 
 describe('every /api read the console names', () => {
   it('is answered, deliberately empty, a write, or never read', () => {

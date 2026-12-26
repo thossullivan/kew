@@ -1834,6 +1834,52 @@ export const fetchScorecard = (
   f: typeof fetch = fetch,
 ) => get<Scorecard>(`/api/report/models?days=${days}`, f);
 
+type QualityMetrics = {
+  runs: number;
+  opened: number;
+  merged: number;
+  merge_rate: number | null;
+  reviews_avg: number | null;
+  spend: number;
+  cost_per_merged_pr: number | null;
+  planned_spend: number;
+  paired_spend: number;
+  planned_runs: number;
+  planning_ratio: number | null;
+  clean_merged: number;
+  reverted: number;
+  integrity_flagged: number;
+  revert_rate: number | null;
+  cost_per_clean_merge: number | null;
+  review_recommendation: string;
+};
+
+export type RoutingScorecard = {
+  days: number;
+  min_prs: number;
+  quality_observed: boolean;
+  rows: (QualityMetrics & {
+    model: string;
+    by_complexity: (QualityMetrics & { complexity: string })[];
+  })[];
+  recommendations: {
+    lane: string;
+    action: "PROMOTE" | "DEMOTE" | "HOLD";
+    current_model: string;
+    current_prs: number;
+    recommended_model: string | null;
+    recommended_runner: string | null;
+    candidate_prs: number;
+    reason: string;
+  }[];
+};
+
+export const fetchRoutingScorecard = (
+  days = DEFAULT_SCORECARD_DAYS,
+  minPrs = 3,
+  f: typeof fetch = fetch,
+) => get<RoutingScorecard>(`/api/scorecard?days=${days}&min_prs=${minPrs}`, f);
+
 // --- Outcomes: what the factory delivered, week by week (C3/#2301) ----------
 // Mirrors OutcomeReportDTO. Every week in the window is a row, including the
 // ones with nothing in them: a gap in the ledger is a flat point, and a

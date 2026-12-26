@@ -184,7 +184,7 @@ def _load_window(
             approval_holds=open_approval_holds(store),
             interactive=store.list_interactive_usage_since(since),
             sync=sync,
-            quality_by_pr=_load_pr_quality(store, config, records)
+            quality_by_pr=load_pr_quality(store, config, records)
             if include_quality
             else {},
         )
@@ -1047,7 +1047,7 @@ def build_model_scorecard(
     return build_model_scorecard_result(config=config, days=days, now=now).content
 
 
-def _load_pr_quality(
+def load_pr_quality(
     store: SqliteRunStore, config: DispatchConfig, records: Sequence[RunRecord]
 ) -> dict[str, PrQuality]:
     """Combine stored observations and per-run flags once per attributed PR."""

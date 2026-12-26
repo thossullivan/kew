@@ -42,10 +42,17 @@ _Quality = PrQuality | PrOutcomeQuality
 
 
 class _QualityMetrics:
+    opened: int
     merged: int
     reverted: int
     clean_merged: int
     spend: float
+    unsettled: int
+    unsettled_flagged: int
+
+    @property
+    def settled(self) -> int:
+        return self.opened - self.unsettled
 
     @property
     def revert_rate(self) -> float | None:
@@ -74,6 +81,9 @@ class ComplexityRow(_QualityMetrics):
     paired_spend: float = 0.0
     planned_n: int = 0
     review_recommendation: str = GRADE_HOLD
+    unsettled: int = 0
+    unsettled_flagged: int = 0
+    merged_runner: str = ""
 
 
 @dataclass
@@ -95,6 +105,9 @@ class ModelRow(_QualityMetrics):
     planned_n: int = 0
     by_complexity: dict[str, ComplexityRow] = field(default_factory=dict)
     review_recommendation: str = GRADE_HOLD
+    unsettled: int = 0
+    unsettled_flagged: int = 0
+    merged_runner: str = ""
 
 
 @dataclass
@@ -171,19 +184,20 @@ def _attribute_prs(records: Sequence[_Record]) -> list[_Record]:
 def _fold_quality(
     rows: tuple[ModelRow, ComplexityRow],
     *,
-    merged: bool,
+    state: str,
     quality: _Quality | None,
 ) -> None:
+    merged = state == MERGED
     flagged = quality is not None and bool(quality.integrity_flags)
     reverted = merged and quality is not None and quality.reverted
     clean = merged and not reverted and not flagged
     for row in rows:
-        if flagged:
-            row.integrity_flagged += 1
-        if reverted:
-            row.reverted += 1
-        if clean:
-            row.clean_merged += 1
+        if state not in (MERGED, "CLOSED"):
+            row.unsettled += 1
+            row.unsettled_flagged += int(flagged)
+        row.integrity_flagged += int(flagged)
+        row.reverted += int(reverted)
+        row.clean_merged += int(clean)
 
 
 def _add_pr(
@@ -191,7 +205,7 @@ def _add_pr(
     cx_row: ComplexityRow,
     rep: _Record,
     *,
-    merged: bool,
+    state: str,
     quality: _Quality | None = None,
 ) -> None:
     """Fold one attributed PR's outcome into its author's model + complexity rows.
@@ -200,17 +214,15 @@ def _add_pr(
     PR's GitHub review submissions (bots included), a fact about the authored PR
     rather than about whichever model kew ran as reviewer.
     """
-    model_row.opened += 1
-    cx_row.opened += 1
-    if merged:
-        model_row.merged += 1
-        cx_row.merged += 1
-    if rep.review_cycles is not None:
-        model_row.review_total += rep.review_cycles
-        model_row.review_n += 1
-        cx_row.review_total += rep.review_cycles
-        cx_row.review_n += 1
-    _fold_quality((model_row, cx_row), merged=merged, quality=quality)
+    for row in (model_row, cx_row):
+        row.opened += 1
+        if state == MERGED:
+            row.merged += 1
+            row.merged_runner = getattr(rep, "runner_name", "") or row.merged_runner
+        if rep.review_cycles is not None:
+            row.review_total += rep.review_cycles
+            row.review_n += 1
+    _fold_quality((model_row, cx_row), state=state, quality=quality)
 
 
 def _aggregate_rows(
@@ -250,7 +262,7 @@ def _aggregate_rows(
             mr,
             cr,
             rep,
-            merged=states.get(rep.pr_url) == MERGED,
+            state=states.get(rep.pr_url, "").upper(),
             quality=quality,
         )
     return sorted(rows.values(), key=lambda mr: mr.model), quality_observed
@@ -342,14 +354,19 @@ def _cost_promotes(
     )
 
 
+def quality_demotion_reason(row: ModelRow | ComplexityRow) -> str | None:
+    """Return the first quality threshold exceeded by the PR sample."""
+    if (row.revert_rate or 0.0) > _MAX_DEMOTE_REVERT_RATE:
+        return f"Reverts exceed {_MAX_DEMOTE_REVERT_RATE:.0%} of merges"
+    if row.opened and row.integrity_flagged / row.opened > _MAX_DEMOTE_INTEGRITY_RATE:
+        return f"Integrity flags exceed {_MAX_DEMOTE_INTEGRITY_RATE:.0%} of PRs"
+    return None
+
+
 def _should_demote(
     row: ModelRow | ComplexityRow, baseline_cost_per_clean: float | None
 ) -> bool:
-    revert_rate = (row.reverted / row.merged) if row.merged else 0.0
-    integrity_rate = row.integrity_flagged / row.opened
-    if revert_rate > _MAX_DEMOTE_REVERT_RATE:
-        return True
-    if integrity_rate > _MAX_DEMOTE_INTEGRITY_RATE:
+    if quality_demotion_reason(row):
         return True
     if row.merged > 0 and row.clean_merged == 0:
         return True
@@ -574,18 +591,23 @@ def scorecard_to_dict(
         "days": days,
         "generated_at": now.isoformat(),
         "quality_observed": card.quality_observed,
-        "rows": [
-            {
-                "model": row.model,
-                **_model_metrics(row),
-                "by_complexity": [
-                    {"complexity": cell.complexity, **_model_metrics(cell)}
-                    for cell in sorted(
-                        row.by_complexity.values(),
-                        key=lambda c: _COMPLEXITY_ORDER.get(c.complexity, 99),
-                    )
-                ],
-            }
-            for row in card.rows
-        ],
+        "rows": scorecard_rows(card),
     }
+
+
+def scorecard_rows(card: ModelScorecard) -> list[dict[str, Any]]:
+    """Return the quality metrics for each model and its complexity rows."""
+    return [
+        {
+            "model": row.model,
+            **_model_metrics(row),
+            "by_complexity": [
+                {"complexity": cell.complexity, **_model_metrics(cell)}
+                for cell in sorted(
+                    row.by_complexity.values(),
+                    key=lambda c: _COMPLEXITY_ORDER.get(c.complexity, 99),
+                )
+            ],
+        }
+        for row in card.rows
+    ]
