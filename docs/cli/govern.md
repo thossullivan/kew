@@ -18,6 +18,7 @@ Commands:
   publish        Certify an untrusted workspace against a trusted base; push it with --push.
   review         Review a branch or pull request offline; block on findings with --no-shadow.
   merge-check    Decide whether a branch may auto-merge under the standing rule; fail closed.
+  skill          Install or print the packaged kew-govern skill and tool manifest.
 ```
 
 ## kew govern classify
@@ -392,3 +393,12 @@ The JSON document holds `schema` (`1`), `eligible`, `tier`, `merge_mode`,
 record a refused decision as merged.
 
 See the [CLI exit-code scheme](exit-codes.md).
+
+## kew govern skill
+
+`kew govern skill install` installs the packaged standalone `kew-govern` skill
+into `.agents/skills/kew-govern/SKILL.md`, `.claude/skills/kew-govern/SKILL.md`,
+or a custom `--dest` path. `kew govern skill print` prints the raw `SKILL.md`
+or, with `--manifest`, a deterministic JSON tool manifest of the standalone
+`kew govern`, `kew boundary`, and `kew shadow` commands. See
+[`kew govern skill`](govern-skill.md) for all flags and exit codes.

@@ -109,6 +109,7 @@ nav:
       - approve: cli/approve.md
       - verify: cli/verify.md
       - govern: cli/govern.md
+      - govern skill: cli/govern-skill.md
       - shadow: cli/shadow.md
     - Epics:
       - epic: cli/epic.md

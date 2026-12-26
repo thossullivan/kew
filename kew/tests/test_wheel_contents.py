@@ -38,6 +38,7 @@ RUNTIME_FILES = {
     "kew/_templates/resolve.md.j2",
     "kew/_templates/review.md.j2",
     "kew/_templates/security-guard.sh",
+    "kew/_templates/skills/kew-govern/SKILL.md",
     "kew/_docker/docker/agent-codex.Dockerfile",
     "kew/_docker/docker/agent-entrypoint.sh",
     "kew/_docker/docker/agent-fx-entrypoint.sh",
