@@ -4640,6 +4640,7 @@ from kew.cli import drive as _drive_cmds  # noqa: E402,F401
 from kew.cli import epic as _epic_cmds  # noqa: E402
 from kew.cli import gc as _gc_cmds  # noqa: E402
 from kew.cli import govern as _govern_cmds  # noqa: E402,F401
+from kew.cli import govern_skill as _govern_skill_cmds  # noqa: E402
 from kew.cli import init as _init_cmds  # noqa: E402
 from kew.cli import merge as _merge_cmds  # noqa: E402,F401
 from kew.cli import model_eol as _model_eol_cmds  # noqa: E402,F401
@@ -4676,6 +4677,7 @@ app.command("gc")(_gc_cmds.gc)
 app.command("init")(_init_cmds.init)
 app.command("rename-repo")(_rename_repo_cmds.rename_repo)
 app.command("schema")(_schema_cmds.schema)
+govern_app.add_typer(_govern_skill_cmds.govern_skill_app, name="skill")
 
 _load_epic_graph = _epic_cmds._load_epic_graph
 _epic_repo = _epic_cmds._epic_repo

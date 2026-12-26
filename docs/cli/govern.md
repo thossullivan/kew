@@ -16,6 +16,7 @@ Commands:
   shadow-policy  Evaluate a branch against candidate policy tiers passively in shadow mode.
   publish        Certify an untrusted workspace against a trusted base; push it with --push.
   review         Review a branch or pull request offline; block on findings with --no-shadow.
+  skill          Install or print the packaged kew-govern skill and tool manifest.
 ```
 
 ## kew govern classify
@@ -336,3 +337,12 @@ under the PR URL, or the head commit when there is none. Score observations with
 [`kew shadow settle`](shadow.md#kew-shadow-settle) and the same `--pr-url`.
 
 See the [CLI exit-code scheme](exit-codes.md).
+
+## kew govern skill
+
+`kew govern skill install` installs the packaged standalone `kew-govern` skill
+into `.agents/skills/kew-govern/SKILL.md`, `.claude/skills/kew-govern/SKILL.md`,
+or a custom `--dest` path. `kew govern skill print` prints the raw `SKILL.md`
+or, with `--manifest`, a deterministic JSON tool manifest of the standalone
+`kew govern`, `kew boundary`, and `kew shadow` commands. See
+[`kew govern skill`](govern-skill.md) for all flags and exit codes.

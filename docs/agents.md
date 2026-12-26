@@ -130,6 +130,7 @@ These commands take `--json` and print one JSON document on stdout:
 | `kew govern shadow-policy --json` | Passive counterfactual policy evaluation |
 | `kew govern publish --json` | Certification or publication of an untrusted workspace |
 | `kew govern review --json` | Deterministic review verdict and findings for a branch or pull request |
+| `kew govern skill install --json` | Installed path, SHA-256, byte count, and overwrite status for `kew-govern` |
 | `kew skills list --json` | Installed agent skills |
 
 `kew dispatch --json`, `kew run --json` and `kew review --json` print one
@@ -143,6 +144,21 @@ installed version:
 ```bash
 kew schema | jq -r '.commands[] | select(.json) | .command'
 ```
+
+## Standalone governance skill (`kew-govern`)
+
+External coding agents (Claude Code, Codex, Antigravity, Grok Build, or custom
+orchestrators) that keep their own outer coding loop can install the packaged
+`kew-govern` skill and read the live governance manifest directly:
+
+```bash
+kew govern skill install --target agents --json
+kew govern skill install --target claude --json
+kew govern skill print --manifest
+```
+
+See [`kew govern skill`](cli/govern-skill.md) for target layouts, symlink and
+overwrite protections, and the manifest schema.
 
 Read the exit code, not stdout, to decide what happened.
 

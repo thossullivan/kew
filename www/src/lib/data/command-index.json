@@ -1857,6 +1857,77 @@
       ]
     },
     {
+      "command": "kew govern skill install",
+      "path": [
+        "govern",
+        "skill",
+        "install"
+      ],
+      "help": "Install the packaged kew-govern skill for an external coding agent.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--target"
+          ],
+          "is_flag": false,
+          "required": false,
+          "choices": [
+            "agents",
+            "claude",
+            "custom"
+          ]
+        },
+        {
+          "flags": [
+            "--root"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--dest"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--force"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "kew govern skill print",
+      "path": [
+        "govern",
+        "skill",
+        "print"
+      ],
+      "help": "Print the packaged kew-govern SKILL.md or its JSON tool manifest.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--manifest"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew govern verify",
       "path": [
         "govern",
