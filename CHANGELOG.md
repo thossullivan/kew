@@ -4,6 +4,37 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
 
 <!-- version list -->
 
+## 2.3.0
+
+### Added
+
+- `kew boundary install` and `kew boundary status` (SHA-256-verified GitHub
+  Releases installer with offline `--from-dir` support) plus a
+  `boundary-verifier` check in `kew doctor`.
+- `kew govern emit-receipt` with pure-stdlib RFC 8032 Ed25519 signing (zero new
+  runtime dependencies) and dir-fd `O_NOFOLLOW` content-addressed artifact
+  verification in `kew govern verify-receipt --artifacts-dir`.
+- Opt-in `[policy] enforce = true` risk-tier and offline `govern review`
+  integrity enforcement plus `[verify.proof_gate]` receipt verification in
+  `pre_review_gate.py`.
+- Web Console `/api/health` governance posture fields and Health UI governance
+  posture card (active boundary verifier, policy enforcement mode, and shadow
+  policy readiness) with a `health-governance` Playwright UI check.
+
+### Changed
+
+- Installed SHA-256-pinned `kew-boundary` `v2.2.0` across all three agent
+  Dockerfiles (`agent.Dockerfile`, `agent-codex.Dockerfile`,
+  `agent-fx.Dockerfile`), replaced `jq -n` in `agent-fx-entrypoint.sh` with
+  pure-Bash JSON escaping, enabled `[policy] enforce = true` in `kew.toml`, and
+  refreshed OpenAI model lifecycle dates via the live `model-eol-sync`
+  workflow.
+
+### Removed
+
+- Removed `jq` from all three agent runtime container images (now both
+  Node-free and `jq`-free).
+
 ## 2.2.0
 
 ### Added
