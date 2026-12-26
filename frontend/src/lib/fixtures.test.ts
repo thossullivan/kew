@@ -104,6 +104,7 @@ import type {
   SpendWindows,
   PrFreshness,
   Readiness,
+  ProofReceipts,
   WorkProjection,
   WorkView,
 } from "./api";
@@ -159,6 +160,7 @@ import loopIterationsJson from "../../fixtures/factory/loops-3b8e1f27-6c4d-4a9e-
 import loopAuditJson from "../../fixtures/factory/loops-3b8e1f27-6c4d-4a9e-b2f5-7d0c9e1a4b63-audit.json";
 import healthEnvJson from "../../fixtures/factory/health-env.json";
 import readinessJson from "../../fixtures/factory/readiness.json";
+import proofsJson from "../../fixtures/factory/proofs.json";
 import promptsJson from "../../fixtures/factory/prompts.json";
 import prompt_dispatchJson from "../../fixtures/factory/prompts-dispatch.json";
 import prompt_adversarial_reviewJson from "../../fixtures/factory/prompts-adversarial_review.json";
@@ -261,6 +263,8 @@ const healthImageMissing: Health = healthImageMissingJson;
  */
 const dispatchPlan: DispatchPlan = dispatchPlanJson;
 const healthEnv: HealthEnv = healthEnvJson;
+/** The proof-gate read `/health` takes: unconfigured, as a fresh checkout is. */
+const proofs: ProofReceipts = proofsJson;
 /**
  * The readiness read `/health` takes beside the health read (#3470 D41): the
  * doctor's `route-image` check fails for the one missing routed image and
@@ -594,6 +598,7 @@ const ROUTES: Record<string, string> = {
   "/api/health": "health.json",
   "/api/health/env": "health-env.json",
   "/api/readiness": "readiness.json",
+  "/api/proofs": "proofs.json",
   "/api/approvals": "approvals.json",
   "/api/audit": "audit.json",
   "/api/audit/status": "audit-status.json",
@@ -681,6 +686,7 @@ const TYPED: Record<string, unknown> = {
   "dispatch-resolve.json": dispatchPlan,
   "health-env.json": healthEnv,
   "readiness.json": readiness,
+  "proofs.json": proofs,
   "approvals.json": approvals,
   "audit.json": audit,
   "audit-status.json": auditStatus,

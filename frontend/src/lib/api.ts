@@ -964,6 +964,47 @@ export type Readiness = {
  */
 export const fetchReadiness = (f: typeof fetch = fetch) =>
   get<Readiness>("/api/readiness", f);
+
+/**
+ * One artifact a proof receipt names (`ProofArtifactDTO` in
+ * `kew/service/proofs.py`). `verified` is whether its bytes still match the
+ * receipt's SHA-256; `url` is set only when the receipt verifies, the bytes
+ * match and the type is one the server will serve.
+ */
+export type ProofArtifact = {
+  name: string;
+  kind: string;
+  path: string;
+  sha256: string;
+  verified: boolean;
+  url?: string | null;
+};
+
+/**
+ * `GET /api/proofs`: the `[verify.proof_gate]` verdict on its receipt.
+ * `configured: false` leaves every other field empty; `signed` is true only
+ * when the Ed25519 signature verifies against a configured key.
+ */
+export type ProofReceipts = {
+  configured: boolean;
+  receipt_path?: string | null;
+  passed?: boolean | null;
+  reasons?: string[];
+  kind?: string | null;
+  prover?: string | null;
+  prover_version?: string | null;
+  checks_executed?: number | null;
+  failed_checks?: number | null;
+  signed?: boolean;
+  verifier_key_id?: string | null;
+  created_at_utc?: string | null;
+  age_seconds?: number | null;
+  artifacts?: ProofArtifact[];
+};
+
+/** The proof gate's reading. Read-only: nothing it names is run. */
+export const fetchProofs = (f: typeof fetch = fetch) =>
+  get<ProofReceipts>("/api/proofs", f);
 /**
  * The resolved route for one planned dispatch (#2302).
  *

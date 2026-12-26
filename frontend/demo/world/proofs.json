@@ -1,0 +1,16 @@
+{
+  "configured": false,
+  "receipt_path": null,
+  "passed": null,
+  "reasons": [],
+  "kind": null,
+  "prover": null,
+  "prover_version": null,
+  "checks_executed": null,
+  "failed_checks": null,
+  "signed": false,
+  "verifier_key_id": null,
+  "created_at_utc": null,
+  "age_seconds": null,
+  "artifacts": []
+}

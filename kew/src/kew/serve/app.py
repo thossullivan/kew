@@ -36,6 +36,7 @@ from kew.serve.api_health import (
 from kew.serve.api_models import models_router
 from kew.serve.api_palette import palette_router
 from kew.serve.api_prompts import prompts_router
+from kew.serve.api_proofs import proofs_router
 from kew.serve.api_prs import prs_router
 from kew.serve.api_report import report_router
 from kew.serve.api_run_requests import run_requests_router
@@ -225,6 +226,7 @@ def create_app(
     app.include_router(prs_router)
     app.include_router(health_router)
     app.include_router(readiness_router)
+    app.include_router(proofs_router)
     app.include_router(dispatch_router)
     app.include_router(palette_router)
     app.include_router(models_router)

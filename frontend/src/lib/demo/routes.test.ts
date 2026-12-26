@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { readFixtureSet } from '../../../demo/fixture-bundle';
 import { DEMO_FIXTURE_SET } from '../../../demo/fixture-set';
-import type { EpicDetail, FlightTimeline, Hold, PromptRole, Run, WorkProjection } from '../api';
+import type { EpicDetail, FlightTimeline, Hold, ProofReceipts, PromptRole, Run, WorkProjection } from '../api';
 import { demoApi } from './respond';
 
 const SRC = fileURLToPath(new URL('../../', import.meta.url));
@@ -104,6 +104,7 @@ const ANSWERED: Record<string, string[]> = {
   '/api/health': ['/api/health'],
   '/api/health/env': ['/api/health/env'],
   '/api/readiness': ['/api/readiness'],
+  '/api/proofs': ['/api/proofs'],
   '/api/models': ['/api/models'],
   '/api/auth/session': ['/api/auth/session'],
   '/api/fleet/status': ['/api/fleet/status'],
@@ -177,6 +178,16 @@ const EMPTY: Record<string, { why: string; urls: string[]; holds: () => boolean 
       (id) => `/api/verbs/work/${e(id)}`
     ),
     holds: () => items.filter((id) => !viewed.has(id)).every((id) => runs.every((r) => r.item_id !== id))
+  },
+  // The world configures no proof gate, so no receipt names an artifact and
+  // the Proof receipts section links none.
+  '/api/proofs/artifact/': {
+    why: 'the world configures no proof gate, so no receipt names an artifact',
+    urls: [],
+    holds: () => {
+      const proofs = file<ProofReceipts>('proofs.json');
+      return !proofs.configured && (proofs.artifacts ?? []).length === 0;
+    }
   },
   // No run request is queued, so no request id exists to ask for.
   '/api/run-requests/{}': {
