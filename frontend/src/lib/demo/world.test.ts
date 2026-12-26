@@ -60,6 +60,7 @@ import type {
   PrFreshness,
   ProfileVersions,
   PromptOutcomes,
+  ProofReceipts,
   Readiness,
   ReadinessStatus,
   Run,
@@ -142,6 +143,7 @@ import promptsResolveOutcomesJson from "../../../demo/world/prompts-resolve-outc
 import promptsResolveVersionsJson from "../../../demo/world/prompts-resolve-versions.json";
 import promptsReviewRemediationOutcomesJson from "../../../demo/world/prompts-review_remediation-outcomes.json";
 import promptsReviewRemediationVersionsJson from "../../../demo/world/prompts-review_remediation-versions.json";
+import proofsJson from "../../../demo/world/proofs.json";
 import prsFreshnessJson from "../../../demo/world/prs-freshness.json";
 import readinessJson from "../../../demo/world/readiness.json";
 import reportModelsJson from "../../../demo/world/report-models.json";
@@ -321,6 +323,7 @@ const promptsResolveOutcomes: PromptOutcomes = { ...promptsResolveOutcomesJson, 
 const promptsResolveVersions: ProfileVersions = promptsResolveVersionsJson;
 const promptsReviewRemediationOutcomes: PromptOutcomes = { ...promptsReviewRemediationOutcomesJson, kind: "implementer" };
 const promptsReviewRemediationVersions: ProfileVersions = promptsReviewRemediationVersionsJson;
+const proofs: ProofReceipts = proofsJson;
 const prsFreshness: PrFreshness = prsFreshnessJson;
 const readiness: Readiness = { ...readinessJson, checks: readinessJson.checks.map((c) => ({ ...c, status: readinessStatus(c.status) })) };
 const reportModels: Scorecard = reportModelsJson;
@@ -502,6 +505,7 @@ const TYPED: Record<string, unknown> = {
   "prompts-resolve-versions.json": promptsResolveVersions,
   "prompts-review_remediation-outcomes.json": promptsReviewRemediationOutcomes,
   "prompts-review_remediation-versions.json": promptsReviewRemediationVersions,
+  "proofs.json": proofs,
   "prs-freshness.json": prsFreshness,
   "readiness.json": readiness,
   "report-models.json": reportModels,

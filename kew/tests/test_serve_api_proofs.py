@@ -29,6 +29,7 @@ from kew.proof_gate import (
 )
 from kew.security_gate import compute_git_tree_sha256
 from kew.serve.app import create_app
+from kew.subprocess_utils import ensure_tool
 
 SEED = bytes([7]) * 32
 KEY_ID = "ci-playwright"
@@ -276,6 +277,7 @@ def test_receipt_bound_to_the_checkout_head_tree_verifies(
             text=True,
         ).stdout.strip()
 
+    assert ensure_tool("git")
     git("init", "-q")
     _write(tmp_path, "README.md", b"proof target\n")
     git("add", "README.md")

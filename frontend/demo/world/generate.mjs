@@ -1536,6 +1536,7 @@ export function buildWorld(timings) {
   files[`loops-${LOOP_ID}-iterations.json`] = loop.iterations;
   files[`loops-${LOOP_ID}-audit.json`] = loop.audit;
   files['readiness.json'] = readinessOf();
+  files['proofs.json'] = proofsOf();
 
   const manifest = {
     epoch: NOW,
@@ -1905,6 +1906,26 @@ function promptOutcomesOf(plans, role, kind) {
     median_cost_usd: Math.round(median(costs) * 100) / 100
   };
   return { role, kind: 'implementer', min_items: 10, versions: [row], generation: 0 };
+}
+
+/** `/api/proofs`: this project configures no `[verify.proof_gate]`, so there is no receipt to read. */
+function proofsOf() {
+  return {
+    configured: false,
+    receipt_path: null,
+    passed: null,
+    reasons: [],
+    kind: null,
+    prover: null,
+    prover_version: null,
+    checks_executed: null,
+    failed_checks: null,
+    signed: false,
+    verifier_key_id: null,
+    created_at_utc: null,
+    age_seconds: null,
+    artifacts: []
+  };
 }
 
 /** `/api/readiness`: `kew doctor` passing — read only on a first run, which this world is not. */
