@@ -4,6 +4,39 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
 
 <!-- version list -->
 
+## 2.4.0
+
+### Added
+
+- Fail-closed standing-rule auto-merge eligibility and audit attestation
+  (`kew/src/kew/standing_merge.py`, `PolicyConfig.standing_rule_auto_merge` /
+  `auto_merge_tiers` rejecting `critical`, `kew govern merge-check`, and
+  hash-chained `standing_rule_merged` / `standing_rule_refused` audit events).
+- Agent-native `kew govern skill` (`install` / `print --manifest`) packaging
+  the standalone `kew-govern` `SKILL.md` and deterministic JSON tool manifest
+  with atomic `O_NOFOLLOW` installation for external coding agents.
+- Playwright behavioral proof bundles (`npm run ui-check:proof` /
+  `frontend/scripts/emit-proof-bundle.mjs`), read-only `GET /api/proofs` and
+  `GET /api/proofs/artifact/{name}` (`O_NOFOLLOW`, per-request SHA-256
+  re-verification, strict media allowlist and `nosniff`), OpenAPI contract
+  updates, Svelte `ProofReceiptsCard` on the Health page, and the
+  `health-proofs` Playwright UI check.
+- Actionable routing advisor `kew report recommend`
+  (`kew/src/kew/routing_advisor.py`) and read-only `GET /api/scorecard`
+  Console API endpoint (`kew/src/kew/serve/api_scorecard.py`).
+- Tier-A Hypothesis invariant proof-receipt producer
+  (`kew/src/kew/invariant_proof.py`, `kew/scripts/emit_invariant_receipt.py`)
+  emitting signed `proof-receipt/0.1` (`kind="invariant"`,
+  `prover="hypothesis"`) verified by both Python `verify.proof_gate` and
+  native Rust `kew-boundary verify-receipt --kind proof`.
+
+### Fixed
+
+- Restored `kew schema`, `kew govern skill print --manifest`, and
+  `scripts/www_command_index.py` compatibility across Typer `0.24`–`0.30+`
+  (`kew/src/kew/cli/schema.py`), producing byte-identical schema output on
+  unpinned PyPI installs.
+
 ## 2.3.0
 
 ### Added

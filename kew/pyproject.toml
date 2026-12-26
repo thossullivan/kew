@@ -1,6 +1,6 @@
 [project]
 name = "kew-cli"
-version = "2.3.0"
+version = "2.4.0"
 description = "The open-source control plane for autonomous coding agents"
 readme = "README.md"
 license = "Apache-2.0"
