@@ -28,7 +28,7 @@
         {
           "kind": "provider-lifecycle-doc",
           "url": "https://developers.openai.com/api/docs/deprecations",
-          "checkedAt": "2026-12-22"
+          "checkedAt": "2026-12-21"
         }
       ],
       "routed": true,
@@ -44,7 +44,7 @@
         {
           "kind": "provider-lifecycle-doc",
           "url": "https://developers.openai.com/api/docs/deprecations",
-          "checkedAt": "2026-12-22"
+          "checkedAt": "2026-12-21"
         }
       ],
       "routed": true,
