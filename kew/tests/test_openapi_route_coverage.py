@@ -101,6 +101,10 @@ ALLOWLISTED_READS = {
     ("GET", "/api/health"): "health view: runtimes, images, posture, daemons",
     ("GET", "/api/health/env"): "health view: env var names and whether each is set",
     ("GET", "/api/readiness"): "readiness: the kew doctor checks, cached 60s",
+    ("GET", "/api/proofs"): "health view: the proof gate's verdict on its receipt",
+    ("GET", "/api/proofs/artifact/{}"): (
+        "health view: one verified receipt artifact, re-hashed before serving"
+    ),
     ("GET", "/api/loops"): "loops view: the loop list",
     ("GET", "/api/loops/{}"): "loops view: one loop's status",
     ("GET", "/api/loops/{}/audit"): "loops view: one loop's audit trail",

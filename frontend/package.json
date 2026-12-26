@@ -12,6 +12,7 @@
     "test": "vitest run",
     "shoot": "node scripts/shoot.mjs",
     "ui-check": "node scripts/ui-check.mjs",
+    "ui-check:proof": "node scripts/emit-proof-bundle.mjs",
     "demo-check": "node scripts/demo-check.mjs",
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"

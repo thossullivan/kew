@@ -455,6 +455,7 @@ Sections, each with its own anchor:
 | Agent images | Each runner's image, where the ref comes from (`[sandbox] images.<runner>`, the legacy `image`, or unmapped), whether it is present locally, and whether any lane routes to it. |
 | Posture by lane | Per dispatch lane and for the `[review]` lane: the containment dispatch itself resolves, the egress boundary, and whether a real credential is present or only a placeholder. |
 | Governance (`#governance`) | Which verifier checks receipts (`rust` for an installed `kew-boundary`, with its version, or the built-in `python` one), whether `[policy] enforce` is on (`enforced`) or not (`shadow`), and the policy shadow evidence: settled observations, false passes, and whether it is ready to promote. A shadow journal that is missing or unreadable reads as no evidence. Never counted as down. |
+| Proof receipts (`#proofs`) | What the `[verify.proof_gate]` receipt says, read from `GET /api/proofs`: **verified**, **refused** (with each refusal reason as a sentence) or, with no gate configured, one sentence saying so. Shows the prover and its version, the checks it ran and any that failed, the receipt's age, an **Ed25519 signed** badge only when the signature verifies against one of the gate's `verifying_keys` (otherwise **unsigned**), and the artifacts the receipt names: a verified screenshot as a thumbnail, other servable artifacts as links. Never counted as down. |
 | Runners and credentials | Binary on PATH, version, and each credential **name** the runner declares with whether it is set. Never a value. |
 | Trackers | The GitHub reading the serve sweep cached (auth, scopes, remaining core quota) and whether Linear is configured. The page makes no GitHub call of its own. |
 | Daemons | The serve sweep's cadence and heartbeat, the delegation watcher, the SSE fan-out, and the loop counts. |
@@ -476,6 +477,28 @@ legitimately come from the `KEW_*` selectors - none of which is a credential.
 ids, statuses and `fix` commands, from the same checks - plus `checked_at`. One
 run answers every request for 60 seconds. The API reports each `fix`; it never
 runs one.
+
+`GET /api/proofs` reads the receipt at `[verify.proof_gate] receipt_path` with
+every path component opened without following symlinks, and evaluates it
+offline exactly as `kew govern verify` does, with the checkout as the artifacts
+root: every artifact must be a regular file under the checkout whose SHA-256
+matches the receipt. With no `[verify.proof_gate]` it answers
+`{"configured": false, ...}`. Nothing a receipt names is ever run.
+
+`GET /api/proofs/artifact/{name}` serves one artifact the receipt names, and
+only while the receipt verifies. It re-reads the file without following
+symlinks, re-hashes it, and serves the exact bytes it hashed, only as
+`image/png`, `image/webp`, `video/webm`, `application/json` or `text/plain`
+(chosen by the artifact path's extension), with `X-Content-Type-Options:
+nosniff`. Any other name, a changed file, a symlink or another type answers 404.
+
+`npm run ui-check:proof` (in `frontend/`) produces such a receipt from a real
+browser run: it runs the named ui-check modules (`--modules`, default
+`health-governance`), keeps the run's log and the screenshots the modules leave
+in `--out-dir` (default `.kew/proofs/playwright`), and calls
+`kew govern emit-receipt --kind behavioral --prover playwright` with the checks
+made and failed, signing with `--signing-key-env` and `--key-id` when both are
+given.
 
 ## Authentication (in brief)
 

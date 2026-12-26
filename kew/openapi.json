@@ -4267,6 +4267,51 @@
         "title": "PromptSourceDTO",
         "type": "object"
       },
+      "ProofArtifactDTO": {
+        "description": "One artifact the receipt names, and whether its bytes still match.\n\n``url`` is set only when the receipt verifies, this artifact's bytes match,\nand its extension is on the served content-type allowlist.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "path",
+          "sha256",
+          "verified"
+        ],
+        "title": "ProofArtifactDTO",
+        "type": "object"
+      },
       "ProofBundleDTO": {
         "description": "Host-classified risk tier and proof-standard checklist for one sealed run.",
         "properties": {
@@ -4321,6 +4366,152 @@
           "merge_mode"
         ],
         "title": "ProofBundleDTO",
+        "type": "object"
+      },
+      "ProofsDTO": {
+        "description": "``GET /api/proofs``: the configured proof gate's verdict on its receipt.\n\n``configured`` is false, with every other field empty, when ``kew.toml``\nhas no ``[verify.proof_gate]``. ``signed`` is true only when the receipt's\nEd25519 signature verifies against one of the gate's ``verifying_keys``.",
+        "properties": {
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          },
+          "artifacts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ProofArtifactDTO"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "checks_executed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks Executed"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "created_at_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At Utc"
+          },
+          "failed_checks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Checks"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
+          },
+          "prover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prover"
+          },
+          "prover_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prover Version"
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "receipt_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Path"
+          },
+          "signed": {
+            "default": false,
+            "title": "Signed",
+            "type": "boolean"
+          },
+          "verifier_key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verifier Key Id"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "ProofsDTO",
         "type": "object"
       },
       "ProposeBody": {
@@ -8337,6 +8528,74 @@
         "summary": "Decline Profile",
         "tags": [
           "prompts"
+        ]
+      }
+    },
+    "/api/proofs": {
+      "get": {
+        "description": "The proof gate's verdict on its receipt, or ``configured: false``.",
+        "operationId": "get_proofs_api_proofs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProofsDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Proofs",
+        "tags": [
+          "proofs"
+        ]
+      }
+    },
+    "/api/proofs/artifact/{artifact_name}": {
+      "get": {
+        "description": "Serve one artifact the verified receipt names, after re-verifying its bytes.",
+        "operationId": "get_proof_artifact_api_proofs_artifact__artifact_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_name",
+            "required": true,
+            "schema": {
+              "title": "Artifact Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {},
+              "image/png": {},
+              "image/webp": {},
+              "text/plain": {},
+              "video/webm": {}
+            },
+            "description": "The artifact's bytes, matching the receipt's SHA-256."
+          },
+          "404": {
+            "description": "No verified artifact by that name."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Proof Artifact",
+        "tags": [
+          "proofs"
         ]
       }
     },
