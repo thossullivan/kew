@@ -148,6 +148,53 @@ writing nothing, when the signing variable is unset or malformed, only one of
 `--signing-key-env` and `--key-id` is given, an artifact is missing or unsafe,
 or `--ref` does not resolve.
 
+### Tier-A invariant receipts
+
+`kew/scripts/emit_invariant_receipt.py` runs kew's own Tier-A Hypothesis suites
+(security redaction, pricing and budgets, Epic DAG, and the stateful run store)
+and writes a `proof-receipt/0.1` with `kind = "invariant"` and
+`prover = "hypothesis"`. It needs only kew's development environment.
+
+```bash
+cd kew
+KEW_PROOF_SEED="$(cat ~/.config/kew/proof-seed.hex)" \
+  uv run python scripts/emit_invariant_receipt.py \
+  --out /tmp/proof/receipt.json --artifacts-dir /tmp/proof \
+  --signing-key-env KEW_PROOF_SEED --key-id hypothesis-ci-v1
+kew-boundary verify-receipt --kind proof \
+  --pubkey-hex "<public key it printed>" --key-id hypothesis-ci-v1 \
+  < /tmp/proof/receipt.json
+```
+
+| Option | Meaning |
+|---|---|
+| `--out` | Where the receipt is written. Required. |
+| `--artifacts-dir` | Where `invariant-hypothesis.log` is written. Required. |
+| `--project-dir` | Directory holding `tests/`. Defaults to the script's own `kew/`. |
+| `--target-repo` | `owner/name`. Defaults to the `origin` remote's. |
+| `--toolchain-image-digest` | Defaults to `local:python-<version>`. |
+| `--signing-key-env`, `--key-id` | As for `emit-receipt`; without both the receipt is unsigned. |
+
+- **What runs:** the suites as committed at `HEAD`, in a temporary export.
+  Uncommitted, untracked and ignored files have no effect. The suites do not
+  see the signing variable or publication credentials.
+- **What is counted:** `checks_executed` is the number of Hypothesis tests, not
+  generated examples. Other tests in those files are not run.
+- **What is hashed:** the log holds pytest's output and is the receipt's one
+  `log` artifact. Its path is relative to `--artifacts-dir`, so pass the same
+  directory to `kew govern verify --artifacts-dir`. The console's Health page
+  looks for artifacts under the repository root.
+
+The script exits `0` when every invariant held. It exits `1` when the receipt was
+written with `failed_checks` above zero, which the proof gate refuses as
+`checks_failed`. It exits `2`, writing no receipt, when there is no complete
+result to attest: a suite is missing, skipped a test or ran no Hypothesis test,
+pytest reached no verdict, or the signing options are invalid.
+
+`kew-boundary` checks the receipt's signature only. `kew govern verify` also
+refuses failed checks, a different tree, and, with
+`require_artifacts_present = true`, a log edited after the receipt was written.
+
 ## kew govern shadow-policy
 
 ```text

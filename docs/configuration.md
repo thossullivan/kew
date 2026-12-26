@@ -2047,6 +2047,8 @@ timeout_seconds = 7200                             # wall-clock ceiling; 0 = unb
   Kew requests changes if the base passed, the receipt changed, or the head
   adds a failure reason. Otherwise, kew skips the inherited failure.
   See [`kew govern verify`](cli/govern.md#kew-govern-verify) to check a receipt locally.
+  See [Tier-A invariant receipts](cli/govern.md#tier-a-invariant-receipts) to
+  produce one from kew's Hypothesis suites.
     - `receipt_path` (required) - repository-relative path to the committed
       receipt JSON file. Kew adds this path to `merge_gate_paths`.
     - `allowed_provers` - accept receipts from these provers. The default is

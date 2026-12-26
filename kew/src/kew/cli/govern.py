@@ -12,10 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
-import re
 import subprocess
-import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated, cast, get_args
@@ -51,6 +48,12 @@ from kew.govern_review import (
     review_range,
 )
 from kew.progress import _error
+from kew.proof_emission import (
+    EmitRefused,
+    receipt_exclusion,
+    signing_seed,
+    write_atomic,
+)
 from kew.proof_gate import (
     ArtifactKind,
     ArtifactRefused,
@@ -321,12 +324,7 @@ def _print_proof_verdict(verdict: ProofGateVerdict, *, json_output: bool) -> Non
         typer.echo(f"Artifact refused: {_printable(failure)}")
 
 
-_SEED_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 _ARTIFACT_KINDS: tuple[str, ...] = get_args(ArtifactKind)
-
-
-class _EmitRefused(Exception):
-    """``kew govern emit-receipt`` could not build a receipt; the message says why."""
 
 
 @dataclass(frozen=True)
@@ -347,63 +345,31 @@ class _EmitRequest:
     output: Path | None
 
 
-def _signing_seed(env_name: str | None, key_id: str | None) -> bytes | None:
-    """The Ed25519 seed named by *env_name*, or ``None`` when signing is off.
-
-    Raises :class:`_EmitRefused` without echoing the variable's value when the
-    variable is unset or not 64 hex characters, or only one flag is given.
-    """
-    if env_name is None and key_id is None:
-        return None
-    if env_name is None or key_id is None:
-        raise _EmitRefused("--signing-key-env and --key-id must be given together")
-    if not key_id or key_id != key_id.strip():
-        raise _EmitRefused("--key-id must be non-empty without surrounding spaces")
-    value = os.environ.get(env_name, "").strip().lower()
-    if not value:
-        raise _EmitRefused(f"signing key variable {env_name} is unset or empty")
-    if not _SEED_HEX_RE.fullmatch(value):
-        raise _EmitRefused(
-            f"signing key variable {env_name} must hold a 64-hex Ed25519 seed"
-        )
-    return bytes.fromhex(value)
-
-
 def _parse_artifact(root: Path, spec: str) -> ProofArtifactRef:
     kind, sep, relpath = spec.partition(":")
     if not sep or kind not in _ARTIFACT_KINDS or not relpath:
-        raise _EmitRefused(
+        raise EmitRefused(
             f"--artifact {spec!r} must be kind:relpath with kind one of "
             f"{', '.join(_ARTIFACT_KINDS)}"
         )
     try:
         return artifact_ref_for_file(root, cast(ArtifactKind, kind), relpath)
     except ArtifactRefused as exc:
-        raise _EmitRefused(f"--artifact {spec!r} refused: {exc.reason}") from None
-
-
-def _receipt_exclusion(request: _EmitRequest) -> tuple[str, ...]:
-    """The receipt path left out of the tree hash, matching ``kew govern verify``."""
-    gate = _safe_load_config(request.root).verify.proof_gate
-    if gate is not None:
-        return (gate.receipt_path,)
-    if request.output is not None:
-        target = request.output.resolve()
-        if target.is_relative_to(request.root):
-            return (target.relative_to(request.root).as_posix(),)
-    return ()
+        raise EmitRefused(f"--artifact {spec!r} refused: {exc.reason}") from None
 
 
 def _evaluated_commit(request: _EmitRequest) -> tuple[str, str]:
+    gate = _safe_load_config(request.root).verify.proof_gate
+    excluded = receipt_exclusion(gate, request.root, request.output)
     try:
         commit = _git_output(
             request.root, ["rev-parse", "--verify", f"{request.ref}^{{commit}}"]
         ).strip()
         tree = compute_git_tree_sha256(
-            request.root, commit=commit, exclude_paths=_receipt_exclusion(request)
+            request.root, commit=commit, exclude_paths=excluded
         )
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise _EmitRefused(f"cannot hash {request.ref}: {exc}") from None
+        raise EmitRefused(f"cannot hash {request.ref}: {exc}") from None
     return commit, tree
 
 
@@ -427,24 +393,7 @@ def _build_receipt(request: _EmitRequest) -> ProofReceipt:
         )
     except ValidationError as exc:
         fields = ", ".join(str(err["loc"][0]) for err in exc.errors() if err["loc"])
-        raise _EmitRefused(f"invalid receipt fields: {fields}") from None
-
-
-def _write_receipt(path: Path, raw: bytes) -> None:
-    """Atomically replace *path* with *raw*; raises :class:`_EmitRefused`."""
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    except OSError as exc:
-        raise _EmitRefused(f"cannot write {path}: {exc.strerror}") from None
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(raw)
-        os.chmod(tmp_name, 0o644)
-        os.replace(tmp_name, path)
-    except OSError as exc:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise _EmitRefused(f"cannot write {path}: {exc.strerror}") from None
+        raise EmitRefused(f"invalid receipt fields: {fields}") from None
 
 
 def _emit_payload(
@@ -573,14 +522,14 @@ def govern_emit_receipt(
         output=output,
     )
     try:
-        seed = _signing_seed(signing_key_env, key_id)
+        seed = signing_seed(signing_key_env, key_id)
         receipt = _build_receipt(request)
         if seed is not None and key_id is not None:
             receipt = sign_proof_receipt(receipt, seed=seed, key_id=key_id)
         raw = proof_receipt_bytes(receipt)
         if output is not None:
-            _write_receipt(output, raw)
-    except _EmitRefused as exc:
+            write_atomic(output, raw)
+    except EmitRefused as exc:
         _error(f"kew govern emit-receipt: {_printable(str(exc))}")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
     payload = _emit_payload(receipt, raw, output=output, seed=seed)
