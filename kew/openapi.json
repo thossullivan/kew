@@ -470,6 +470,146 @@
         "title": "ComplexityCellDTO",
         "type": "object"
       },
+      "ComplexityQuality": {
+        "properties": {
+          "clean_merged": {
+            "title": "Clean Merged",
+            "type": "integer"
+          },
+          "complexity": {
+            "title": "Complexity",
+            "type": "string"
+          },
+          "cost_per_clean_merge": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Clean Merge"
+          },
+          "cost_per_merged_pr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Merged Pr"
+          },
+          "integrity_flagged": {
+            "title": "Integrity Flagged",
+            "type": "integer"
+          },
+          "merge_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Rate"
+          },
+          "merged": {
+            "title": "Merged",
+            "type": "integer"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "integer"
+          },
+          "paired_spend": {
+            "title": "Paired Spend",
+            "type": "number"
+          },
+          "planned_runs": {
+            "title": "Planned Runs",
+            "type": "integer"
+          },
+          "planned_spend": {
+            "title": "Planned Spend",
+            "type": "number"
+          },
+          "planning_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planning Ratio"
+          },
+          "revert_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revert Rate"
+          },
+          "reverted": {
+            "title": "Reverted",
+            "type": "integer"
+          },
+          "review_recommendation": {
+            "title": "Review Recommendation",
+            "type": "string"
+          },
+          "reviews_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviews Avg"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "spend": {
+            "title": "Spend",
+            "type": "number"
+          }
+        },
+        "required": [
+          "runs",
+          "opened",
+          "merged",
+          "merge_rate",
+          "reviews_avg",
+          "spend",
+          "cost_per_merged_pr",
+          "planned_spend",
+          "paired_spend",
+          "planned_runs",
+          "planning_ratio",
+          "clean_merged",
+          "reverted",
+          "integrity_flagged",
+          "revert_rate",
+          "cost_per_clean_merge",
+          "review_recommendation",
+          "complexity"
+        ],
+        "title": "ComplexityQuality",
+        "type": "object"
+      },
       "ConfirmBody": {
         "properties": {
           "confirm": {
@@ -3185,6 +3325,154 @@
         "title": "MetaDTO",
         "type": "object"
       },
+      "ModelQuality": {
+        "properties": {
+          "by_complexity": {
+            "items": {
+              "$ref": "#/components/schemas/ComplexityQuality"
+            },
+            "title": "By Complexity",
+            "type": "array"
+          },
+          "clean_merged": {
+            "title": "Clean Merged",
+            "type": "integer"
+          },
+          "cost_per_clean_merge": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Clean Merge"
+          },
+          "cost_per_merged_pr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Merged Pr"
+          },
+          "integrity_flagged": {
+            "title": "Integrity Flagged",
+            "type": "integer"
+          },
+          "merge_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Rate"
+          },
+          "merged": {
+            "title": "Merged",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "integer"
+          },
+          "paired_spend": {
+            "title": "Paired Spend",
+            "type": "number"
+          },
+          "planned_runs": {
+            "title": "Planned Runs",
+            "type": "integer"
+          },
+          "planned_spend": {
+            "title": "Planned Spend",
+            "type": "number"
+          },
+          "planning_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planning Ratio"
+          },
+          "revert_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revert Rate"
+          },
+          "reverted": {
+            "title": "Reverted",
+            "type": "integer"
+          },
+          "review_recommendation": {
+            "title": "Review Recommendation",
+            "type": "string"
+          },
+          "reviews_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviews Avg"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "spend": {
+            "title": "Spend",
+            "type": "number"
+          }
+        },
+        "required": [
+          "runs",
+          "opened",
+          "merged",
+          "merge_rate",
+          "reviews_avg",
+          "spend",
+          "cost_per_merged_pr",
+          "planned_spend",
+          "paired_spend",
+          "planned_runs",
+          "planning_ratio",
+          "clean_merged",
+          "reverted",
+          "integrity_flagged",
+          "revert_rate",
+          "cost_per_clean_merge",
+          "review_recommendation",
+          "model",
+          "by_complexity"
+        ],
+        "title": "ModelQuality",
+        "type": "object"
+      },
       "ModelScorecardDTO": {
         "properties": {
           "days": {
@@ -4967,6 +5255,112 @@
           "provenance"
         ],
         "title": "RouteRowDTO",
+        "type": "object"
+      },
+      "RoutingRecommendation": {
+        "properties": {
+          "action": {
+            "enum": [
+              "PROMOTE",
+              "DEMOTE",
+              "HOLD"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "candidate_prs": {
+            "title": "Candidate Prs",
+            "type": "integer"
+          },
+          "current_model": {
+            "title": "Current Model",
+            "type": "string"
+          },
+          "current_prs": {
+            "title": "Current Prs",
+            "type": "integer"
+          },
+          "lane": {
+            "title": "Lane",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recommended_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Model"
+          },
+          "recommended_runner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Runner"
+          }
+        },
+        "required": [
+          "lane",
+          "action",
+          "current_model",
+          "current_prs",
+          "recommended_model",
+          "recommended_runner",
+          "candidate_prs",
+          "reason"
+        ],
+        "title": "RoutingRecommendation",
+        "type": "object"
+      },
+      "RoutingScorecard": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "min_prs": {
+            "title": "Min Prs",
+            "type": "integer"
+          },
+          "quality_observed": {
+            "title": "Quality Observed",
+            "type": "boolean"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingRecommendation"
+            },
+            "title": "Recommendations",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ModelQuality"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "min_prs",
+          "quality_observed",
+          "rows",
+          "recommendations"
+        ],
+        "title": "RoutingScorecard",
         "type": "object"
       },
       "RunAuditEventDTO": {
@@ -9492,6 +9886,60 @@
         "tags": [
           "runs"
         ]
+      }
+    },
+    "/api/scorecard": {
+      "get": {
+        "description": "Compare configured routes against settled PRs in local run history.",
+        "operationId": "scorecard_api_scorecard_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_prs",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "minimum": 1,
+              "title": "Min Prs",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingScorecard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scorecard"
       }
     },
     "/api/verbs/epics/{ref}/retry/{item}": {

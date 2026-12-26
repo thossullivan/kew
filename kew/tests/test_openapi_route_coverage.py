@@ -114,6 +114,7 @@ ALLOWLISTED_READS = {
     ("GET", "/api/report/models"): "scorecard: cost per model",
     ("GET", "/api/report/spend"): "scorecard: spend report",
     ("GET", "/api/report/outcomes"): "scorecard: weekly outcome scorecard",
+    ("GET", "/api/scorecard"): "quality scorecard and routing recommendations",
     ("GET", "/api/runs"): "runs view: fleet history",
     ("GET", "/api/runs/{}"): "runs view: one run's detail",
     ("GET", "/api/runs/{}/audit"): "run page: this run's ledger events, paged forward",

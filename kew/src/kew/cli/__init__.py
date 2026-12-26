@@ -9,7 +9,7 @@ import os
 import subprocess
 import time
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +19,7 @@ import typer
 from typer.core import TyperGroup
 
 from kew import work_dirs
+from kew.routing_advisor import DEFAULT_DAYS, DEFAULT_MIN_PRS, render_recommendations
 from kew.runner_fields import exception_text
 
 if TYPE_CHECKING:
@@ -3125,6 +3126,36 @@ def _report_availability(query_failures: int) -> None:
     if query_failures:
         _error(f"Report outcome sync incomplete: query failures {query_failures}.")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE)
+
+
+@report_app.command(name="recommend")
+def report_recommend(
+    days: Annotated[
+        int, typer.Option("--days", min=1, max=90, help="Run history window in days")
+    ] = DEFAULT_DAYS,
+    min_prs: Annotated[
+        int, typer.Option("--min-prs", min=1, help="Minimum settled PRs per model")
+    ] = DEFAULT_MIN_PRS,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print scorecard rows and advice as JSON")
+    ] = False,
+) -> None:
+    """Suggest routing changes from local PR outcomes without editing kew.toml."""
+    from kew.service.scorecard import routing_scorecard
+
+    config = _load_config(allow_retired=True)
+    db_path = Path(config.logging.dir) / "dispatch.db"
+    ledger = (
+        _open_run_store(db_path, read_only=True) if db_path.exists() else nullcontext()
+    )
+    with ledger as store:
+        if store is not None:
+            config = _load_config(store=store, allow_retired=True)
+        result = routing_scorecard(store, config, days=days, min_prs=min_prs)
+    if json_output:
+        typer.echo(result.model_dump_json(indent=2))
+    else:
+        typer.echo(render_recommendations(result.recommendations))
 
 
 @report_app.command(name="export")

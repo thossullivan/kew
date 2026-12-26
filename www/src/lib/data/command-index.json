@@ -3019,6 +3019,38 @@
       ]
     },
     {
+      "command": "kew report recommend",
+      "path": [
+        "report",
+        "recommend"
+      ],
+      "help": "Suggest routing changes from local PR outcomes without editing kew.toml.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--days"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--min-prs"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew report sync",
       "path": [
         "report",

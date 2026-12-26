@@ -41,6 +41,7 @@ from kew.serve.api_prs import prs_router
 from kew.serve.api_report import report_router
 from kew.serve.api_run_requests import run_requests_router
 from kew.serve.api_runs import router as runs_router
+from kew.serve.api_scorecard import scorecard_router
 from kew.serve.api_verbs import verbs_router
 from kew.serve.api_work import work_router
 from kew.serve.auth import SessionStore
@@ -219,6 +220,7 @@ def create_app(
     app.include_router(fleet_router)
     app.include_router(epics_router)
     app.include_router(report_router)
+    app.include_router(scorecard_router)
     app.include_router(audit_router)
     app.include_router(verbs_router)
     app.include_router(dashboard_router)
