@@ -12,7 +12,7 @@ import inspect
 import json
 from collections.abc import Iterator
 from pathlib import PurePath
-from typing import Any
+from typing import Any, get_args
 
 import typer
 from typer.main import get_command
@@ -22,6 +22,15 @@ from kew.links import docs_url
 
 SCHEMA_VERSION = 1
 EXIT_CODES_PAGE = "cli/exit-codes"
+
+_CLICK_TYPE_NAMES = {
+    "str": "text",
+    "int": "integer",
+    "int range": "integer range",
+    "bool": "boolean",
+    "UUID": "uuid",
+    "dir": "directory",
+}
 
 
 def _json_default(value: Any) -> Any:
@@ -43,17 +52,53 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
+def _annotation_name(descriptor: Any) -> str:
+    """The name of the type of one value a Typer type descriptor accepts."""
+    annotation = descriptor.annotation
+    if descriptor.is_list:
+        [annotation] = get_args(annotation)
+    if isinstance(annotation, type) and issubclass(annotation, PurePath):
+        return str(descriptor.path_type)
+    name = getattr(annotation, "__name__", str(annotation))
+    info = descriptor.parameter_info
+    ranged = annotation in (int, float) and (info.min, info.max) != (None, None)
+    return f"{name} range" if ranged else name
+
+
+def _type_name_and_choices(param: Any) -> tuple[str, Any]:
+    """The type name Typer gives a parameter, and its choices or ``None``.
+
+    Typer before 0.29 gives every parameter a Click ``type``; later releases
+    give it a ``type_descriptor`` instead.
+    """
+    click_type = getattr(param, "type", None)
+    if click_type is not None:
+        return click_type.name, getattr(click_type, "choices", None)
+    descriptor = param.type_descriptor
+    if descriptor.choices is not None:
+        return "choice", descriptor.choices
+    if descriptor.is_file:
+        return "filename", None
+    return _annotation_name(descriptor), None
+
+
 def _type(param: Any) -> dict[str, Any]:
-    described: dict[str, Any] = {"type": param.type.name}
-    choices = getattr(param.type, "choices", None)
+    """A parameter's type under Click's name for it, whichever Typer is installed."""
+    name, choices = _type_name_and_choices(param)
+    described: dict[str, Any] = {"type": _CLICK_TYPE_NAMES.get(name, name)}
     if choices is not None:
         described["choices"] = [str(_json_default(choice)) for choice in choices]
     return described
 
 
+def _argument_name(param: Any) -> str:
+    """The argument's metavar, or its name in upper case when it has none."""
+    return str(param.name.upper() if param.metavar is None else param.metavar)
+
+
 def _argument(param: Any) -> dict[str, Any]:
     return {
-        "name": param.human_readable_name,
+        "name": _argument_name(param),
         **_type(param),
         "required": param.required,
         "default": _json_default(param.default),
