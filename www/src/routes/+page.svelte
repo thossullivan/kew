@@ -31,9 +31,9 @@
     });
   });
 
-  const TITLE = 'kew: offload the work, keep the judgment';
+  const TITLE = 'kew: governance and proof for AI coding agents';
   const DESCRIPTION =
-    'The open-source control plane for autonomous coding agents. kew treats every agent as an untrusted author, and a change never defines its own proof.';
+    'Use kew as a standalone governance and proof plane for any coding agent. Review diffs offline, verify signed proof receipts and compare cost per clean PR.';
 
   // Absolute by necessity: OpenGraph crawlers do not resolve relative URLs.
   // Regenerate the card with `npm run og` when its wording changes.

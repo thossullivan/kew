@@ -5,9 +5,7 @@
   /**
    * Get kew: the install command and Copy, the page's primary action; the
    * npm launcher as the second way, with a quiet Copy; then what it needs and
-   * works with, the three runners by name, and the docs to read next. The
-   * runner names come from data/runners.ts, which a kew test holds equal to
-   * the shipped registry.
+   * works with, the runners by name, and the docs to read next.
    */
 
   /* Which command Copy last put on the clipboard, for the button's label and
@@ -55,7 +53,7 @@
   <h2 id="install-h">Get kew</h2>
 
   <div class="get">
-    <p class="eyebrow">Install from PyPI</p>
+    <p class="eyebrow">Install the CLI and web console from PyPI</p>
     <!-- The command scrolls sideways inside its block and never breaks inside
          a token (L20); Copy is the page's primary action, in magenta (L2). -->
     <div class="cmdline">
@@ -99,15 +97,21 @@
       {copied === 'install' ? 'Install command copied' : copied === 'create-kew' ? 'npm command copied' : ''}
     </p>
     <p class="req">
-      Python 3.13. Requires <code>git</code>, <code>gh</code>, a container runtime and a runner.
-      Works with GitHub Issues, and with Linear
+      The base <code>kew-cli</code> package runs on Python 3.13.
+      Only <code>typer</code> and <code>pydantic</code> are direct runtime dependencies.
+      The <code>serve</code> extra adds the web console.
+    </p>
+    <p class="req">
+      For container dispatch on GitHub, install <code>git</code>, <code>gh</code>, a container runtime and a runner.
+      kew&rsquo;s agent container images include neither Node.js nor <code>jq</code>.
+      Track work in GitHub Issues or Linear
       <span class="badge" data-tracker-badge="linear">Experimental</span>.
       <a href="{REPO_URL}/blob/main/LICENSE">Apache-2.0&nbsp;&nearr;</a>.
     </p>
   </div>
 
   <div class="runners">
-    <span class="r-label">A CLI and a web console over two built-in runners plus any custom harness:</span>
+    <span class="r-label">Dispatch runners</span>
     <ul>
       {#each RUNNERS as r (r.id)}
         <li class:experimental={r.experimental}>
