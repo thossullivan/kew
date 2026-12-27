@@ -153,6 +153,16 @@ CHECK_IDS: tuple[str, ...] = (
     "boundary-verifier",
 )
 
+STANDALONE_CHECK_IDS: tuple[str, ...] = (
+    "project-config",
+    "required-tools",
+    "gh-auth",
+    "model-eol",
+    "anchor-age",
+    "editable-install",
+    "boundary-verifier",
+)
+
 _OK = CheckStatus.OK
 _WARN = CheckStatus.WARN
 _FAIL = CheckStatus.FAIL
@@ -172,10 +182,10 @@ class _Recorder:
         default_factory=lambda: time.monotonic() + _RUN_CHECKS_DEADLINE_SECONDS
     )
 
-    def ordered(self) -> list[CheckResult]:
-        """Every id once, in ``CHECK_IDS`` order, with its advisory lines."""
+    def ordered(self, check_ids: tuple[str, ...]) -> list[CheckResult]:
+        """Return each selected check in order with its advisory lines."""
         results = []
-        for check_id in CHECK_IDS:
+        for check_id in check_ids:
             result = self.results.get(check_id) or CheckResult(
                 check_id, _SKIP, "not reported by its check"
             )
@@ -2247,23 +2257,27 @@ def _dispatch_db_path(config: DispatchConfig) -> Path:
     return Path(config.logging.dir).resolve() / "dispatch.db"
 
 
-def run_checks(config: DispatchConfig) -> list[CheckResult]:
-    """Run every ``kew doctor`` check silently and return the results.
+def run_checks(
+    config: DispatchConfig, *, standalone: bool = False
+) -> list[CheckResult]:
+    """Run the selected ``kew doctor`` checks silently and return the results.
 
-    Read-only and free: it never spends on a probe, never prints, and
-    never creates a file (the readiness key included). It returns one result
-    per id in ``CHECK_IDS``, in that order. It blocks, so an async caller runs
-    it off its event loop.
+    Return one result per id in ``CHECK_IDS`` order. Standalone governance
+    runs only ``STANDALONE_CHECK_IDS``. Checks never spend on probes or create
+    files, including the readiness key. Async callers should run this blocking
+    function off their event loop.
     """
+    selected_ids = STANDALONE_CHECK_IDS if standalone else CHECK_IDS
     recorder = _Recorder()
     token = _RECORDER.set(recorder)
     try:
         with subprocess_deadline(_RUN_CHECKS_DEADLINE_SECONDS):
             for check_ids, check in _check_groups(config):
-                _run_guarded(recorder, check_ids, check)
+                if all(check_id in selected_ids for check_id in check_ids):
+                    _run_guarded(recorder, check_ids, check)
     finally:
         _RECORDER.reset(token)
-    return recorder.ordered()
+    return recorder.ordered(selected_ids)
 
 
 _FIRST_STORE_CHECK = "degraded-review"
@@ -2292,6 +2306,13 @@ def doctor(
             help="Print the check results as JSON on stdout instead of prose.",
         ),
     ] = False,
+    standalone: Annotated[
+        bool,
+        typer.Option(
+            "--standalone",
+            help="Run only the checks for standalone governance with kew govern.",
+        ),
+    ] = False,
 ) -> None:
     """Run local environment diagnostics and report any known issues."""
     if ctx.invoked_subcommand is not None:
@@ -2300,12 +2321,12 @@ def doctor(
     config = load_config()
     if not json_output:
         _log("kew doctor: checking local environment...")
-    results = run_checks(config)
+    results = run_checks(config, standalone=standalone)
     report = readiness_report(results)
     if json_output:
         typer.echo(json.dumps(report, indent=2))
     else:
-        render_human(results, _dispatch_db_path(config))
+        render_human(results, None if standalone else _dispatch_db_path(config))
     if not report["ok"]:
         raise typer.Exit(1)
 

@@ -2071,6 +2071,15 @@ _PINNED_CHECK_IDS = (
     "runner-quota",
     "boundary-verifier",
 )
+_PINNED_STANDALONE_IDS = (
+    "project-config",
+    "required-tools",
+    "gh-auth",
+    "model-eol",
+    "anchor-age",
+    "editable-install",
+    "boundary-verifier",
+)
 _RESULT_FIELDS = {"id", "status", "summary", "hint", "fix", "details", "warnings"}
 _HUMAN_SUMMARY_PREFIX = "kew doctor: "
 
@@ -2110,6 +2119,52 @@ def _human_issue_ids(output: str) -> list[str]:
     if verdict == "all checks passed":
         return []
     return verdict.split("issue(s) found: ", 1)[1].split(", ")
+
+
+def test_standalone_run_checks_never_probes_dispatch_resources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kew.config import load_config
+
+    monkeypatch.chdir(tmp_path)
+    _write_contained_config(tmp_path)
+    _write_anchor(tmp_path, days_old=1)
+    (tmp_path / "logs" / "dispatch.db").touch()
+    config = load_config()
+
+    def unexpected_probe(*args, **kwargs):
+        pytest.fail("standalone doctor probed a dispatch resource")
+
+    monkeypatch.setattr(doctor_module, "register_tools", lambda: {})
+    monkeypatch.setattr(doctor_module, "_injected_credentials", unexpected_probe)
+    monkeypatch.setattr(doctor_module, "detect_runtime", unexpected_probe)
+    monkeypatch.setattr(doctor_module, "check_runner_liveness", unexpected_probe)
+    monkeypatch.setattr(doctor_module, "check_hosts", unexpected_probe)
+    monkeypatch.setattr("sqlite3.connect", unexpected_probe)
+
+    results = doctor_module.run_checks(config, standalone=True)
+
+    assert doctor_module.STANDALONE_CHECK_IDS == _PINNED_STANDALONE_IDS
+    assert tuple(result.id for result in results) == _PINNED_STANDALONE_IDS
+    assert all(result.status == "ok" for result in results)
+
+
+def test_standalone_doctor_reports_only_governance_checks(
+    tmp_path, monkeypatch
+) -> None:
+    machine = _invoke_doctor_without_network(
+        tmp_path, monkeypatch, "--standalone", "--json"
+    )
+    human = _invoke_doctor_without_network(tmp_path, monkeypatch, "--standalone")
+
+    assert machine.exit_code == 0, machine.output
+    report = json.loads(machine.stdout)
+    assert report["ok"] is True
+    assert tuple(check["id"] for check in report["checks"]) == _PINNED_STANDALONE_IDS
+    assert human.exit_code == 0, human.output
+    assert "dispatch.db:" not in human.output
+    ids = re.findall(r"([a-z-]+): (?:PASS|WARN|FAIL|skipped) \(", human.output)
+    assert tuple(ids) == _PINNED_STANDALONE_IDS
 
 
 def test_doctor_json_prints_one_entry_per_check_with_every_field(
