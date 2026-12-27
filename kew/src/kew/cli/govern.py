@@ -12,7 +12,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
+import shlex
 import subprocess
+from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated, cast, get_args
@@ -28,7 +31,7 @@ from kew.command_outcome import (
     FINDINGS_EXIT_CODE,
     SUCCESS_EXIT_CODE,
 )
-from kew.config import DispatchConfig, project_root
+from kew.config import DispatchConfig, ProofGateConfig, project_root
 from kew.govern_publish import (
     CouldNotPublish,
     PublishReport,
@@ -50,11 +53,14 @@ from kew.govern_review import (
 from kew.progress import _error
 from kew.proof_emission import (
     EmitRefused,
+    check_key_id,
+    create_signing_key,
     receipt_exclusion,
     signing_seed,
     write_atomic,
 )
 from kew.proof_gate import (
+    MAX_RECEIPT_BYTES,
     ArtifactKind,
     ArtifactRefused,
     ProofArtifactRef,
@@ -240,6 +246,76 @@ def _resolve_tree_sha(
     )
 
 
+_PUBKEY_HEX_RE = re.compile(r"[0-9a-f]{64}")
+_STANDALONE_KEY_ID = "standalone"
+_STANDALONE_RECEIPT_NAME = "proof-receipt.json"
+
+
+def _configured_gate(root: Path) -> ProofGateConfig | None:
+    return _c.load_config(_repo_config_path(root)).verify.proof_gate
+
+
+def _read_receipt(path: Path) -> bytes | None:
+    return path.read_bytes() if path.is_file() else None
+
+
+def _receipt_key_id(raw: bytes | None) -> str:
+    if raw is not None and len(raw) <= MAX_RECEIPT_BYTES:
+        with suppress(ValidationError):
+            key_id = ProofReceipt.model_validate_json(raw).verifier_key_id
+            if key_id and key_id.strip():
+                return key_id
+    return _STANDALONE_KEY_ID
+
+
+def _gate_from_config(
+    root: Path, receipt: Path | None, key_id: str | None
+) -> tuple[ProofGateConfig, bytes | None]:
+    if key_id is not None:
+        raise EmitRefused("--key-id only applies together with --pubkey-hex")
+    gate = _configured_gate(root)
+    if gate is None:
+        raise EmitRefused(
+            "[verify.proof_gate] is not configured in kew.toml; pass --receipt and "
+            "--pubkey-hex to verify without it."
+        )
+    target = receipt.resolve() if receipt is not None else root / gate.receipt_path
+    return gate, _read_receipt(target)
+
+
+def _gate_from_pubkey(
+    root: Path,
+    receipt: Path | None,
+    pubkey_hex: str,
+    key_id: str | None,
+    *,
+    match_tree: bool,
+    check_artifacts: bool,
+) -> tuple[ProofGateConfig, bytes | None]:
+    clean_key = pubkey_hex.strip().lower()
+    if not _PUBKEY_HEX_RE.fullmatch(clean_key):
+        raise EmitRefused("--pubkey-hex must be a 64-hex Ed25519 public key")
+    if key_id is not None:
+        check_key_id(key_id)
+    if receipt is None:
+        configured = _configured_gate(root)
+        if configured is None:
+            raise EmitRefused(
+                "--pubkey-hex needs --receipt when [verify.proof_gate] is not "
+                "configured in kew.toml"
+            )
+        receipt = root / configured.receipt_path
+    raw = _read_receipt(receipt)
+    gate = ProofGateConfig(
+        receipt_path=_STANDALONE_RECEIPT_NAME,
+        require_signature=True,
+        verifying_keys={key_id or _receipt_key_id(raw): clean_key},
+        require_tree_match=match_tree,
+        require_artifacts_present=check_artifacts,
+    )
+    return gate, raw
+
+
 @govern_app.command("verify-receipt", hidden=True)
 @govern_app.command("verify")
 def govern_verify(
@@ -272,29 +348,53 @@ def govern_verify(
             ),
         ),
     ] = None,
+    pubkey_hex: Annotated[
+        str | None,
+        typer.Option(
+            "--pubkey-hex",
+            help=(
+                "Verify against this 64-hex Ed25519 public key instead of "
+                "verify.proof_gate; the tree and artifacts are then checked only "
+                "with --tree-sha and --artifacts-dir."
+            ),
+        ),
+    ] = None,
+    key_id: Annotated[
+        str | None,
+        typer.Option(
+            "--key-id",
+            help=(
+                "verifier_key_id that --pubkey-hex belongs to "
+                "(defaults to the one the receipt names)."
+            ),
+        ),
+    ] = None,
     json_output: Annotated[
         bool,
         typer.Option("--json", help="Print one JSON document on stdout."),
     ] = False,
 ) -> None:
-    """Verify an offline proof-receipt/0.1 artifact against [verify.proof_gate]."""
+    """Verify an offline proof-receipt/0.1 against verify.proof_gate or --pubkey-hex."""
     root = repo_dir.resolve()
-    config = _c.load_config(_repo_config_path(root))
-    gate = config.verify.proof_gate
-    if gate is None:
-        _error("kew govern verify: [verify.proof_gate] is not configured in kew.toml.")
-        raise typer.Exit(COULD_NOT_RUN_EXIT_CODE)
-
-    target = receipt.resolve() if receipt is not None else (root / gate.receipt_path)
-    raw = target.read_bytes() if target.is_file() else None
     try:
+        if pubkey_hex is None:
+            gate, raw = _gate_from_config(root, receipt, key_id)
+        else:
+            gate, raw = _gate_from_pubkey(
+                root,
+                receipt,
+                pubkey_hex,
+                key_id,
+                match_tree=tree_sha is not None,
+                check_artifacts=artifacts_dir is not None,
+            )
         expected_tree = _resolve_tree_sha(
             tree_sha=tree_sha,
             require_tree_match=gate.require_tree_match,
             repo_dir=root,
             receipt_rel=gate.receipt_path,
         )
-    except RuntimeError as exc:
+    except (EmitRefused, RuntimeError) as exc:
         _error(f"kew govern verify: {exc}")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
 
@@ -322,6 +422,69 @@ def _print_proof_verdict(verdict: ProofGateVerdict, *, json_output: bool) -> Non
     )
     for failure in verdict.artifact_failures:
         typer.echo(f"Artifact refused: {_printable(failure)}")
+
+
+def _print_generated_key(payload: dict[str, object]) -> None:
+    key_id = str(payload["key_id"])
+    seed_path = str(payload["seed_path"])
+    typer.echo(
+        f"Key id: {key_id}\n"
+        f"Public key: {payload['public_key_hex']}\n"
+        f"Private seed: {_printable(seed_path)} (mode 0600; keep it out of git)\n"
+        "\n"
+        "Trust the key in kew.toml, next to a [verify.proof_gate] receipt_path:\n"
+        "\n"
+        "[verify.proof_gate.verifying_keys]\n"
+        f'{json.dumps(key_id, ensure_ascii=False)} = "{payload["public_key_hex"]}"\n'
+        "\n"
+        "Sign with kew govern emit-receipt --signing-key-env KEW_PROOF_SEED "
+        f"--key-id {shlex.quote(key_id)} after:\n"
+        "\n"
+        f'export KEW_PROOF_SEED="$(cat {shlex.quote(seed_path)})"'
+    )
+
+
+@govern_app.command("keygen")
+def govern_keygen(
+    seed_out: Annotated[
+        Path,
+        typer.Option(
+            "--seed-out",
+            help="File the 64-hex Ed25519 private seed is written to, mode 0600.",
+        ),
+    ],
+    key_id: Annotated[
+        str,
+        typer.Option("--key-id", help="verifier_key_id to publish the key under."),
+    ] = "ci-verifier",
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Replace an existing regular file at --seed-out."),
+    ] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print one JSON document on stdout."),
+    ] = False,
+) -> None:
+    """Generate an Ed25519 key for signing receipts; only the public half is printed."""
+    target = seed_out.absolute()
+    try:
+        check_key_id(key_id)
+        public_key_hex = create_signing_key(target, force=force)
+    except EmitRefused as exc:
+        _error(f"kew govern keygen: {_printable(str(exc))}")
+        raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
+    payload: dict[str, object] = {
+        "schema": 1,
+        "key_id": key_id,
+        "public_key_hex": public_key_hex,
+        "seed_path": str(target),
+    }
+    if json_output:
+        typer.echo(json.dumps(payload, indent=2))
+    else:
+        _print_generated_key(payload)
+    raise typer.Exit(SUCCESS_EXIT_CODE)
 
 
 _ARTIFACT_KINDS: tuple[str, ...] = get_args(ArtifactKind)

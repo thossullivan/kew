@@ -71,6 +71,18 @@ kew govern publish <workspace-path> --base main --branch <branch> --push --recor
 
 ## 4. Emit and verify Ed25519 proof receipts
 
+Generate a signing key once. The private seed goes only to `--seed-out` (mode
+`0600`, never printed); keep that file outside the repository. The output gives
+the public key and the `[verify.proof_gate.verifying_keys]` entry for `kew.toml`:
+
+```bash
+kew govern keygen --seed-out ~/.config/kew/proof-seed.hex --key-id pw-ci-v1 --json
+export KEW_PROOF_SEED="$(cat ~/.config/kew/proof-seed.hex)"
+```
+
+Exit `2` means nothing was written: the file exists (pass `--force` to replace
+it), or the target is a symlink or not a regular file.
+
 Emit a `proof-receipt/0.1` JSON artifact bound to the repository's commit SHA,
 tree SHA-256, and hashed evidence artifacts (video, screenshot, trace, log, or
 certificate), signed from an environment-variable Ed25519 seed:
@@ -100,8 +112,18 @@ kew govern verify --artifacts-dir test-results --json
 kew govern verify-receipt --artifacts-dir test-results --json
 ```
 
-Exit `0` on pass, `1` on refusal, `2` when `[verify.proof_gate]` is unconfigured
-or the tree hash cannot be computed.
+In a repository without `[verify.proof_gate]`, name the receipt and the public
+key instead. The tree and artifacts are then checked only when you pass
+`--tree-sha` and `--artifacts-dir`:
+
+```bash
+kew govern verify-receipt --receipt .kew/behavioral-receipt.json \
+  --pubkey-hex <64-hex-public-key> --artifacts-dir test-results --json
+```
+
+Exit `0` on pass, `1` on refusal, `2` when `--pubkey-hex` is malformed, neither
+`[verify.proof_gate]` nor `--pubkey-hex` with `--receipt` is given, or the tree
+hash cannot be computed.
 
 ## 5. Check or install the native verifier boundary
 

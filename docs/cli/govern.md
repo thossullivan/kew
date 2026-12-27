@@ -12,7 +12,8 @@ Usage: kew govern [OPTIONS] COMMAND [ARGS]...
 
 Commands:
   classify       Classify a branch's risk tier, integrity flags, and proof-bundle eligibility.
-  verify         Verify an offline proof-receipt/0.1 artifact against [verify.proof_gate].
+  verify         Verify an offline proof-receipt/0.1 against verify.proof_gate or --pubkey-hex.
+  keygen         Generate an Ed25519 key for signing receipts; only the public half is printed.
   emit-receipt   Emit a proof-receipt/0.1 bound to a commit, optionally Ed25519-signed.
   shadow-policy  Evaluate a branch against candidate policy tiers passively in shadow mode.
   publish        Certify an untrusted workspace against a trusted base; push it with --push.
@@ -51,14 +52,19 @@ Options:
   --tree-sha TEXT       Explicit expected 64-hex tree sha256.
   --artifacts-dir PATH  Directory the receipt's artifact paths resolve under; each must match its
                         sha256 (defaults to --repo-dir when require_artifacts_present is set).
+  --pubkey-hex TEXT     Verify against this 64-hex Ed25519 public key instead of verify.proof_gate;
+                        the tree and artifacts are then checked only with --tree-sha and
+                        --artifacts-dir.
+  --key-id TEXT         verifier_key_id that --pubkey-hex belongs to (defaults to the one the
+                        receipt names).
   --json                Print one JSON document on stdout.
 ```
 
 Evaluates an offline Ed25519-verifiable `proof-receipt/0.1` artifact (Lean 4,
 Kani, Rattle/AnTT, Hypothesis, or Playwright) against `[verify.proof_gate]`
 without network access or executing candidate code. Exits `0` on pass, `1` on
-refusal, and `2` when `[verify.proof_gate]` is unconfigured or unreadable.
-`kew govern verify-receipt` is the same command.
+refusal, and `2` when `[verify.proof_gate]` is unconfigured or unreadable and no
+`--pubkey-hex` is given. `kew govern verify-receipt` is the same command.
 
 With `--artifacts-dir`, every artifact the receipt names is checked by content.
 Its `path` must be relative with no `..` segment, every directory under
@@ -86,6 +92,66 @@ required_artifact_kinds = ["video"]       # any of video, screenshot, trace, log
 
 [verify.proof_gate.verifying_keys]
 pw-ci-v1 = "<64-hex Ed25519 public key>"
+```
+
+### Verify without a configured proof gate
+
+`--pubkey-hex` checks a receipt in any directory, with no `[verify.proof_gate]`
+section:
+
+```bash
+kew govern verify-receipt --receipt receipt.json \
+  --pubkey-hex "<64-hex Ed25519 public key>" --artifacts-dir test-results
+```
+
+The receipt must be signed by that key, and the default thresholds in
+[`verify.proof_gate`](../configuration.md) apply: at least one check, no failed
+checks, no `sorry` or unapproved axiom, and a receipt at most 14 days old. Any
+`[verify.proof_gate]` policy in `kew.toml` is not applied; only its
+`receipt_path` is used, when `--receipt` is omitted.
+
+- The tree is compared only when `--tree-sha` is given. Without it, a pass does
+  not show that the receipt describes the current checkout.
+- Artifact files are checked only when `--artifacts-dir` is given.
+- `--key-id` requires the receipt to name that `verifier_key_id`. Without it the
+  id in the receipt is used, and the signature still has to match the key.
+
+The command exits `2` when `--pubkey-hex` is not 64 hex characters, when
+`--receipt` is omitted and no proof gate is configured, or when `--key-id` is
+given without `--pubkey-hex`.
+
+## kew govern keygen
+
+```text
+Usage: kew govern keygen [OPTIONS]
+
+Options:
+  --seed-out PATH  File the 64-hex Ed25519 private seed is written to, mode 0600.  [required]
+  --key-id TEXT    verifier_key_id to publish the key under.  [default: ci-verifier]
+  --force          Replace an existing regular file at --seed-out.
+  --json           Print one JSON document on stdout.
+```
+
+Generates the Ed25519 key `kew govern emit-receipt` signs with. The private seed
+goes only to `--seed-out`, readable by its owner; it is never printed. Keep the
+file outside the repository. The output holds the public key, the
+`[verify.proof_gate.verifying_keys]` entry to paste into `kew.toml`, and the
+`export` line that loads the seed for `--signing-key-env`.
+
+With `--json` one document is printed instead: `schema` (`1`), `key_id`,
+`public_key_hex`, and `seed_path`.
+
+The command exits `2`, writing nothing, when `--seed-out` already exists and
+`--force` is not given, when it is a symlink or anything else but a regular file
+(even with `--force`), when it cannot be written, or when `--key-id` is blank,
+padded with spaces, or holds control characters. Replacing a seed with `--force`
+destroys the old one: receipts it signed still verify against its public key,
+but it cannot sign new ones.
+
+**Example**
+
+```bash
+kew govern keygen --seed-out ~/.config/kew/proof-seed.hex --key-id pw-ci-v1
 ```
 
 ## kew govern emit-receipt
