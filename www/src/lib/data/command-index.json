@@ -1607,6 +1607,45 @@
       ]
     },
     {
+      "command": "kew govern keygen",
+      "path": [
+        "govern",
+        "keygen"
+      ],
+      "help": "Generate an Ed25519 key for signing receipts; only the public half is printed.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--seed-out"
+          ],
+          "is_flag": false,
+          "required": true
+        },
+        {
+          "flags": [
+            "--key-id"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--force"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew govern merge-check",
       "path": [
         "govern",
@@ -2001,7 +2040,7 @@
         "govern",
         "verify"
       ],
-      "help": "Verify an offline proof-receipt/0.1 artifact against [verify.proof_gate].",
+      "help": "Verify an offline proof-receipt/0.1 against verify.proof_gate or --pubkey-hex.",
       "arguments": [],
       "options": [
         {
@@ -2028,6 +2067,20 @@
         {
           "flags": [
             "--artifacts-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--pubkey-hex"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--key-id"
           ],
           "is_flag": false,
           "required": false
