@@ -545,6 +545,13 @@
           ],
           "is_flag": true,
           "required": false
+        },
+        {
+          "flags": [
+            "--standalone"
+          ],
+          "is_flag": true,
+          "required": false
         }
       ]
     },

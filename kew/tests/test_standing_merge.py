@@ -170,21 +170,38 @@ def test_only_a_clean_enabled_allowed_tier_with_passing_ci_is_eligible(
         and decision.missing_proofs == ()
         and decision.verdict == "READY"
     )
-    allowed = (
-        decision.tier in case.tiers
-        and decision.tier != "critical"
-        and decision.merge_mode == "standing_rule"
+    requires_human = (
+        decision.tier == "critical" or decision.merge_mode != "standing_rule"
     )
+    allowed = decision.tier in case.tiers and not requires_human
     expected = case.enforce and case.standing and case.ci_passed and allowed and clean
     assert decision.eligible is expected
     assert (decision.reasons == ()) is expected
     assert ("policy_enforce_disabled" in decision.reasons) is not case.enforce
     assert ("standing_rule_disabled" in decision.reasons) is not case.standing
     assert ("ci_not_passed" in decision.reasons) is not case.ci_passed
-    assert ("tier_requires_human_review" in decision.reasons) is not allowed
+    assert ("tier_requires_human_review" in decision.reasons) is requires_human
+    assert ("tier_not_in_auto_merge_tiers" in decision.reasons) is (
+        not requires_human and decision.tier not in case.tiers
+    )
     assert decision.head_sha == _git(repo, "rev-parse", case.change)
     if case.change in ("critical", "weakened"):
         assert decision.eligible is False
+
+
+def test_human_review_takes_precedence_over_exclusion_from_auto_merge(
+    repo: Path,
+) -> None:
+    config = _config()
+    config.policy.tiers.elevated.merge_mode = "human_required"
+    decision = evaluate_standing_merge(
+        repo, "main", "elevated", config, satisfied_proofs=EVERY_PROOF, ci_passed=True
+    )
+
+    assert decision.tier == "elevated"
+    assert decision.eligible is False
+    assert "tier_requires_human_review" in decision.reasons
+    assert "tier_not_in_auto_merge_tiers" not in decision.reasons
 
 
 def test_the_policy_admits_only_routine_and_elevated_tiers_once_each() -> None:

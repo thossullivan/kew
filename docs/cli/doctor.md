@@ -9,6 +9,7 @@ Usage: kew doctor [OPTIONS] [COMMAND] [ARGS]...
 
 Options:
   --json
+  --standalone
 ```
 
 ```text
@@ -29,6 +30,19 @@ kew doctor route-live-confirm --yes   # spends up to $0.02 on ONE bounded call
 
 `kew doctor` itself is read-only and free. `kew doctor route-live-confirm` is
 the single exception in kew - see [Live route confirmation](#live-route-confirmation).
+
+## Standalone governance
+
+Use `kew doctor --standalone` in repositories that use `kew govern` without dispatch.
+Use `kew doctor --standalone --json` for the same report in JSON.
+
+Both commands run only `project-config`, `required-tools`, `gh-auth`, `model-eol`,
+`anchor-age`, `editable-install`, and `boundary-verifier`, in that order.
+Only these checks affect the exit code.
+
+This profile skips runner credentials, container and image checks, temporary storage, runner liveness, hosts, and all dispatch database checks.
+The human report omits the `dispatch.db:` header.
+Omit `--standalone` to check dispatch readiness.
 
 ## JSON output
 
@@ -72,13 +86,14 @@ JSON.
 The human report renders from the same results: each check prints as
 `<id>: PASS|WARN|FAIL|skipped (<summary>)`, followed by its details, its
 `hint:` and its `fix:`, and the closing line names the ids of every issue.
-Every check id below is reported exactly once, in the table's order. A check
+Each report lists every selected check id exactly once. A check
 that does not apply on this host, or that an earlier failure blocked, is
 `skip` with the reason. A check that itself crashes is reported as `fail`
 naming the error, and the remaining checks still run.
 
 In Python, `kew.cli.doctor.run_checks(config)` returns the same results as a
-list of `kew.readiness.CheckResult`. It prints nothing and creates no file.
+list of `kew.readiness.CheckResult`. Use `run_checks(config, standalone=True)`
+for standalone governance. It prints nothing and creates no file.
 Every subprocess it starts has its own timeout, and all of them share one
 overall deadline (120 seconds); a check not started before that deadline is
 `skip`. It blocks while the probes run, so an async caller should run it off

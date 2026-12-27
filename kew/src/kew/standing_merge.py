@@ -28,6 +28,7 @@ __all__ = [
     "STANDING_RULE_DISABLED",
     "STANDING_RULE_MERGED_EVENT",
     "STANDING_RULE_REFUSED_EVENT",
+    "TIER_NOT_IN_AUTO_MERGE_TIERS",
     "TIER_REQUIRES_HUMAN_REVIEW",
     "VERDICT_NOT_READY",
     "StandingMergeDecision",
@@ -42,6 +43,7 @@ STANDING_RULE_REFUSED_EVENT = "standing_rule_refused"
 POLICY_ENFORCE_DISABLED = "policy_enforce_disabled"
 STANDING_RULE_DISABLED = "standing_rule_disabled"
 TIER_REQUIRES_HUMAN_REVIEW = "tier_requires_human_review"
+TIER_NOT_IN_AUTO_MERGE_TIERS = "tier_not_in_auto_merge_tiers"
 CI_NOT_PASSED = "ci_not_passed"
 INTEGRITY_FLAGS_PRESENT = "integrity_flags_present"
 PROOFS_MISSING = "proofs_missing"
@@ -83,15 +85,17 @@ def _refusal_reasons(
     report: ReviewReport, config: DispatchConfig, *, ci_passed: bool
 ) -> tuple[str, ...]:
     policy = config.policy
-    allowed = (
-        report.tier in policy.auto_merge_tiers
-        and report.tier != TIER_CRITICAL
-        and report.merge_mode == MERGE_MODE_STANDING
+    requires_human = (
+        report.tier == TIER_CRITICAL or report.merge_mode != MERGE_MODE_STANDING
     )
     failed = (
         (policy.enforce is not True, POLICY_ENFORCE_DISABLED),
         (policy.standing_rule_auto_merge is not True, STANDING_RULE_DISABLED),
-        (not allowed, TIER_REQUIRES_HUMAN_REVIEW),
+        (requires_human, TIER_REQUIRES_HUMAN_REVIEW),
+        (
+            not requires_human and report.tier not in policy.auto_merge_tiers,
+            TIER_NOT_IN_AUTO_MERGE_TIERS,
+        ),
         (ci_passed is not True, CI_NOT_PASSED),
         (report.integrity_flags != (), INTEGRITY_FLAGS_PRESENT),
         (report.missing_proofs != (), PROOFS_MISSING),
