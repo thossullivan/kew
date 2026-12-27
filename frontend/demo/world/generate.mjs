@@ -1514,6 +1514,7 @@ export function buildWorld(timings) {
 
   // --- reports, prompts, loops and the doctor ---------------------------
   files['report-models.json'] = scorecardOf(plans, weeklyCents);
+  files['scorecard.json'] = routingScorecardOf(files['report-models.json']);
   files['report-outcomes.json'] = outcomesOf(plans, weeklyCents);
   for (const [role, kind] of Object.entries(PROMPT_ROLES)) {
     files[`prompts-${role}-outcomes.json`] = promptOutcomesOf(plans, role, kind);
@@ -1816,6 +1817,60 @@ function scorecardOf(plans, weeklyCents) {
   return {
     days: 30,
     rows: [{ model: MODEL, channel: 'hosted', lifecycle_status: 'ok', ...cell, by_complexity: [{ complexity: 'medium', ...cell }] }]
+  };
+}
+
+/**
+ * `/api/scorecard`: the same model row with its quality figures, and advice
+ * for the one lane the world routes. Nothing merged here was reverted or
+ * flagged, so every merge is a clean one, and with fewer than four in five PRs
+ * merged the grade is a hold. The lane names a runner and no model, so no PR
+ * counts for the route in force and the advice is to hold.
+ */
+function routingScorecardOf({ days, rows }) {
+  const quality = ({ runs, opened, merged, review_total, review_n, spend }) => {
+    if (merged / opened >= 0.8) throw new Error('the model merges enough to be graded a promotion, not a hold');
+    return {
+      runs,
+      opened,
+      merged,
+      merge_rate: Number((merged / opened).toFixed(4)),
+      reviews_avg: Number((review_total / review_n).toFixed(4)),
+      spend,
+      cost_per_merged_pr: Number((spend / merged).toFixed(6)),
+      planned_spend: 0,
+      paired_spend: 0,
+      planned_runs: 0,
+      planning_ratio: null,
+      clean_merged: merged,
+      reverted: 0,
+      integrity_flagged: 0,
+      revert_rate: 0,
+      cost_per_clean_merge: spend / merged,
+      review_recommendation: 'HOLD'
+    };
+  };
+  return {
+    days,
+    min_prs: 3,
+    quality_observed: true,
+    rows: rows.map((row) => ({
+      model: row.model,
+      ...quality(row),
+      by_complexity: row.by_complexity.map((cell) => ({ complexity: cell.complexity, ...quality(cell) }))
+    })),
+    recommendations: [
+      {
+        lane: 'default',
+        action: 'HOLD',
+        current_model: '',
+        current_prs: 0,
+        recommended_model: null,
+        recommended_runner: null,
+        candidate_prs: 0,
+        reason: 'Too few settled PRs'
+      }
+    ]
   };
 }
 

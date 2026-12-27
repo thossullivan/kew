@@ -1,0 +1,81 @@
+{
+  "days": 30,
+  "min_prs": 3,
+  "quality_observed": true,
+  "rows": [
+    {
+      "model": "claude-opus-5",
+      "runs": 7,
+      "opened": 4,
+      "merged": 3,
+      "merge_rate": 0.75,
+      "reviews_avg": 1,
+      "spend": 19.22,
+      "cost_per_merged_pr": 6.406667,
+      "planned_spend": 0,
+      "paired_spend": 0,
+      "planned_runs": 0,
+      "planning_ratio": null,
+      "clean_merged": 3,
+      "reverted": 0,
+      "integrity_flagged": 0,
+      "revert_rate": 0,
+      "cost_per_clean_merge": 6.406666666666666,
+      "review_recommendation": "HOLD",
+      "by_complexity": [
+        {
+          "complexity": "medium",
+          "runs": 7,
+          "opened": 4,
+          "merged": 3,
+          "merge_rate": 0.75,
+          "reviews_avg": 1,
+          "spend": 19.22,
+          "cost_per_merged_pr": 6.406667,
+          "planned_spend": 0,
+          "paired_spend": 0,
+          "planned_runs": 0,
+          "planning_ratio": null,
+          "clean_merged": 3,
+          "reverted": 0,
+          "integrity_flagged": 0,
+          "revert_rate": 0,
+          "cost_per_clean_merge": 6.406666666666666,
+          "review_recommendation": "HOLD"
+        }
+      ]
+    }
+  ],
+  "recommendations": [
+    {
+      "lane": "simple",
+      "action": "HOLD",
+      "current_model": "",
+      "current_prs": 0,
+      "recommended_model": null,
+      "recommended_runner": null,
+      "candidate_prs": 0,
+      "reason": "Too few settled PRs"
+    },
+    {
+      "lane": "complex",
+      "action": "HOLD",
+      "current_model": "",
+      "current_prs": 0,
+      "recommended_model": null,
+      "recommended_runner": null,
+      "candidate_prs": 0,
+      "reason": "Too few settled PRs"
+    },
+    {
+      "lane": "default",
+      "action": "HOLD",
+      "current_model": "",
+      "current_prs": 0,
+      "recommended_model": null,
+      "recommended_runner": null,
+      "candidate_prs": 0,
+      "reason": "Too few settled PRs"
+    }
+  ]
+}
