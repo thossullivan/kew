@@ -105,6 +105,7 @@ const ANSWERED: Record<string, string[]> = {
   '/api/health/env': ['/api/health/env'],
   '/api/readiness': ['/api/readiness'],
   '/api/proofs': ['/api/proofs'],
+  '/api/scorecard': ['/api/scorecard?days=30&min_prs=3'],
   '/api/models': ['/api/models'],
   '/api/auth/session': ['/api/auth/session'],
   '/api/fleet/status': ['/api/fleet/status'],
@@ -210,10 +211,9 @@ const WRITES = new Set([
   '/api/verbs/work/{}/action'
 ]);
 
-/** No page calls these clients. The scorecard page reads the spend and outcome reports. */
+/** No page calls these clients. */
 const NEVER_READ: Record<string, string> = {
-  '/api/runs/{}/timeline': 'fetchTimeline',
-  '/api/scorecard': 'fetchRoutingScorecard'
+  '/api/runs/{}/timeline': 'fetchTimeline'
 };
 
 describe('every /api read the console names', () => {

@@ -115,6 +115,7 @@ import type {
   LoopAuditEvent,
   LoopDetail,
   OutcomeReport,
+  RoutingScorecard,
   Scorecard,
 } from "./api";
 import type { RunRequest } from "./verbs";
@@ -161,6 +162,7 @@ import loopAuditJson from "../../fixtures/factory/loops-3b8e1f27-6c4d-4a9e-b2f5-
 import healthEnvJson from "../../fixtures/factory/health-env.json";
 import readinessJson from "../../fixtures/factory/readiness.json";
 import proofsJson from "../../fixtures/factory/proofs.json";
+import scorecardJson from "../../fixtures/factory/scorecard.json";
 import promptsJson from "../../fixtures/factory/prompts.json";
 import prompt_dispatchJson from "../../fixtures/factory/prompts-dispatch.json";
 import prompt_adversarial_reviewJson from "../../fixtures/factory/prompts-adversarial_review.json";
@@ -284,6 +286,16 @@ const readiness: Readiness = {
  * weeks of outcomes ending in the partial week the set is read in.
  */
 const reportModels: Scorecard = reportModelsJson;
+const scorecard: RoutingScorecard = {
+  ...scorecardJson,
+  recommendations: scorecardJson.recommendations.map((item) => {
+    const { action } = item;
+    if (action !== "PROMOTE" && action !== "DEMOTE" && action !== "HOLD") {
+      throw new Error(`scorecard.json: "${action}" is not a routing action`);
+    }
+    return { ...item, action };
+  }),
+};
 const reportOutcomes: OutcomeReport = reportOutcomesJson;
 /**
  * `/loops`' four reads (#3461, D23): the one loop Health counts as pursuing,
@@ -599,6 +611,7 @@ const ROUTES: Record<string, string> = {
   "/api/health/env": "health-env.json",
   "/api/readiness": "readiness.json",
   "/api/proofs": "proofs.json",
+  "/api/scorecard": "scorecard.json",
   "/api/approvals": "approvals.json",
   "/api/audit": "audit.json",
   "/api/audit/status": "audit-status.json",
@@ -687,6 +700,7 @@ const TYPED: Record<string, unknown> = {
   "health-env.json": healthEnv,
   "readiness.json": readiness,
   "proofs.json": proofs,
+  "scorecard.json": scorecard,
   "approvals.json": approvals,
   "audit.json": audit,
   "audit-status.json": auditStatus,
@@ -946,6 +960,23 @@ describe("the fixture route mapping", () => {
     expect(row.opened).toBe(authored.length);
     expect(row.merged).toBe(authored.filter((r) => r.pr_state === "merged").length);
     expect(reportOutcomes.weeks.at(-1)?.partial).toBe(true);
+  });
+
+  it("serves Health the scorecard's own model figures, with advice to hold each lane", () => {
+    expect(drive("/api/scorecard?days=30&min_prs=3").status).toBe(200);
+    const figures = ({ model, runs, opened, merged, spend }: Scorecard["rows"][number] | RoutingScorecard["rows"][number]) => ({
+      model,
+      runs,
+      opened,
+      merged,
+      spend,
+    });
+    expect(scorecard.rows.map(figures)).toEqual(reportModels.rows.map(figures));
+    for (const row of scorecard.rows) {
+      expect(row.clean_merged).toBeLessThanOrEqual(row.merged);
+      expect(row.cost_per_clean_merge).toBeCloseTo(row.spend / row.clean_merged, 6);
+    }
+    expect(scorecard.recommendations.map((item) => item.action)).toEqual(["HOLD", "HOLD", "HOLD"]);
   });
 
   it("gives every Work item the gallery shoots its three reads", () => {

@@ -1,0 +1,61 @@
+{
+  "days": 30,
+  "min_prs": 3,
+  "quality_observed": true,
+  "rows": [
+    {
+      "model": "claude-opus-5",
+      "runs": 19,
+      "opened": 7,
+      "merged": 5,
+      "merge_rate": 0.7143,
+      "reviews_avg": 1.1429,
+      "spend": 45.65,
+      "cost_per_merged_pr": 9.13,
+      "planned_spend": 0,
+      "paired_spend": 0,
+      "planned_runs": 0,
+      "planning_ratio": null,
+      "clean_merged": 5,
+      "reverted": 0,
+      "integrity_flagged": 0,
+      "revert_rate": 0,
+      "cost_per_clean_merge": 9.129999999999999,
+      "review_recommendation": "HOLD",
+      "by_complexity": [
+        {
+          "complexity": "medium",
+          "runs": 19,
+          "opened": 7,
+          "merged": 5,
+          "merge_rate": 0.7143,
+          "reviews_avg": 1.1429,
+          "spend": 45.65,
+          "cost_per_merged_pr": 9.13,
+          "planned_spend": 0,
+          "paired_spend": 0,
+          "planned_runs": 0,
+          "planning_ratio": null,
+          "clean_merged": 5,
+          "reverted": 0,
+          "integrity_flagged": 0,
+          "revert_rate": 0,
+          "cost_per_clean_merge": 9.129999999999999,
+          "review_recommendation": "HOLD"
+        }
+      ]
+    }
+  ],
+  "recommendations": [
+    {
+      "lane": "default",
+      "action": "HOLD",
+      "current_model": "",
+      "current_prs": 0,
+      "recommended_model": null,
+      "recommended_runner": null,
+      "candidate_prs": 0,
+      "reason": "Too few settled PRs"
+    }
+  ]
+}

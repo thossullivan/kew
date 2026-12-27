@@ -96,9 +96,10 @@ same head. A check about a stale review serves one through `page.route`
 "1 down" beside the run it shows working; the gallery's `/health` shot takes its
 missing routed image from `scenarios/health-image-missing.json`. `/scorecard`
 reads `report-models.json` and `report-outcomes.json`, counted off `runs.json`
-the way the server counts, and `/loops` reads the one pursuing loop Health
-counts (`loops.json` and its `loops-<id>*.json`). A run's audit page is paged
-forward from its `after_seq` cursor, as the server pages it.
+the way the server counts; Health reads `scorecard.json`, the same model row with
+its clean merges and a hold for each routed lane. `/loops` reads the one
+pursuing loop Health counts (`loops.json` and its `loops-<id>*.json`). A run's
+audit page is paged forward from its `after_seq` cursor, as the server pages it.
 
 One row goes **beyond** the artboards on purpose: `dashboard.json` serves the
 go-live round-cap hold on `SFD-229` beside the merge decision the artboards

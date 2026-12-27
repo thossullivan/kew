@@ -65,6 +65,7 @@ import type {
   ReadinessStatus,
   Run,
   RunAuditPage,
+  RoutingScorecard,
   Scorecard,
   SessionInfo,
   SpendWindows,
@@ -83,6 +84,12 @@ const pairs = (edges: string[][]): [string, string][] =>
 function readinessStatus(status: string): ReadinessStatus {
   if (status === "ok" || status === "warn" || status === "fail" || status === "skip") return status;
   throw new Error(`readiness.json: "${status}" is not a doctor status`);
+}
+
+/** A JSON import types a lane's action as `string`; this narrows it, refusing one `/api/scorecard` never serves. */
+function routingAction(action: string): RoutingScorecard["recommendations"][number]["action"] {
+  if (action === "PROMOTE" || action === "DEMOTE" || action === "HOLD") return action;
+  throw new Error(`scorecard.json: "${action}" is not a routing action`);
 }
 
 function tallied(counts: Record<string, number | undefined>): Record<string, number> {
@@ -147,6 +154,7 @@ import proofsJson from "../../../demo/world/proofs.json";
 import prsFreshnessJson from "../../../demo/world/prs-freshness.json";
 import readinessJson from "../../../demo/world/readiness.json";
 import reportModelsJson from "../../../demo/world/report-models.json";
+import scorecardJson from "../../../demo/world/scorecard.json";
 import reportOutcomesJson from "../../../demo/world/report-outcomes.json";
 import reportSpendJson from "../../../demo/world/report-spend.json";
 import runRequestsJson from "../../../demo/world/run-requests.json";
@@ -327,6 +335,10 @@ const proofs: ProofReceipts = proofsJson;
 const prsFreshness: PrFreshness = prsFreshnessJson;
 const readiness: Readiness = { ...readinessJson, checks: readinessJson.checks.map((c) => ({ ...c, status: readinessStatus(c.status) })) };
 const reportModels: Scorecard = reportModelsJson;
+const scorecard: RoutingScorecard = {
+  ...scorecardJson,
+  recommendations: scorecardJson.recommendations.map((item) => ({ ...item, action: routingAction(item.action) })),
+};
 const reportOutcomes: OutcomeReport = reportOutcomesJson;
 const reportSpend: SpendWindows = reportSpendJson;
 const runRequests: { requests: RunRequest[] } = runRequestsJson;
@@ -509,6 +521,7 @@ const TYPED: Record<string, unknown> = {
   "prs-freshness.json": prsFreshness,
   "readiness.json": readiness,
   "report-models.json": reportModels,
+  "scorecard.json": scorecard,
   "report-outcomes.json": reportOutcomes,
   "report-spend.json": reportSpend,
   "run-requests.json": runRequests,

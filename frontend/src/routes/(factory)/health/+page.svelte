@@ -21,6 +21,7 @@
    */
   import { Command, CopyButton, SectionHead, StatusMark, Why } from '$lib/ui';
   import ProofReceiptsCard from '$lib/components/ProofReceiptsCard.svelte';
+  import ScorecardCard from '$lib/components/ScorecardCard.svelte';
   import { chipClasses, dataRowClasses } from '$lib/factory/classes';
   import { fetchEffectiveConfig, fetchHealth, fetchHealthEnv, fetchReadiness } from '$lib/api';
   import type { EffectiveConfig, Health, HealthEnv, Readiness } from '$lib/api';
@@ -418,6 +419,8 @@
   {/if}
 
   <ProofReceiptsCard refreshed={now} />
+
+  <ScorecardCard refreshed={now} />
 
   <section id="runners" aria-label="Runners" class="flex flex-col scroll-mt-8">
     <SectionHead label="Runners and credentials" note="names only — no value is ever read" />

@@ -1905,6 +1905,10 @@ _OWNED_SAMPLES: dict[str, tuple[str, ...]] = {
         "src/lib/proofs.ts",
     ),
     "health-runner-ids": ("src/routes/(factory)/health/+page.svelte",),
+    "health-scorecard": (
+        "src/lib/components/ScorecardCard.svelte",
+        "src/lib/scorecard.ts",
+    ),
     "hidden-tab": (
         "src/lib/shell/visibility.svelte.ts",
         "src/lib/shell/pulse.svelte.ts",
