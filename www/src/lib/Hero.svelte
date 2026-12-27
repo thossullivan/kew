@@ -56,8 +56,10 @@
       <h1>Offload the&nbsp;work.<br />Keep the <em>judgment</em>.</h1>
 
       <p class="sub">
-        The open-source control plane for autonomous coding agents. kew treats every agent as an
-        untrusted author: what it emits is input to check, never proof.
+        kew v2.4 is an open-source, AI-native governance and proof plane for coding agents.
+        Keep using Claude Code, Codex, <code>fx</code> or your own orchestrator.
+        Call <code>kew govern</code> directly or install the
+        <a href="/docs/cli/govern-skill/"><code>kew-govern</code> skill</a>.
       </p>
 
       <div class="ctas">
@@ -113,6 +115,39 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <div class="highlights shell">
+    <section>
+      <h2>Standalone governance</h2>
+      <p>
+        kew reviews the diff offline, assigns a risk tier and flags weakened tests.
+        Publish workspace changes from the host so the agent needs no push credentials.
+        Run <code>kew govern merge-check</code> to see if your standing rule allows auto-merge.
+      </p>
+      <a class="doclink" href="/docs/cli/govern/">Check a change &rarr;</a>
+    </section>
+    <section>
+      <h2>Signed proof receipts</h2>
+      <p>
+        Sign proof receipts that bind Playwright and Hypothesis results to the commit you tested.
+        Verify them offline without running the agent&rsquo;s code.
+        Run <code>kew boundary install</code> to add <code>kew-boundary</code>, the native Rust verifier.
+      </p>
+      <a class="doclink" href="/docs/cli/boundary/">Set up the verifier &rarr;</a>
+    </section>
+    <section>
+      <h2>Model scorecards</h2>
+      <p>
+        <code>kew report sync</code> checks for post-merge reverts.
+        Run <code>kew report --models</code> to compare <code>$/clean PR</code>.
+        A clean merge has no recorded revert or integrity flag.
+        Get routing advice with <code>kew report recommend</code>.
+        Each week, kew&rsquo;s catalog workflow verifies the
+        <a href="/docs/cli/model-eol/"><code>model-eol</code></a> release checksum and proposes lifecycle updates for review.
+      </p>
+      <a class="doclink" href="/docs/cli/report/">Compare model outcomes &rarr;</a>
+    </section>
   </div>
 
   <ConsoleFigure />
@@ -301,6 +336,44 @@
     color: var(--muted);
     max-width: var(--measure);
     margin: 0 0 32px;
+  }
+  .sub a,
+  .highlights p a {
+    color: var(--fg-dim);
+    text-underline-offset: 3px;
+  }
+  .sub code,
+  .highlights code {
+    font-family: var(--mono);
+    color: var(--fg-dim);
+  }
+
+  .highlights {
+    display: grid;
+    gap: 24px 36px;
+    padding-bottom: 48px;
+  }
+  @media (min-width: 900px) {
+    .highlights {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .highlights section {
+    border-top: 1px solid var(--hair-strong);
+    padding-top: 16px;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    justify-items: start;
+    gap: 8px;
+  }
+  .highlights h2 {
+    margin: 0;
+    font: 600 17px/1.4 var(--mono);
+  }
+  .highlights p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--muted);
   }
 
   .ctas {
