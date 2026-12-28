@@ -10,7 +10,7 @@ inputs:
     default: HEAD
   kew-version:
     description: Exact kew-cli release on PyPI.
-    default: '2.4.1'
+    default: '2.5.0'
   install-boundary:
     description: Install the native kew-boundary verifier for this run.
     default: 'true'
