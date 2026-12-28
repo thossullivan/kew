@@ -4,6 +4,30 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
 
 <!-- version list -->
 
+## 2.5.0
+
+### Added
+
+- Zero-dependency stdio MCP server (`kew mcp` / `kew mcp serve` /
+  `kew mcp tools`, `kew/src/kew/mcp_server.py`, `kew/src/kew/cli/mcp.py`,
+  `docs/cli/mcp.md`) exposing strictly the 7 read-only governance tools
+  (`kew_govern_review`, `kew_govern_classify`, `kew_govern_merge_check`,
+  `kew_govern_verify_receipt`, `kew_doctor_standalone`, `kew_boundary_status`,
+  `kew_shadow_report`) without adding any runtime dependencies beyond `typer`
+  and `pydantic`.
+- Drop-in `kew-govern` GitHub Composite Action
+  (`.github/actions/kew-govern/action.yml` and
+  `.github/actions/kew-govern/format_packet.py`, documented in
+  `docs/cli/govern.md`) that reviews pull requests, verifies optional signed
+  `proof-receipt/0.1` artifacts, and posts or updates a sticky Proof Packet
+  comment (`<!-- kew-govern-proof-packet -->`).
+
+### Changed
+
+- Added `.github/actions/` to `DEFAULT_MERGE_GATE_PATHS` in
+  `kew/src/kew/config.py` so composite action changes are protected alongside
+  `.github/workflows/`.
+
 ## 2.4.1
 
 ### Added

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from kew import __version__
 from kew.govern_review import ReviewFinding, ReviewReport, Verdict
 from kew.proof_gate import ProofGateVerdict
 from kew.risk_tier import classify_change, evaluate_proof_bundle
@@ -27,7 +28,7 @@ def test_composite_declares_the_contract_and_keeps_expressions_out_of_shell() ->
     } == {
         "base-ref": "${{ github.base_ref }}",
         "head-ref": "HEAD",
-        "kew-version": "2.4.1",
+        "kew-version": __version__,
         "install-boundary": "true",
         "receipt-path": "",
         "pubkey-hex": "",

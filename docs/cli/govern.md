@@ -471,7 +471,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: thossullivan/kew/.github/actions/kew-govern@v2.4.1
+      - uses: thossullivan/kew/.github/actions/kew-govern@v2.5.0
 ```
 
 To verify a signed `proof-receipt/0.1`, add this block under the final `uses` line.
