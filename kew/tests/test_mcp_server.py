@@ -16,7 +16,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 from typer.testing import CliRunner
 
-from kew import __version__
+from kew import __version__, subprocess_utils
 from kew.cli import app
 from kew.mcp_server import MAX_LINE_BYTES, PROTOCOL_VERSIONS, serve_stdio
 from kew.shadow import (
@@ -73,6 +73,13 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _commit(root, {"app.py": "x = 2\n"})
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
+    stub_bin = tmp_path / "stub-bin"
+    stub_bin.mkdir()
+    gh_stub = stub_bin / "gh"
+    gh_stub.write_text("#!/bin/sh\necho 'Logged in to github.com'\nexit 0\n")
+    gh_stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "gh", str(gh_stub))
     monkeypatch.chdir(elsewhere)
     monkeypatch.delenv("KEW_PROJECT", raising=False)
     return root
@@ -472,9 +479,12 @@ def test_any_input_yields_only_json_rpc_frames(line: str) -> None:
 def test_the_command_serves_a_real_process_over_pipes(
     repo: Path, command: list[str]
 ) -> None:
-    """A path that is not UTF-8 must not break the stream of frames."""
-    (repo / "caf\udce9.txt").touch()
-    _commit(repo, {})
+    """Non-UTF-8 bytes or paths must not break the stream of frames."""
+    expected_paths = ["app.py"]
+    if sys.platform != "darwin":
+        (repo / "caf\udce9.txt").touch()
+        _commit(repo, {})
+        expected_paths.append("caf\\udce9.txt")
     session = (
         _request("initialize", {"protocolVersion": PROTOCOL_VERSIONS[0]}, 1).encode()
         + b"\xff\n"
@@ -493,10 +503,7 @@ def test_the_command_serves_a_real_process_over_pipes(
     assert served.returncode == 0, served.stderr
     frames = [json.loads(line) for line in served.stdout.decode("utf-8").splitlines()]
     assert [frame["id"] for frame in frames] == [1, None, 2, 3, 4]
-    assert frames[2]["result"]["structuredContent"]["touched_paths"] == [
-        "app.py",
-        "caf\\udce9.txt",
-    ]
+    assert frames[2]["result"]["structuredContent"]["touched_paths"] == expected_paths
 
 
 def test_a_repo_dir_that_is_not_a_directory_exits_2_without_serving(

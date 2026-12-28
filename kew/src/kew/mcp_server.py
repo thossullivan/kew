@@ -368,10 +368,7 @@ def tool_definitions() -> list[dict[str, Any]]:
 
 
 def _usable_text(value: str) -> bool:
-    try:
-        return b"\0" not in value.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
+    return not any(0xD800 <= ord(ch) <= 0xDFFF or ch == "\0" for ch in value)
 
 
 def _string_problem(value: str, schema: Mapping[str, Any]) -> str | None:
