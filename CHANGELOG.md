@@ -4,6 +4,38 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
 
 <!-- version list -->
 
+## 2.4.1
+
+### Added
+
+- Web console Model scorecard & routing advisor section on the Health page
+  (`frontend/src/lib/components/ScorecardCard.svelte`, demo/fixture payloads,
+  and the `health-scorecard` Playwright UI check) with copyable `[routing]`
+  TOML snippets when a lane recommends a promotion.
+- `kew govern keygen` for generating Ed25519 receipt signing seeds (`0o600`
+  regular files via `O_NOFOLLOW`, never printed to stdout/JSON) and standalone
+  `--pubkey-hex` / `--key-id` verification on `kew govern verify` and
+  `kew govern verify-receipt` without requiring `[verify.proof_gate]` in
+  `kew.toml`.
+- `kew doctor --standalone` check profile (`STANDALONE_CHECK_IDS`) for
+  governance-only repositories without container, runner-credential, or
+  `dispatch.db` checks.
+
+### Changed
+
+- Refreshed `kew.dev` landing page positioning (`www/src/lib/Hero.svelte`,
+  `Install.svelte`, `runners.ts`, `+page.svelte`) around standalone
+  governance, signed proof receipts, model scorecards, and the `fx` runner.
+- Distinguished `tier_not_in_auto_merge_tiers` from
+  `tier_requires_human_review` in `kew/src/kew/standing_merge.py` when a
+  `standing_rule` tier (such as `elevated`) is excluded by `[policy]
+  auto_merge_tiers`.
+
+### Fixed
+
+- Escaped Rich markup in `kew govern verify` / `verify-receipt` help text so
+  `--help` displays the full description cleanly.
+
 ## 2.4.0
 
 ### Added
