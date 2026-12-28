@@ -451,6 +451,47 @@ under the PR URL, or the head commit when there is none. Score observations with
 [`kew shadow report --kind review`](shadow.md), and settle them with
 [`kew shadow settle`](shadow.md#kew-shadow-settle) and the same `--pr-url`.
 
+## GitHub Actions (`kew-govern`)
+
+Save this workflow as `.github/workflows/govern.yml`. It reviews the pull request head against the event's base commit.
+Each push updates one Proof Packet comment. The action runs independently of `kew dispatch`.
+
+```yaml
+on: pull_request
+permissions: { contents: read, pull-requests: write }
+concurrency:
+  group: kew-govern-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  govern:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: thossullivan/kew/.github/actions/kew-govern@v2.4.1
+```
+
+To verify a signed `proof-receipt/0.1`, add this block under the final `uses` line.
+Store the trusted 64-hex Ed25519 public key in the repository variable `KEW_PROOF_PUBLIC_KEY`.
+
+```yaml
+        with:
+          receipt-path: .kew/behavioral-receipt.json
+          pubkey-hex: ${{ vars.KEW_PROOF_PUBLIC_KEY }}
+          artifacts-dir: test-results
+```
+
+Omit `artifacts-dir` to skip standalone artifact SHA-256 checks.
+Standalone verification checks the signature without binding the receipt to the checkout.
+Without `pubkey-hex`, kew uses the checkout's [proof gate](#kew-govern-verify).
+
+The action exposes `verdict`, `tier`, `eligible-for-auto-merge`, and a separate `receipt-passed` result.
+It fails on `NEEDS_CHANGES` or a refused receipt. Set `fail-on-needs-changes: 'false'` for advisory results.
+Set `post-comment: 'false'` for read-only tokens, including those on fork pull requests.
+
 ## kew govern merge-check
 
 ```text
