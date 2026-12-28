@@ -1,0 +1,136 @@
+name: kew govern
+description: Review a pull request, verify an optional proof receipt, and publish a Proof Packet.
+
+inputs:
+  base-ref:
+    description: Base Git ref for the merge-base diff.
+    default: ${{ github.base_ref }}
+  head-ref:
+    description: Git ref to review.
+    default: HEAD
+  kew-version:
+    description: Exact kew-cli release on PyPI.
+    default: '2.4.1'
+  install-boundary:
+    description: Install the native kew-boundary verifier for this run.
+    default: 'true'
+  receipt-path:
+    description: Path to a proof-receipt/0.1 JSON file to verify.
+    required: false
+  pubkey-hex:
+    description: Standalone Ed25519 public key in 64 hexadecimal characters.
+    required: false
+  artifacts-dir:
+    description: Directory containing the receipt artifacts to check by SHA-256.
+    required: false
+  fail-on-needs-changes:
+    description: Fail after reporting NEEDS_CHANGES or a refused receipt.
+    default: 'true'
+  post-comment:
+    description: Create or update the Proof Packet on pull_request events.
+    default: 'true'
+  github-token:
+    description: Token with permission to write pull request comments.
+    default: ${{ github.token }}
+
+outputs:
+  verdict:
+    description: READY, NEEDS_HUMAN_REVIEW, or NEEDS_CHANGES.
+    value: ${{ steps.review.outputs.verdict }}
+  tier:
+    description: Risk tier (routine, elevated, or critical).
+    value: ${{ steps.review.outputs.tier }}
+  eligible-for-auto-merge:
+    description: Whether the review allows automatic merging (true or false).
+    value: ${{ steps.review.outputs.eligible-for-auto-merge }}
+  receipt-passed:
+    description: Receipt verification result (true, false, or skipped).
+    value: ${{ steps.review.outputs.receipt-passed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up uv
+      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      with:
+        enable-cache: false
+
+    - name: Review changes and verify proofs
+      id: review
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_REF: ${{ inputs.head-ref }}
+        KEW_VERSION: ${{ inputs.kew-version }}
+        INSTALL_BOUNDARY: ${{ inputs.install-boundary }}
+        RECEIPT_PATH: ${{ inputs.receipt-path }}
+        PUBKEY_HEX: ${{ inputs.pubkey-hex }}
+        ARTIFACTS_DIR: ${{ inputs.artifacts-dir }}
+      run: |
+        set -euo pipefail
+        work="$(mktemp -d "$RUNNER_TEMP/kew-govern.XXXXXX")"
+        if [[ ! "$KEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::kew-version must be an exact X.Y.Z release."
+          exit 1
+        fi
+        kew() {
+          uvx --no-config --isolated --python 3.13 --from "kew-cli==$KEW_VERSION" kew "$@"
+        }
+        if [[ "$INSTALL_BOUNDARY" == true ]]; then
+          kew boundary install --dest "$work/kew-boundary"
+          export PATH="$work:$PATH"
+        fi
+
+        # A detached pull request checkout has no local base branch.
+        if [[ -n "$PR_BASE_SHA" && "$BASE_REF" == "$GITHUB_BASE_REF" ]]; then
+          BASE_REF="$PR_BASE_SHA"
+        fi
+        kew govern review --base "$BASE_REF" --head "$HEAD_REF" --shadow --json > "$work/review.json"
+
+        packet=(--review-json "$work/review.json" --out "$work/packet.md" --github-output "$GITHUB_OUTPUT")
+        if [[ -n "$RECEIPT_PATH" ]]; then
+          verify=(--receipt "$RECEIPT_PATH" --json)
+          if [[ -n "$PUBKEY_HEX" ]]; then verify+=(--pubkey-hex "$PUBKEY_HEX"); fi
+          if [[ -n "$ARTIFACTS_DIR" ]]; then verify+=(--artifacts-dir "$ARTIFACTS_DIR"); fi
+          status=0
+          kew govern verify "${verify[@]}" > "$work/receipt.json" || status=$?
+          # A refusal exits 1 with a verdict. Other errors have no verdict.
+          if (( status > 1 )); then exit "$status"; fi
+          packet+=(--receipt-json "$work/receipt.json")
+        fi
+        python3 -I "$GITHUB_ACTION_PATH/format_packet.py" "${packet[@]}"
+        echo "packet-path=$work/packet.md" >> "$GITHUB_OUTPUT"
+
+    - name: Publish the Proof Packet
+      if: github.event_name == 'pull_request' && inputs.post-comment == 'true' && inputs.github-token != ''
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+      env:
+        PACKET_PATH: ${{ steps.review.outputs.packet-path }}
+        DEFAULT_TOKEN: ${{ inputs.github-token == github.token }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const body = require('node:fs').readFileSync(process.env.PACKET_PATH, 'utf8')
+          const marker = '<!-- kew-govern-proof-packet -->'
+          const author = process.env.DEFAULT_TOKEN === 'true'
+            ? 'github-actions[bot]'
+            : (await github.graphql('{ viewer { login } }')).viewer.login
+          const issue = { ...context.repo, issue_number: context.issue.number }
+          const comments = await github.paginate(github.rest.issues.listComments,
+            { ...issue, per_page: 100 }, response => response.data.filter(
+              c => c.user?.login === author && c.body?.startsWith(marker)
+            ))
+          const existing = comments[0]
+          if (existing) {
+            await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body })
+          } else {
+            await github.rest.issues.createComment({ ...issue, body })
+          }
+
+    - name: Enforce review and receipt results
+      if: inputs.fail-on-needs-changes == 'true' && (steps.review.outputs.verdict == 'NEEDS_CHANGES' || steps.review.outputs.receipt-passed == 'false')
+      shell: bash
+      run: |
+        echo "::error::kew requested changes or refused the proof receipt."
+        exit 1
