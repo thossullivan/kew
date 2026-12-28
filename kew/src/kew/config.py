@@ -1870,6 +1870,7 @@ class EpicConfig(BaseModel):
         "**/Cargo.toml",
         "**/Cargo.lock",
         ".kew/*-receipt.json",
+        ".github/actions/",
         ".github/workflows/",
         "kew.toml",
     ]
