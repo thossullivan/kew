@@ -111,6 +111,7 @@ nav:
       - govern: cli/govern.md
       - govern skill: cli/govern-skill.md
       - shadow: cli/shadow.md
+      - mcp: cli/mcp.md
     - Epics:
       - epic: cli/epic.md
       - drive: cli/drive.md

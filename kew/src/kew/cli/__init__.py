@@ -50,6 +50,7 @@ from kew.cli._apps import (
     drive_app,
     epic_app,
     govern_app,
+    mcp_app,
     merge_app,
     model_eol_app,
     models_app,
@@ -307,6 +308,7 @@ app.add_typer(run_request_app, name="run-request")
 app.add_typer(shadow_app, name="shadow")
 app.add_typer(govern_app, name="govern")
 app.add_typer(boundary_app, name="boundary")
+app.add_typer(mcp_app, name="mcp")
 
 report_app = typer.Typer(
     help="Outcome-linked spend reports and the evidence-pack export."
@@ -4673,6 +4675,7 @@ from kew.cli import gc as _gc_cmds  # noqa: E402
 from kew.cli import govern as _govern_cmds  # noqa: E402,F401
 from kew.cli import govern_skill as _govern_skill_cmds  # noqa: E402
 from kew.cli import init as _init_cmds  # noqa: E402
+from kew.cli import mcp as _mcp_cmds  # noqa: E402,F401
 from kew.cli import merge as _merge_cmds  # noqa: E402,F401
 from kew.cli import model_eol as _model_eol_cmds  # noqa: E402,F401
 from kew.cli import models as _models_cmds  # noqa: E402,F401
