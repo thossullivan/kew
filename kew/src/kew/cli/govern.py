@@ -256,7 +256,11 @@ def _configured_gate(root: Path) -> ProofGateConfig | None:
 
 
 def _read_receipt(path: Path) -> bytes | None:
-    return path.read_bytes() if path.is_file() else None
+    """The receipt's bytes, cut one past the size limit so the gate refuses it."""
+    if not path.is_file():
+        return None
+    with path.open("rb") as handle:
+        return handle.read(MAX_RECEIPT_BYTES + 1)
 
 
 def _receipt_key_id(raw: bytes | None) -> str:
@@ -314,6 +318,47 @@ def _gate_from_pubkey(
         require_artifacts_present=check_artifacts,
     )
     return gate, raw
+
+
+def verify_receipt(
+    root: Path,
+    receipt: Path | None,
+    *,
+    tree_sha: str | None = None,
+    artifacts_dir: Path | None = None,
+    pubkey_hex: str | None = None,
+    key_id: str | None = None,
+) -> ProofGateVerdict:
+    """Verify a receipt offline against ``pubkey_hex``, or ``verify.proof_gate``.
+
+    Reads files and writes nothing. Raises :class:`EmitRefused` for arguments
+    that cannot be used and ``RuntimeError`` when the tree cannot be hashed.
+    """
+    if pubkey_hex is None:
+        gate, raw = _gate_from_config(root, receipt, key_id)
+    else:
+        gate, raw = _gate_from_pubkey(
+            root,
+            receipt,
+            pubkey_hex,
+            key_id,
+            match_tree=tree_sha is not None,
+            check_artifacts=artifacts_dir is not None,
+        )
+    expected_tree = _resolve_tree_sha(
+        tree_sha=tree_sha,
+        require_tree_match=gate.require_tree_match,
+        repo_dir=root,
+        receipt_rel=gate.receipt_path,
+    )
+    if artifacts_dir is None and gate.require_artifacts_present:
+        artifacts_dir = root
+    return evaluate_proof_gate_bytes(
+        raw,
+        gate,
+        expected_tree_sha256=expected_tree,
+        artifacts_root=artifacts_dir.resolve() if artifacts_dir else None,
+    )
 
 
 @govern_app.command("verify-receipt", hidden=True)
@@ -375,37 +420,18 @@ def govern_verify(
     ] = False,
 ) -> None:
     """Verify an offline proof-receipt/0.1 against verify.proof_gate or --pubkey-hex."""
-    root = repo_dir.resolve()
     try:
-        if pubkey_hex is None:
-            gate, raw = _gate_from_config(root, receipt, key_id)
-        else:
-            gate, raw = _gate_from_pubkey(
-                root,
-                receipt,
-                pubkey_hex,
-                key_id,
-                match_tree=tree_sha is not None,
-                check_artifacts=artifacts_dir is not None,
-            )
-        expected_tree = _resolve_tree_sha(
+        verdict = verify_receipt(
+            repo_dir.resolve(),
+            receipt,
             tree_sha=tree_sha,
-            require_tree_match=gate.require_tree_match,
-            repo_dir=root,
-            receipt_rel=gate.receipt_path,
+            artifacts_dir=artifacts_dir,
+            pubkey_hex=pubkey_hex,
+            key_id=key_id,
         )
     except (EmitRefused, RuntimeError) as exc:
         _error(f"kew govern verify: {exc}")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from None
-
-    if artifacts_dir is None and gate.require_artifacts_present:
-        artifacts_dir = root
-    verdict = evaluate_proof_gate_bytes(
-        raw,
-        gate,
-        expected_tree_sha256=expected_tree,
-        artifacts_root=artifacts_dir.resolve() if artifacts_dir else None,
-    )
     _print_proof_verdict(verdict, json_output=json_output)
     raise typer.Exit(SUCCESS_EXIT_CODE if verdict.passed else FINDINGS_EXIT_CODE)
 
@@ -780,7 +806,7 @@ def govern_shadow_policy(
     )
 
 
-def _own_config_path(repo_dir: Path) -> Path:
+def own_config_path(repo_dir: Path) -> Path:
     """The repository's own ``kew.toml``, present or not.
 
     Never discovered from the working directory, which may be another
@@ -901,7 +927,7 @@ def govern_publish(
 ) -> None:
     """Certify an untrusted workspace against a trusted base; push it with --push."""
     preflight_tools(required=("git",))
-    config_path = _own_config_path(repo_dir.resolve())
+    config_path = own_config_path(repo_dir.resolve())
     request = PublishRequest(
         workspace=workspace_dir,
         repo_dir=repo_dir,
@@ -995,7 +1021,7 @@ def govern_review(
 ) -> None:
     """Review a branch or pull request offline; block on findings with --no-shadow."""
     preflight_tools(required=("git",))
-    config = _c.load_config(_own_config_path(repo_dir.resolve()))
+    config = _c.load_config(own_config_path(repo_dir.resolve()))
     request = ReviewRequest(
         repo_dir=repo_dir,
         config=config,
@@ -1080,7 +1106,7 @@ def govern_merge_check(
 ) -> None:
     """Decide whether a branch may auto-merge under the standing rule; fail closed."""
     preflight_tools(required=("git",))
-    config = _c.load_config(_own_config_path(repo_dir.resolve()))
+    config = _c.load_config(own_config_path(repo_dir.resolve()))
     try:
         decision = evaluate_standing_merge(
             repo_dir,

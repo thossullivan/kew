@@ -51,6 +51,7 @@ Options:
 | [`kew verify`](verify.md) | Run the merge verification on a host and record what it returned. |
 | [`kew govern`](govern.md) | Standalone governance boundary: classify risk tiers, generate receipt signing keys, verify offline proof receipts, evaluate shadow policies, publish untrusted workspaces, and review a branch or pull request. |
 | [`kew shadow`](shadow.md) | Inspect passive shadow-mode targets and counterfactual promotion readiness reports. |
+| [`kew mcp`](mcp.md) | Serve the read-only governance checks to MCP clients such as Claude Code, Codex and Cursor over stdio. |
 
 ## Epics
 

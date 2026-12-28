@@ -2236,6 +2236,59 @@
       "options": []
     },
     {
+      "command": "kew mcp",
+      "path": [
+        "mcp"
+      ],
+      "help": "Serve kew's read-only governance checks to MCP clients over stdio.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--repo-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "kew mcp serve",
+      "path": [
+        "mcp",
+        "serve"
+      ],
+      "help": "Serve the tools over stdio until stdin closes, as bare kew mcp does.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--repo-dir"
+          ],
+          "is_flag": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "kew mcp tools",
+      "path": [
+        "mcp",
+        "tools"
+      ],
+      "help": "List the tools the server exposes, without starting it.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew merge check",
       "path": [
         "merge",

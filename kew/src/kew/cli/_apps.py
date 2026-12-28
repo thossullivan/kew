@@ -74,3 +74,7 @@ govern_app = typer.Typer(
 boundary_app = typer.Typer(
     help="Report and install the native kew-boundary verifier binary."
 )
+mcp_app = typer.Typer(
+    help="Serve kew's read-only governance checks to MCP clients over stdio.",
+    invoke_without_command=True,
+)
