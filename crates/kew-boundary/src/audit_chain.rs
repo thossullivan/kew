@@ -102,6 +102,55 @@ pub fn verify_chain(rows: &[ChainRow]) -> Result<ChainResult, String> {
     })
 }
 
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(80)]
+    fn rejects_tampered_chain() {
+        let first = ChainRow {
+            id: 1,
+            timestamp: "t".into(),
+            event: "e".into(),
+            run_id: None,
+            issue_num: None,
+            repo: None,
+            actor_type: None,
+            actor_id: None,
+            endpoint: None,
+            policy_hash: None,
+            payload: Some("a".into()),
+            prev_hash: Some(GENESIS_PREV.into()),
+            item_id: None,
+            dedup_key: None,
+            chain_format: CHAIN_FORMAT_LEGACY,
+        };
+        let second = ChainRow {
+            id: 2,
+            prev_hash: Some(entry_hash(&first).unwrap()),
+            ..first.clone()
+        };
+        let mut rows = [first, second];
+        assert!(verify_chain(&rows).unwrap().ok);
+        if kani::any::<bool>() {
+            rows[0].payload = Some("b".into());
+        } else {
+            let link = rows[1].prev_hash.as_mut().unwrap();
+            let pos = usize::from(kani::any::<u8>() % 64);
+            let replacement = if link.as_bytes()[pos] == b'0' {
+                "1"
+            } else {
+                "0"
+            };
+            link.replace_range(pos..pos + 1, replacement);
+        }
+        let result = verify_chain(&rows).unwrap();
+        assert!(!result.ok);
+        assert_eq!(result.broken_at_id, Some(2));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -229,6 +229,7 @@ def build_proof_receipt(
     evaluated_tree_sha256: str,
     checks_executed: int,
     failed_checks: int = 0,
+    unsafe_or_partial_count: int = 0,
     target_commit_sha: str | None = None,
     spec_tree_sha256: str | None = None,
     artifacts: Iterable[ProofArtifactRef] = (),
@@ -256,6 +257,7 @@ def build_proof_receipt(
             "spec_tree_sha256": spec_tree_sha256,
             "checks_executed": checks_executed,
             "failed_checks": failed_checks,
+            "unsafe_or_partial_count": unsafe_or_partial_count,
             "artifacts": tuple(artifacts),
             "created_at_utc": created,
         }

@@ -184,6 +184,52 @@ pub(crate) fn civil_from_days(z: i64) -> (i32, u32, u32) {
     (year as i32, m as u32, d as u32)
 }
 
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    fn two_digits(field: &mut [u8], value: u8) {
+        field[0] = b'0' + value / 10;
+        field[1] = b'0' + value % 10;
+    }
+
+    #[kani::proof]
+    #[kani::unwind(28)]
+    fn rejects_truncated_and_out_of_range_times() {
+        let mut raw = *b"1970-01-01T00:00:00+00:00";
+        let length = usize::from(kani::any::<u8>()) % raw.len();
+        let truncated = std::str::from_utf8(&raw[..length]).unwrap();
+        assert!(parse_rfc3339_micros(truncated).is_err());
+
+        let (start, limit) = match kani::any::<u8>() % 5 {
+            0 => (11, 24),
+            1 => (14, 60),
+            2 => (17, 60),
+            3 => (20, 24),
+            _ => (23, 60),
+        };
+        let invalid = limit + kani::any::<u8>() % (100 - limit);
+        two_digits(&mut raw[start..], invalid);
+        assert!(parse_rfc3339_micros(std::str::from_utf8(&raw).unwrap()).is_err());
+    }
+
+    #[kani::proof]
+    #[kani::unwind(24)]
+    fn preserves_epoch_order() {
+        let mut before = *b"1969-12-31T23:59:00Z";
+        let mut after = *b"1970-01-01T00:00:00Z";
+        let a = kani::any::<u8>() % 60;
+        let b = kani::any::<u8>() % 60;
+        two_digits(&mut before[17..], a);
+        two_digits(&mut after[17..], b);
+        let first = parse_rfc3339_micros(std::str::from_utf8(&before).unwrap()).unwrap();
+        let second = parse_rfc3339_micros(std::str::from_utf8(&after).unwrap()).unwrap();
+        assert_eq!(first, (i64::from(a) - 60) * 1_000_000);
+        assert_eq!(second, i64::from(b) * 1_000_000);
+        assert!(first < second);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

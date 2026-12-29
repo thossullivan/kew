@@ -2,22 +2,41 @@
 
 Creates the Ed25519 signing seed ``kew govern keygen`` stores, reads it back out
 of a named environment variable, decides which path the tree hash leaves out, and
-writes receipt and artifact files atomically. ``kew govern emit-receipt`` and
-:mod:`kew.invariant_proof` both go through here.
+writes receipt and artifact files atomically.
+The proof runners use the same commit export and log integrity checks.
 """
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import os
 import re
 import secrets
 import stat
+import subprocess
 import tempfile
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 
 from kew._ed25519 import ed25519_public_key
-from kew.config import ProofGateConfig
+from kew.config import ProofGateConfig, load_config
+from kew.proof_gate import (
+    ArtifactRefused,
+    ProofArtifactRef,
+    ProofReceipt,
+    artifact_ref_for_file,
+    proof_receipt_bytes,
+    proof_signing_public_key_hex,
+    sign_proof_receipt,
+)
+from kew.security_gate import compute_git_tree_sha256
+from kew.subprocess_utils import ensure_tool, run
+
+_logger = logging.getLogger(__name__)
+_GIT_TIMEOUT_SECONDS = 120.0
+_REMOTE_SLUG_RE = re.compile(r"[/:]([^/:\s]+/[^/\s]+?)(?:\.git)?/?$")
 
 _SEED_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 _SEED_BYTES = 32
@@ -140,3 +159,127 @@ def write_atomic(path: Path, raw: bytes) -> None:
     except OSError as exc:
         Path(tmp_name).unlink(missing_ok=True)
         raise EmitRefused(f"cannot write {path}: {exc.strerror}") from None
+
+
+@dataclass(frozen=True)
+class EmittedProofReceipt:
+    """A receipt on disk, the log it names, and the key that verifies it."""
+
+    receipt: ProofReceipt
+    receipt_sha256: str
+    out: Path
+    log_path: Path
+    public_key_hex: str | None
+
+
+@dataclass(frozen=True)
+class ProofTarget:
+    """The repository, project directory and Git snapshot named by a proof."""
+
+    repo: str
+    root: Path
+    project_rel: str
+    commit: str
+    tree_sha256: str
+
+
+def _git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
+    try:
+        proc = run(
+            ["git", "--no-replace-objects", "-C", str(root), *args],
+            check=False,
+            timeout=_GIT_TIMEOUT_SECONDS,
+            env=env,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise EmitRefused(f"git {args[0]} failed: {exc}") from None
+    if proc.returncode != 0:
+        detail = proc.stderr.strip() or f"exit {proc.returncode}"
+        raise EmitRefused(f"git {args[0]} failed: {detail}")
+    return proc.stdout
+
+
+def _proof_gate(root: Path) -> ProofGateConfig | None:
+    try:
+        return load_config(root / "kew.toml").verify.proof_gate
+    except (SystemExit, OSError, ValueError):
+        _logger.warning("proof: %s/kew.toml does not load", root)
+        raise EmitRefused(f"{root / 'kew.toml'} does not load") from None
+
+
+def resolve_target(
+    project_dir: Path, out: Path, target_repo: str | None
+) -> ProofTarget:
+    """Resolve HEAD once and hash its tree with the proof gate's exclusions."""
+    if ensure_tool("git") is None:
+        raise EmitRefused("git is not installed")
+    project = project_dir.resolve()
+    root = Path(_git(project, "rev-parse", "--show-toplevel").rstrip("\n")).resolve()
+    commit = _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
+    excluded = receipt_exclusion(_proof_gate(root), root, out)
+    try:
+        tree = compute_git_tree_sha256(root, commit=commit, exclude_paths=excluded)
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise EmitRefused(f"cannot hash {commit}: {exc}") from None
+    return ProofTarget(
+        repo=target_repo if target_repo is not None else _target_repo(root),
+        root=root,
+        project_rel=project.relative_to(root).as_posix(),
+        commit=commit,
+        tree_sha256=tree,
+    )
+
+
+def _target_repo(root: Path) -> str:
+    try:
+        remote = _git(root, "remote", "get-url", "origin").strip()
+    except EmitRefused as exc:
+        _logger.warning("proof: cannot read origin remote for %s: %s", root, exc)
+        remote = ""
+    match = _REMOTE_SLUG_RE.search(remote)
+    if match is None:
+        raise EmitRefused("no --target-repo given and no origin remote names one")
+    return match.group(1)
+
+
+def export_commit(target: ProofTarget, scratch: Path) -> Path:
+    """Write the target commit's files under *scratch*; return the project there."""
+    env = {**os.environ, "GIT_INDEX_FILE": str(scratch / "index")}
+    export = scratch / "tree"
+    _git(target.root, "read-tree", target.commit, env=env)
+    _git(target.root, "checkout-index", "--all", f"--prefix={export}/", env=env)
+    return export / target.project_rel
+
+
+def write_proof_log(path: Path, raw: bytes) -> ProofArtifactRef:
+    """Write a log and check its artifact digest against the supplied bytes."""
+    write_atomic(path, raw)
+    try:
+        ref = artifact_ref_for_file(path.parent, "log", path.name)
+    except ArtifactRefused as exc:
+        raise EmitRefused(f"the proof log was refused: {exc}") from None
+    if ref.sha256 != hashlib.sha256(raw).hexdigest():
+        raise EmitRefused("the proof log changed while it was being written")
+    return ref
+
+
+def write_proof_receipt(
+    receipt: ProofReceipt,
+    out: Path,
+    log_path: Path,
+    *,
+    seed: bytes | None,
+    key_id: str | None,
+) -> EmittedProofReceipt:
+    """Sign when requested and atomically write the receipt."""
+    if seed is not None and key_id is not None:
+        receipt = sign_proof_receipt(receipt, seed=seed, key_id=key_id)
+    raw = proof_receipt_bytes(receipt)
+    write_atomic(out, raw)
+    return EmittedProofReceipt(
+        receipt=receipt,
+        receipt_sha256=hashlib.sha256(raw).hexdigest(),
+        out=out,
+        log_path=log_path,
+        public_key_hex=proof_signing_public_key_hex(seed) if seed else None,
+    )

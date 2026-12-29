@@ -85,6 +85,23 @@ fn write_ascii_escaped_string(s: &str, out: &mut String) {
     out.push('"');
 }
 
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(40)]
+    fn canonical_round_trip() {
+        let ch = char::from(kani::any::<u8>());
+        let flag: bool = kani::any();
+        let value = serde_json::json!({"z": [flag, null], "a": ch.to_string()});
+        let encoded = to_python_canonical_json(&value).unwrap();
+        let decoded: Value = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, value);
+        assert_eq!(to_python_canonical_json(&decoded).unwrap(), encoded);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

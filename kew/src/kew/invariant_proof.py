@@ -13,12 +13,8 @@ other tests in the same files are not run.
 
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata
-import logging
-import os
 import platform
-import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET  # nosec B405
@@ -28,34 +24,25 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from kew.config import ProofGateConfig, load_config
 from kew.proof_emission import (
     EmitRefused,
-    receipt_exclusion,
+    ProofTarget,
+    export_commit,
+    resolve_target,
     signing_seed,
-    write_atomic,
+    write_proof_log,
+    write_proof_receipt,
 )
-from kew.proof_gate import (
-    ArtifactRefused,
-    ProofArtifactRef,
-    ProofReceipt,
-    artifact_ref_for_file,
-    build_proof_receipt,
-    proof_receipt_bytes,
-    proof_signing_public_key_hex,
-    sign_proof_receipt,
+from kew.proof_emission import (
+    EmittedProofReceipt as EmittedInvariantReceipt,
 )
-from kew.security_gate import compute_git_tree_sha256
+from kew.proof_gate import ProofArtifactRef, ProofReceipt, build_proof_receipt
 from kew.subprocess_utils import (
     TOOL_PATHS,
-    ensure_tool,
-    run,
     run_bytes,
     strip_publication_credentials,
 )
 from kew.work_dirs import work_tempdir
-
-_logger = logging.getLogger(__name__)
 
 TIER_A_INVARIANT_SUITES: tuple[str, ...] = (
     "tests/test_invariants_security.py",
@@ -66,12 +53,10 @@ TIER_A_INVARIANT_SUITES: tuple[str, ...] = (
 INVARIANT_LOG_NAME = "invariant-hypothesis.log"
 DEFAULT_TIMEOUT_SECONDS = 600.0
 
-_GIT_TIMEOUT_SECONDS = 120.0
 _REFUSAL_OUTPUT_LINES = 20
 _PYTEST_VERDICT_EXIT_CODES = (0, 1)
 _DROPPED_ENV_NAMES = frozenset({"PYTHONPATH", "PYTHONOPTIMIZE"})
 _DROPPED_ENV_PREFIX = "PYTEST_"
-_REMOTE_SLUG_RE = re.compile(r"[/:]([^/:\s]+/[^/\s]+?)(?:\.git)?/?$")
 
 
 @dataclass(frozen=True)
@@ -95,30 +80,11 @@ class InvariantProofRequest:
 
 
 @dataclass(frozen=True)
-class EmittedInvariantReceipt:
-    """A receipt on disk, the log it names, and the key that verifies it."""
-
-    receipt: ProofReceipt
-    receipt_sha256: str
-    out: Path
-    log_path: Path
-    public_key_hex: str | None
-
-
-@dataclass(frozen=True)
 class InvariantTally:
     """How many Hypothesis tests ran, and how many of them failed."""
 
     executed: int
     failed: int
-
-
-@dataclass(frozen=True)
-class _Target:
-    root: Path
-    project_rel: str
-    commit: str
-    tree_sha256: str
 
 
 def _case_failures(junit: str) -> dict[tuple[str, str], bool]:
@@ -149,74 +115,6 @@ def tally_junit(junit: str, suites: Iterable[str]) -> InvariantTally:
         if not any(f"{name}.".startswith(f"{module}.") for name, _ in failed):
             raise EmitRefused(f"{suite} ran no Hypothesis invariant")
     return InvariantTally(executed=len(failed), failed=sum(failed.values()))
-
-
-def _git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
-    try:
-        proc = run(
-            ["git", "--no-replace-objects", "-C", str(root), *args],
-            check=False,
-            timeout=_GIT_TIMEOUT_SECONDS,
-            env=env,
-        )
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise EmitRefused(f"git {args[0]} failed: {exc}") from None
-    if proc.returncode != 0:
-        detail = proc.stderr.strip() or f"exit {proc.returncode}"
-        raise EmitRefused(f"git {args[0]} failed: {detail}")
-    return proc.stdout
-
-
-def _proof_gate(root: Path) -> ProofGateConfig | None:
-    try:
-        return load_config(root / "kew.toml").verify.proof_gate
-    except (SystemExit, OSError, ValueError):
-        _logger.warning("invariant proof: %s/kew.toml does not load", root)
-        raise EmitRefused(f"{root / 'kew.toml'} does not load") from None
-
-
-def _resolve_target(request: InvariantProofRequest) -> _Target:
-    if ensure_tool("git") is None:
-        raise EmitRefused("git is not installed")
-    project = request.project_dir.resolve()
-    root = Path(_git(project, "rev-parse", "--show-toplevel").rstrip("\n")).resolve()
-    commit = _git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
-    excluded = receipt_exclusion(_proof_gate(root), root, request.out)
-    try:
-        tree = compute_git_tree_sha256(root, commit=commit, exclude_paths=excluded)
-    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise EmitRefused(f"cannot hash {commit}: {exc}") from None
-    return _Target(
-        root=root,
-        project_rel=project.relative_to(root).as_posix(),
-        commit=commit,
-        tree_sha256=tree,
-    )
-
-
-def _target_repo(request: InvariantProofRequest, root: Path) -> str:
-    if request.target_repo is not None:
-        return request.target_repo
-    try:
-        remote = _git(root, "remote", "get-url", "origin").strip()
-    except EmitRefused as exc:
-        _logger.warning(
-            "invariant proof: cannot read origin remote for %s: %s", root, exc
-        )
-        remote = ""
-    match = _REMOTE_SLUG_RE.search(remote)
-    if match is None:
-        raise EmitRefused("no --target-repo given and no origin remote names one")
-    return match.group(1)
-
-
-def _export_commit(target: _Target, scratch: Path) -> Path:
-    """Write the target commit's files under *scratch*; return the project there."""
-    env = {**os.environ, "GIT_INDEX_FILE": str(scratch / "index")}
-    export = scratch / "tree"
-    _git(target.root, "read-tree", target.commit, env=env)
-    _git(target.root, "checkout-index", "--all", f"--prefix={export}/", env=env)
-    return export / target.project_rel
 
 
 def _child_environment(signing_key_env: str | None) -> dict[str, str]:
@@ -267,12 +165,12 @@ def _run_pytest(
 
 
 def _prove(
-    request: InvariantProofRequest, target: _Target
+    request: InvariantProofRequest, target: ProofTarget
 ) -> tuple[InvariantTally, str]:
     """Run the suites on the target commit; return the counts and pytest's output."""
     with work_tempdir("kew-invariant-proof-") as tmp:
         scratch = Path(tmp).resolve()
-        project = _export_commit(target, scratch)
+        project = export_commit(target, scratch)
         for suite in request.suites:
             if not (project / suite).is_file():
                 raise EmitRefused(f"{suite} is not a file in commit {target.commit}")
@@ -298,7 +196,7 @@ def _hypothesis_version() -> str:
 
 def _log_bytes(
     request: InvariantProofRequest,
-    target: _Target,
+    target: ProofTarget,
     tally: InvariantTally,
     *,
     prover_version: str,
@@ -316,23 +214,11 @@ def _log_bytes(
     return ("\n".join(header) + "\n\n" + output).encode("utf-8")
 
 
-def _write_log(artifacts_dir: Path, raw: bytes) -> ProofArtifactRef:
-    write_atomic(artifacts_dir / INVARIANT_LOG_NAME, raw)
-    try:
-        ref = artifact_ref_for_file(artifacts_dir, "log", INVARIANT_LOG_NAME)
-    except ArtifactRefused as exc:
-        raise EmitRefused(f"the invariant log was refused: {exc}") from None
-    if ref.sha256 != hashlib.sha256(raw).hexdigest():
-        raise EmitRefused("the invariant log changed while it was being written")
-    return ref
-
-
 def _build_receipt(
     request: InvariantProofRequest,
-    target: _Target,
+    target: ProofTarget,
     tally: InvariantTally,
     *,
-    target_repo: str,
     prover_version: str,
     log: ProofArtifactRef,
 ) -> ProofReceipt:
@@ -345,7 +231,7 @@ def _build_receipt(
             prover="hypothesis",
             prover_version=prover_version,
             toolchain_image_digest=toolchain,
-            target_repo=target_repo,
+            target_repo=target.repo,
             evaluated_tree_sha256=target.tree_sha256,
             target_commit_sha=target.commit,
             checks_executed=tally.executed,
@@ -372,8 +258,7 @@ def emit_invariant_receipt(request: InvariantProofRequest) -> EmittedInvariantRe
     if request.out.resolve() == log_path:
         raise EmitRefused("the receipt and the invariant log need different paths")
     prover_version = _hypothesis_version()
-    target = _resolve_target(request)
-    target_repo = _target_repo(request, target.root)
+    target = resolve_target(request.project_dir, request.out, request.target_repo)
     tally, output = _prove(request, target)
     raw_log = _log_bytes(
         request, target, tally, prover_version=prover_version, output=output
@@ -382,18 +267,9 @@ def emit_invariant_receipt(request: InvariantProofRequest) -> EmittedInvariantRe
         request,
         target,
         tally,
-        target_repo=target_repo,
         prover_version=prover_version,
-        log=_write_log(artifacts_dir, raw_log),
+        log=write_proof_log(log_path, raw_log),
     )
-    if seed is not None and request.key_id is not None:
-        receipt = sign_proof_receipt(receipt, seed=seed, key_id=request.key_id)
-    raw = proof_receipt_bytes(receipt)
-    write_atomic(request.out, raw)
-    return EmittedInvariantReceipt(
-        receipt=receipt,
-        receipt_sha256=hashlib.sha256(raw).hexdigest(),
-        out=request.out,
-        log_path=log_path,
-        public_key_hex=proof_signing_public_key_hex(seed) if seed else None,
+    return write_proof_receipt(
+        receipt, request.out, log_path, seed=seed, key_id=request.key_id
     )
