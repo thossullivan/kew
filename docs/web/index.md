@@ -415,6 +415,28 @@ hash chain records.
 
 Table of every dispatched run. Shows an offline state when `kew serve` is unreachable.
 
+### Flight Recorder proof packet
+
+Open a run at `/runs/<id>` to see its **Proof packet** below **Safest action**.
+The packet shows the recorded risk tier and highlights gate and contract paths in the sealed change set.
+Open **Changes** to read the full diff.
+
+The packet reads the latest repository receipt from `GET /api/proofs`.
+**Commit matched** means a verified Ed25519 signature binds a `proof-receipt/0.1` result to the selected attempt's exact commit.
+The packet shows the prover, proof kind, check count and available artifact links.
+**Repository latest** gives context only.
+An unavailable proof service leaves the run readable.
+
+The **Proof checklist** covers static checks, invariants, behavioral checks and formal proofs.
+
+| Status | Meaning |
+|---|---|
+| Attested | The matched receipt passed the gate and recorded successful checks of this kind. |
+| Failed | The matched receipt recorded failed checks of this kind. |
+| Unobserved | No matched receipt establishes a result for this kind. |
+
+The separate **Proof standard** shows the host's merge requirements for this run.
+
 ## Budget
 
 Editable spend caps. Two gauges across the top read today's and this week's spend against the cap in force, and pin the superseded cap when an override raised it - the enforced (agentic) figure only; interactive spend is stated beneath each gauge, because the governor does not gate it. Each cap row shows its effective value, its `kew.toml` base value and where the value in force comes from. **Override…** opens the editor under the row; **Save** writes the new value, and **Revert** removes the override and restores the `kew.toml` value.

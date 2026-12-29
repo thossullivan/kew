@@ -23,6 +23,7 @@
   import type { Snippet } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import { Command, CopyButton, SectionHead, StatusMark } from '$lib/ui';
+  import RunProofPacketCard from '$lib/components/RunProofPacketCard.svelte';
   import RunEvents from '$lib/runs/RunEvents.svelte';
   import { verdictScopeNote } from '$lib/runs/events';
   import { fetchPrompt, type RunAuditEvent } from '$lib/api';
@@ -353,6 +354,8 @@
           {/if}
         </div>
       </section>
+
+      <RunProofPacketCard flight={data.flight} diff={data.diff} proofs={data.proofs} />
 
       <!-- #2300 — the run's own clock and its ledger events, the split this
            page is opened at from a Gantt bar. -->

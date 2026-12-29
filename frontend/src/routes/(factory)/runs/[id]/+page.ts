@@ -1,10 +1,12 @@
 import {
   fetchDiff,
   fetchFlight,
+  fetchProofs,
   fetchRun,
   fetchRunAudit,
   type Diff,
   type FlightTimeline,
+  type ProofReceipts,
   type Run,
   type RunAuditPage
 } from '$lib/api';
@@ -19,6 +21,7 @@ export type RunDetailData = {
   run: Run | null;
   flight: FlightTimeline | null;
   diff: Diff | null;
+  proofs: Promise<ProofReceipts | null>;
   /** The first forward page of this run's ledger events (#2300). */
   audit: RunAuditPage | null;
 };
@@ -72,6 +75,8 @@ export async function load({
 
   const asked = Number(url.searchParams.get('attempt'));
   const attempt = Number.isInteger(asked) && asked > 0 ? asked : null;
+  // Repository evidence must never delay the run or redirect it on a failed read.
+  const proofs = fetchProofs(fetch).catch(() => null);
   const [run, flight, audit] = await Promise.all([
     read(() => fetchRun(params.id, fetch)),
     read(() => fetchFlight(params.id, attempt ?? undefined, fetch)),
@@ -79,5 +84,5 @@ export async function load({
   ]);
   const node = flight?.artifact_node_id ?? null;
   const diff = node === null ? null : await read(() => fetchDiff(params.id, node, fetch));
-  return { runId: params.id, attempt, run, flight, diff, audit };
+  return { runId: params.id, attempt, run, flight, diff, audit, proofs };
 }

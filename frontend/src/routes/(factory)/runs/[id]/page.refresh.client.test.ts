@@ -12,7 +12,7 @@
  * Mounted rather than read off `buildFlightView`: the bug was a reading that
  * outlived the loader data, which only a running page can show.
  */
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlightTimeline, Run, RunAuditEvent } from '$lib/api';
@@ -136,6 +136,7 @@ function data(run: Run, events: RunAuditEvent[]): RunDetailData {
     run,
     flight: FLIGHT,
     diff: null,
+    proofs: Promise.resolve(null),
     audit: { run_id: 'r1', events, next_seq: events.length }
   };
 }
@@ -183,6 +184,42 @@ afterEach(() => {
   host?.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('removes proof credit and artifact links when refresh reads another commit', async () => {
+  const head = 'a'.repeat(40);
+  const url = '/api/proofs/artifact/check.log';
+  const receipt = {
+    configured: true,
+    signed: true,
+    passed: true,
+    spec: 'proof-receipt/0.1',
+    target_commit_sha: head,
+    kind: 'behavioral',
+    prover: 'playwright',
+    checks_executed: 6,
+    failed_checks: 0,
+    artifacts: [{ name: 'check.log', path: 'check.log', kind: 'log', sha256: 'c'.repeat(64), verified: true, url }]
+  };
+  const first = {
+    ...data(RUN, []),
+    flight: { ...FLIGHT, head_sha: head },
+    proofs: Promise.resolve(receipt)
+  };
+  render(first);
+  await tick();
+  const packet = () => host.querySelector('[aria-label="Proof packet"]');
+  expect(packet()?.textContent).toContain('Commit matched');
+  expect(packet()?.textContent).toMatch(/behavioral\s*attested/);
+  expect(packet()?.querySelector('a')?.getAttribute('href')).toBe(url);
+  expect(host.querySelector('[data-disclosure="changes"] > button')?.getAttribute('aria-expanded')).toBe('false');
+
+  kit.set('data', { ...first, proofs: Promise.resolve({ ...receipt, target_commit_sha: 'b'.repeat(40) }) });
+  flushSync();
+  await tick();
+  expect(packet()?.textContent).toContain('Repository latest');
+  expect(packet()?.textContent?.match(/unobserved/g)).toHaveLength(4);
+  expect(packet()?.querySelector('a')).toBeNull();
 });
 
 describe('refreshing a run the page watched stop at awaiting publication', () => {

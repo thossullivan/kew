@@ -78,6 +78,8 @@ class ProofsDTO(BaseModel):
 
     configured: bool
     receipt_path: str | None = None
+    spec: str | None = None
+    target_commit_sha: str | None = None
     passed: bool | None = None
     reasons: list[str] = []
     kind: str | None = None
@@ -253,6 +255,8 @@ def _receipt_facts(reading: ProofReading) -> dict[str, Any]:
         failure.partition(":")[2] for failure in reading.verdict.artifact_failures
     }
     return {
+        "spec": receipt.spec,
+        "target_commit_sha": receipt.target_commit_sha,
         "prover_version": receipt.prover_version,
         "signed": _signature_verifies(receipt, reading.gate),
         "verifier_key_id": receipt.verifier_key_id,

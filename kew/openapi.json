@@ -4784,6 +4784,28 @@
             "title": "Signed",
             "type": "boolean"
           },
+          "spec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec"
+          },
+          "target_commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Commit Sha"
+          },
           "verifier_key_id": {
             "anyOf": [
               {
