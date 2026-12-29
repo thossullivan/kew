@@ -6,6 +6,9 @@ license = "Apache-2.0"
 description = "Constant-time cryptographic and integrity boundary binary for kew"
 publish = false
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [dependencies]
 ed25519-dalek = { version = "2", default-features = false, features = ["fast", "zeroize"] }
 model-eol-scan = { git = "https://github.com/thossullivan/model-eol.git", tag = "v0.16.0" }

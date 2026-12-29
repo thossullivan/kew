@@ -46,6 +46,34 @@ it, and they say plainly where a check stops.
     ([`kew verify`](cli/verify.md)) is wired to kew's own repository layout
     today. The [threat model](threat-model.md) lists what kew does not defend.
 
+## Rung 4 with Kani
+
+The `#[cfg(kani)]` harnesses in `crates/kew-boundary/src/` check canonical JSON,
+timestamp parsing, Git tree hashes, and audit chain links.
+They cover bounded inputs. Ordinary Cargo builds and tests need no Kani installation.
+
+Install Kani for a live run. From `kew/`, run the following command with
+`KEW_PROOF_SEED` set to your Ed25519 seed in hexadecimal.
+
+```sh
+uv run python scripts/emit_kani_receipt.py \
+  --out /tmp/proof/receipt.json --artifacts-dir /tmp/proof \
+  --signing-key-env KEW_PROOF_SEED --key-id kani-ci
+```
+
+The script runs `cargo kani` on an export of HEAD.
+Use `--kani-output <path>` to attest a trusted recording from that same commit.
+The signer must check the recording's origin.
+Include the Kani version banner, harness names, and final verdicts.
+Alternatively, supply a JSON summary with `prover_version`, `harness_names`,
+`checks_executed`, and `failed_checks`. Each harness counts once.
+
+The `proof-receipt/0.1` receipt binds the commit, tree hash, and log digest.
+Omit both signing options for an unsigned receipt.
+The script exits 1 for failed checks or Rust escape tokens.
+`[verify.proof_gate]` rejects those receipts.
+The script exits 2 without emitting a receipt for empty or malformed results.
+
 ## The agent's repository
 
 An agent can write anything under its checkout. That includes `.git`: hooks,
