@@ -4,6 +4,25 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
 
 <!-- version list -->
 
+## 2.6.0
+
+### Added
+
+- Flight Recorder Proof Review Workspace on `/runs/[id]`
+  (`frontend/src/lib/components/RunProofPacketCard.svelte`,
+  `frontend/src/lib/runs/proof-packet.ts`,
+  `frontend/scripts/ui-checks/run-proof-packet.mjs`, and `target_commit_sha`
+  on `/api/proofs` in `kew/src/kew/service/proofs.py` / `kew/openapi.json`)
+  showing commit-matched proof receipts, proof checklist status, and flagged
+  gate/contract paths above run events while keeping raw code diffs collapsed.
+- Rung 4 formal verification harnesses and receipt producer (`prover="kani"`):
+  six `#[cfg(kani)]` harnesses across `crates/kew-boundary/src/`
+  (`canonical.rs`, `timestamp.rs`, `tree_hash.rs`, `audit_chain.rs`),
+  `kew/src/kew/formal_proof.py`, `kew/scripts/emit_kani_receipt.py`, and
+  `docs/proof.md` emitting signed `proof-receipt/0.1` (`kind="formal"`)
+  artifacts verified by both Python `verify.proof_gate` and native Rust
+  `kew-boundary`.
+
 ## 2.5.0
 
 ### Added
