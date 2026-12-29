@@ -17,8 +17,9 @@ from typing import Any
 from kew.audit import Actor, emit, resolve_actor
 from kew.config import DispatchConfig
 from kew.govern_review import READY, ReviewReport, ReviewRequest, review_range
+from kew.proof_gate import ProofGateVerdict
 from kew.risk_tier import MERGE_MODE_STANDING, TIER_CRITICAL
-from kew.run_store import SqliteRunStore
+from kew.run_store import RunStore
 
 __all__ = [
     "CI_NOT_PASSED",
@@ -34,6 +35,7 @@ __all__ = [
     "StandingMergeDecision",
     "StandingMergeRefused",
     "evaluate_standing_merge",
+    "proof_names_for_verdict",
     "record_standing_merge_decision",
 ]
 
@@ -48,6 +50,19 @@ CI_NOT_PASSED = "ci_not_passed"
 INTEGRITY_FLAGS_PRESENT = "integrity_flags_present"
 PROOFS_MISSING = "proofs_missing"
 VERDICT_NOT_READY = "verdict_not_ready"
+
+
+def proof_names_for_verdict(verdict: ProofGateVerdict) -> tuple[str, ...]:
+    """Return the policy names a passing receipt satisfies, in priority order."""
+    if not verdict.passed:
+        return ()
+    names = {
+        "invariant": ("invariants", "invariant"),
+        "formal": ("formal",),
+        "behavioral": ("behavioral_ui", "behavioral"),
+    }.get(verdict.kind or "", ())
+    prover = verdict.prover.strip() if isinstance(verdict.prover, str) else ""
+    return tuple(dict.fromkeys((*names, prover))) if prover else names
 
 
 class StandingMergeRefused(RuntimeError):
@@ -149,7 +164,7 @@ def evaluate_standing_merge(
 
 
 def _append_decision(
-    store: SqliteRunStore,
+    store: RunStore,
     event: str,
     decision: StandingMergeDecision,
     *,
@@ -167,7 +182,7 @@ def _append_decision(
 
 
 def record_standing_merge_decision(
-    store: SqliteRunStore,
+    store: RunStore,
     decision: StandingMergeDecision,
     *,
     item_id: str | None,

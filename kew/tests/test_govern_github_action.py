@@ -1,10 +1,13 @@
 """The composite action contract and its standalone Proof Packet renderer."""
 
 import json
+import os
 import re
+import shutil
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -20,8 +23,20 @@ ACTION = GITHUB / "actions" / "kew-govern"
 MARKER = "<!-- kew-govern-proof-packet -->"
 
 
-def test_composite_declares_the_contract_and_keeps_expressions_out_of_shell() -> None:
-    action = yaml.safe_load((ACTION / "action.yml").read_text())
+@pytest.fixture
+def action() -> dict[str, Any]:
+    return yaml.safe_load((ACTION / "action.yml").read_text())
+
+
+@pytest.fixture
+def review_step(action: dict[str, Any]) -> dict[str, Any]:
+    return next(step for step in action["runs"]["steps"] if step.get("id") == "review")
+
+
+def test_composite_declares_the_contract_and_keeps_expressions_out_of_shell(
+    action: dict[str, Any],
+    review_step: dict[str, Any],
+) -> None:
     assert action["runs"]["using"] == "composite"
     assert {
         name: spec.get("default", "") for name, spec in action["inputs"].items()
@@ -31,26 +46,34 @@ def test_composite_declares_the_contract_and_keeps_expressions_out_of_shell() ->
         "kew-version": __version__,
         "install-boundary": "true",
         "receipt-path": "",
+        "satisfied-proofs": "",
         "pubkey-hex": "",
         "artifacts-dir": "",
         "fail-on-needs-changes": "true",
         "post-comment": "true",
         "github-token": "${{ github.token }}",
     }
+    assert review_step["env"]["SATISFIED_PROOFS"] == "${{ inputs.satisfied-proofs }}"
+    assert "run" in review_step
+    for step in action["runs"]["steps"]:
+        if "run" in step:
+            assert step["shell"] == "bash"
+            assert "${{" not in step["run"]
+
+
+def test_composite_exports_the_review_outputs(action: dict[str, Any]) -> None:
     assert set(action["outputs"]) == {
         "verdict",
         "tier",
         "eligible-for-auto-merge",
         "receipt-passed",
     }
-    steps = action["runs"]["steps"]
-    assert any("run" in step for step in steps)
     for name, spec in action["outputs"].items():
-        assert any(
-            spec["value"] == "${{ steps." + step["id"] + ".outputs." + name + " }}"
-            for step in steps
-            if "id" in step
-        )
+        assert spec["value"] == "${{ steps.review.outputs." + name + " }}"
+
+
+def test_composite_uses_audited_action_pins(action: dict[str, Any]) -> None:
+    steps = action["runs"]["steps"]
     pins = {step["uses"] for step in steps if "uses" in step}
     assert {pin.split("@")[0] for pin in pins} == {
         "astral-sh/setup-uv",
@@ -65,10 +88,6 @@ def test_composite_declares_the_contract_and_keeps_expressions_out_of_shell() ->
     }
     for pin in pins:
         assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", pin)
-    for step in steps:
-        if "run" in step:
-            assert step["shell"] == "bash"
-            assert "${{" not in step["run"]
 
 
 def _report(
@@ -93,6 +112,92 @@ def _report(
         integrity_flags=flags,
         **asdict(bundle),
     )
+
+
+@pytest.mark.parametrize(
+    ("status", "passed", "kind", "prover", "expected"),
+    [
+        (0, True, "invariant", "hypothesis", "static,invariants,invariant,hypothesis"),
+        (0, True, "formal", "lean4", "static,invariants,formal,lean4"),
+        (
+            0,
+            True,
+            "behavioral",
+            "playwright",
+            "static,invariants,behavioral_ui,behavioral,playwright",
+        ),
+        (1, False, "formal", "kani", "static,invariants"),
+        (1, True, "formal", "kani", "static,invariants"),
+        (0, False, "invariant", "hypothesis", "static,invariants"),
+    ],
+)
+def test_review_combines_declared_proofs_with_only_verified_receipts(
+    review_step: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    passed: bool,
+    kind: str,
+    prover: str,
+    expected: str,
+) -> None:
+    bash = shutil.which("bash")
+    assert bash
+    monkeypatch.setitem(TOOL_PATHS, "bash", bash)
+    shim = tmp_path / "uvx"
+    shim.write_text(
+        """while [[ "$1" != govern ]]; do shift || exit 2; done
+shift
+echo "$@" >> calls
+case "$1" in
+    verify) echo "$RECEIPT_JSON"; exit "$VERIFY_STATUS" ;;
+    review) echo "$REVIEW_JSON" ;;
+    *) exit 2 ;;
+esac
+"""
+    )
+    shim.chmod(0o755)
+    receipt = ProofGateVerdict(
+        passed=passed, exit_code=int(not passed), kind=kind, prover=prover
+    )
+    output = tmp_path / "outputs"
+    env = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_ACTION_PATH": str(ACTION),
+        "KEW_VERSION": __version__,
+        "INSTALL_BOUNDARY": "false",
+        "BASE_REF": "main",
+        "GITHUB_BASE_REF": "main",
+        "PR_BASE_SHA": "a" * 40,
+        "HEAD_REF": "HEAD",
+        "RECEIPT_PATH": "proof.json",
+        "ARTIFACTS_DIR": "",
+        "PUBKEY_HEX": "",
+        "SATISFIED_PROOFS": " static, ,invariants,static ",
+        "VERIFY_STATUS": str(status),
+        "RECEIPT_JSON": receipt.model_dump_json(),
+        "REVIEW_JSON": json.dumps(_report("READY", "widget.ts").payload()),
+    }
+    result = run(["bash", "-c", review_step["run"]], cwd=tmp_path, env=env, check=False)
+    assert result.returncode == 0, result.stderr
+    verify_call, review_call = (tmp_path / "calls").read_text().splitlines()
+    assert verify_call == "verify --receipt proof.json --json"
+    assert review_call.split() == [
+        "review",
+        "--base",
+        env["PR_BASE_SHA"],
+        "--head",
+        "HEAD",
+        "--shadow",
+        "--json",
+        "--satisfied",
+        expected,
+    ]
+    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert outputs["receipt-passed"] == str(status == 0 and passed).lower()
+    assert Path(outputs["packet-path"]).read_text().startswith(MARKER)
 
 
 @pytest.fixture
