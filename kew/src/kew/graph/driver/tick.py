@@ -164,6 +164,11 @@ from kew.ids import (
     provider_from_config,
     validate_item_id,
 )
+from kew.machine_pool import (
+    MachineSlotBusy,
+    machine_slot_available,
+    machine_slot_deferral,
+)
 from kew.no_change import EFFECT_INTENT, NoChangeError
 from kew.policy import repo_root as _git_repo_root
 from kew.pseudo_epics import (
@@ -5269,10 +5274,10 @@ def _dispatch_ranks(
 
 @dataclass
 class _FrontierWithhold:
-    """Whether a ready node waits this tick: the admission budget is spent,
-    or a running local merge verify defers its spawn. The lease is
-    read at each spawn, so a verify that began after this tick's admission
-    defers the launches after it; ``verify`` is the wait it named."""
+    """Check the admission budget and both machine guards before each spawn.
+
+    The verify field carries either guard's reason to the waiting nodes.
+    """
 
     store: RunStore
     config: DispatchConfig
@@ -5284,9 +5289,13 @@ class _FrontierWithhold:
         deferral = verify_deferral(
             self.store, self.config, item_id=nid, kind="dispatch"
         )
-        if deferral is None:
+        if deferral is not None:
+            self.verify = f"{ADMISSION_HELD_PREFIX}: {deferral}"
+            return True
+        pool_deferral = machine_slot_deferral("dispatch", config=self.config)
+        if pool_deferral is None:
             return False
-        self.verify = f"{ADMISSION_HELD_PREFIX}: {deferral}"
+        self.verify = f"{ADMISSION_HELD_PREFIX}: {pool_deferral}"
         return True
 
 
@@ -6862,10 +6871,7 @@ def _yielding_to_verify(
     store: RunStore,
     config: DispatchConfig,
 ) -> DispatchFixFn:
-    """*dispatcher*, deferring each ci-fix launch while a local merge verify
-    runs: the node stays held on ``ci_pending``, unchanged, and the
-    first tick after the verify dispatches its fix. A closed admission already
-    dispatches nothing, and records no deferral."""
+    """Keep CI fixes pending while a verify or the machine pool defers them."""
     if dispatcher is _admission_closed:
         return dispatcher
 
@@ -6876,7 +6882,13 @@ def _yielding_to_verify(
         )
         if verify_deferral(store, config, item_id=node_id, kind="ci-fix"):
             return False
-        return dispatcher(facts)
+        if not machine_slot_available(CI_FIX_RUN_KIND, config=config):
+            return False
+        try:
+            return dispatcher(facts)
+        except MachineSlotBusy as exc:
+            _logger.warning("ci recovery: %s %s", node_id, exc)
+            return False
 
     return _dispatch
 
