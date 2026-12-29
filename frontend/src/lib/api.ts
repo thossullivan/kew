@@ -176,6 +176,7 @@ export type ProofBundle = {
 export type FlightTimeline = {
   run_id: string;
   attempt_number: number;
+  head_sha?: string | null;
   // Durable work-item id and, for a numeric tracker only, its number. A Linear
   // item carries `item_id` alone; nothing synthesizes a number.
   item_id: string | null;
@@ -211,6 +212,7 @@ export type ArtifactFile = {
 export type Diff = {
   node_id: string;
   text: string;
+  head_sha?: string | null;
   run_id?: string;
   attempt_number?: number;
   base_sha?: string;
@@ -988,6 +990,8 @@ export type ProofArtifact = {
 export type ProofReceipts = {
   configured: boolean;
   receipt_path?: string | null;
+  spec?: string | null;
+  target_commit_sha?: string | null;
   passed?: boolean | null;
   reasons?: string[];
   kind?: string | null;

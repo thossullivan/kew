@@ -4,9 +4,8 @@ import { RUN_AUDIT_PAGE } from '$lib/api';
 import { mayHoldMoreRunEvents } from '$lib/runs/events';
 import { load } from './+page';
 
-// The canonical deep view loads three things and only three: the run row, its
-// receipt-backed Flight projection, and — when something was sealed — the diff
-// bound to that artifact. The exact prompt bytes are deliberately absent from
+// The deep view loads the run, Flight projection, audit page, repository
+// proofs and any sealed diff. The exact prompt bytes are deliberately absent from
 // this list; `data-sveltekit-preload-data="hover"` in app.html means hovering
 // a link to this route runs `load`, so anything fetched here is fetched
 // without the operator ever asking for it.
@@ -66,6 +65,7 @@ const at = (search = ''): URL => new URL(`http://127.0.0.1:8765/runs/r1${search}
 function serving(over: Record<string, unknown> = {}) {
   const urls: string[] = [];
   const body = (url: string) => {
+    if (url === '/api/proofs') return { configured: false };
     if (url.includes('/flight')) return over.flight ?? FLIGHT;
     if (url.includes('/nodes/')) return over.diff ?? DIFF;
     if (url.includes('/audit')) return over.audit ?? AUDIT;
@@ -87,12 +87,27 @@ describe('/runs/[id] load', () => {
     expect(data.run?.run_id).toBe('r1');
     expect(data.flight?.through_seq).toBe(2);
     expect(data.diff?.node_id).toBe('r1:2');
+    expect(await data.proofs).toEqual({ configured: false });
     expect(urls).toEqual([
+      '/api/proofs',
       '/api/runs/r1',
       '/api/runs/r1/flight',
       '/api/runs/r1/audit?after_seq=0&limit=200',
       '/api/runs/r1/nodes/r1%3A2/diff'
     ]);
+  });
+
+  it('opens the run while proofs are pending and keeps it when they fail', async () => {
+    const { fetch } = serving();
+    const proof = Promise.withResolvers<Response>();
+    const data = await load({
+      params: { id: 'r1' },
+      url: at(),
+      fetch: (input, init) => String(input) === '/api/proofs' ? proof.promise : fetch(input, init)
+    });
+    expect(data.diff?.node_id).toBe('r1:2');
+    proof.resolve(new Response('unavailable', { status: 503 }));
+    expect(await data.proofs).toBeNull();
   });
 
   it('reads the first forward page of the run\'s ledger events (#2300)', async () => {

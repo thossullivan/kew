@@ -2142,6 +2142,14 @@ _OWNED_SAMPLES: dict[str, tuple[str, ...]] = {
         "src/lib/flight-recorder.ts",
         "src/lib/ui/CopyButton.svelte",
     ),
+    "run-proof-packet": (
+        "src/routes/(factory)/runs/[id]/+page.svelte",
+        "src/routes/(factory)/runs/[id]/+page.ts",
+        "src/lib/components/RunProofPacketCard.svelte",
+        "src/lib/runs/proof-packet.ts",
+        "fixtures/factory/runs-f5dcb6a5-flight.json",
+        "fixtures/factory/runs-f5dcb6a5-nodes-f5dcb6a5_4-diff.json",
+    ),
     "run-queued-label": (
         "src/lib/RunButton.svelte",
         "src/lib/work/DispatchLaunchpad.svelte",

@@ -136,6 +136,19 @@ def test_unconfigured_gate_reports_configured_false(
     assert response.status_code == 404
 
 
+def test_summary_identifies_the_signed_receipt_target(
+    tmp_path: Path, inbox_client: Any
+) -> None:
+    head = "a" * 40
+    _write(tmp_path, SHOT, _png())
+    _emit(tmp_path, [("screenshot", SHOT)], commit=head)
+    summary = _summary(_client(tmp_path, inbox_client, _gate()))
+
+    assert summary["passed"] and summary["signed"]
+    assert summary["spec"] == "proof-receipt/0.1"
+    assert summary["target_commit_sha"] == head
+
+
 def test_signed_receipt_verifies_and_serves_its_screenshot(
     tmp_path: Path, inbox_client: Any
 ) -> None:
