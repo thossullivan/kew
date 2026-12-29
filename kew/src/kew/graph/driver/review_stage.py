@@ -2787,7 +2787,7 @@ def _gate_before_review(
     change, is not run again. A failure is recorded as a NEEDS_CHANGES round
     carrying the output and remediated on this same tick.
     """
-    configured = configured_halves(config)
+    configured = configured_halves(config, store=store, item_id=item_id)
     if not configured:
         return False
     settled = settled_halves(store, item_id, head)
@@ -2956,6 +2956,8 @@ def _run_gate(
             settled=settled,
             pr_body=pr_body,
             store=store,
+            item_id=item_id,
+            pr_url=facts.pr_url,
         )
     except Exception as exc:  # noqa: BLE001 — a step that could not run is not a defect
         _logger.warning(

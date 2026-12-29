@@ -49,8 +49,9 @@ from pathlib import Path
 from typing import Any
 
 from kew.audit import Actor, emit
+from kew.charter import CharterParseError, evaluate_charter
 from kew.config import DispatchConfig, DriveMergeConfig, EpicConfig, ProofGateConfig
-from kew.govern_review import CouldNotReview
+from kew.govern_review import CouldNotReview, ReviewRequest, review_range
 from kew.graph.driver import pre_review_gate
 from kew.graph.driver.base_integration import DIRTY_MERGE_STATE
 from kew.graph.driver.excluded_conflict import (
@@ -81,6 +82,7 @@ from kew.graph.driver.merge_queue import (
 from kew.graph.driver.operator_merge import OperatorMergeRefused, operator_merge
 from kew.hosts import HostError, provider_named
 from kew.ids import GITHUB_ID_RE
+from kew.item_plan import recorded_item_charter
 from kew.merge_verify import (
     MUTATION_EVENT,
     VERIFY_EVENT,
@@ -541,6 +543,15 @@ def _attested_proofs(
     return tuple(dict.fromkeys(proofs))
 
 
+def _blocking_proofs(
+    missing: tuple[str, ...], *, held_out_verified: bool
+) -> tuple[str, ...]:
+    """Only combined verification can supply the held-out proof."""
+    if held_out_verified:
+        return missing
+    return tuple(proof for proof in missing if proof != "held_out_base")
+
+
 @dataclass
 class _CombinedVerify:
     """The verifier :func:`operator_merge` runs inside: serial, fresh, current.
@@ -665,7 +676,12 @@ class _CombinedVerify:
         held_out_verified: bool,
     ) -> MergeVerifyResult | None:
         """Defer only the combined verification proof until verification succeeds."""
-        if not (config.policy.enforce or config.policy.standing_rule_auto_merge):
+        try:
+            charter = recorded_item_charter(store, item_id)
+        except CharterParseError as exc:
+            return self._decline(f"cannot read item charter: {exc}")
+        policy = config.policy.enforce or config.policy.standing_rule_auto_merge
+        if charter is None and not policy:
             return None
         proofs = _attested_proofs(
             config,
@@ -675,18 +691,82 @@ class _CombinedVerify:
             head_oid=head_oid,
             held_out_verified=held_out_verified,
         )
+        request = ReviewRequest(
+            repo_dir=tree,
+            config=config,
+            base=base_sha,
+            head=head_oid,
+            item_id=item_id,
+            pr_url=self.pr_url,
+            satisfied=proofs,
+            charter=charter,
+            shadow=False,
+        )
+        refusal = self._check_charter(request, held_out_verified=held_out_verified)
+        if not policy or (refusal is not None and not self.awaiting_browser_proof):
+            return refusal
+        return (
+            self._check_standing(
+                store, item_id, request, held_out_verified=held_out_verified
+            )
+            or refusal
+        )
+
+    def _check_charter(
+        self, request: ReviewRequest, *, held_out_verified: bool
+    ) -> MergeVerifyResult | None:
+        """Require the recorded limits and fresh proof attestations on this head."""
+        charter = request.charter
+        if charter is None:
+            return None
+        try:
+            report = review_range(request)
+        except CouldNotReview as exc:
+            return self._decline(f"charter review failed: {exc}")
+        verdict = evaluate_charter(
+            charter,
+            report.touched_paths,
+            report.tier,
+            satisfied_proofs=request.satisfied,
+        )
+        missing = _blocking_proofs(
+            verdict.missing_proofs, held_out_verified=held_out_verified
+        )
+        details = []
+        if verdict.out_of_scope_paths:
+            details.append(f"out of scope: {_named(verdict.out_of_scope_paths)}")
+        if verdict.tier_exceeded:
+            details.append(f"tier {report.tier} exceeds {charter.max_risk_tier}")
+        if missing:
+            self.awaiting_browser_proof = (
+                not held_out_verified and not details and missing == ("behavioral_ui",)
+            )
+            details.append(f"missing proofs: {', '.join(missing)}")
+        if details:
+            return self._decline("charter: " + " — ".join(details))
+        return None
+
+    def _check_standing(
+        self,
+        store: RunStore,
+        item_id: str,
+        request: ReviewRequest,
+        *,
+        held_out_verified: bool,
+    ) -> MergeVerifyResult | None:
         try:
             decision = evaluate_standing_merge(
-                tree,
-                base_sha,
-                head_oid,
-                config,
-                satisfied_proofs=proofs,
+                request.repo_dir,
+                request.base,
+                request.head,
+                request.config,
+                satisfied_proofs=request.satisfied,
                 ci_passed=True,
                 item_id=item_id,
                 pr_url=self.pr_url,
             )
         except CouldNotReview as exc:
+            self.awaiting_browser_proof = False
             return self._decline(f"policy review failed: {exc}")
         if decision.eligible:
             if held_out_verified:
@@ -705,7 +785,9 @@ class _CombinedVerify:
         held_out_verified: bool,
     ) -> MergeVerifyResult | None:
         """Allow verification to resolve a refusal only for the held-out proof."""
-        missing = tuple(p for p in decision.missing_proofs if p != "held_out_base")
+        missing = _blocking_proofs(
+            decision.missing_proofs, held_out_verified=held_out_verified
+        )
         blocking = set(decision.reasons) - {PROOFS_MISSING, VERDICT_NOT_READY}
         if not (held_out_verified or blocking or missing):
             return None

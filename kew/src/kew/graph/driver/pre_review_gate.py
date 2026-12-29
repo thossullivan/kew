@@ -39,6 +39,7 @@ import logging
 import re
 import shlex
 import shutil
+import subprocess
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
@@ -49,6 +50,7 @@ from pathlib import Path
 from typing import Literal
 
 from kew import work_dirs
+from kew.charter import CharterParseError, WorkCharter
 from kew.config import (
     DispatchConfig,
     EvalGateConfig,
@@ -62,12 +64,13 @@ from kew.eval_gate import (
     evaluate_eval_gate_bytes,
     format_eval_gate_findings,
 )
-from kew.govern_review import CouldNotReview
+from kew.govern_review import CouldNotReview, ReviewRequest, review_range
 from kew.graph.driver.merge_queue import touched_gate_paths
 from kew.graph.driver.overlay import DriverStatus
 from kew.held_out_selection import FULL, SELECTED
 from kew.hosts import HostError, HostTimeout
 from kew.ids import item_ref
+from kew.item_plan import recorded_item_charter
 from kew.merge_verify import (
     HELD_OUT_CHECK_LOCAL_REFUSAL,
     HELD_OUT_PROJECT,
@@ -143,6 +146,7 @@ EVAL_GATE_GATE = EVAL_GATE_NAME
 SECURITY_GATE_GATE = SECURITY_GATE_NAME
 PROOF_GATE_GATE = PROOF_GATE_NAME
 POLICY_GATE_GATE = POLICY_GATE_NAME
+CHARTER_GATE_GATE = "charter"
 
 STATIC_HALF = "static"
 UI_HALF = "ui_check"
@@ -151,6 +155,7 @@ EVAL_GATE_HALF = "eval_gate"
 SECURITY_GATE_HALF = "security_gate"
 PROOF_GATE_HALF = "proof_gate"
 POLICY_GATE_HALF = "policy_gate"
+CHARTER_GATE_HALF = "charter_gate"
 _HALVES = (
     STATIC_HALF,
     UI_HALF,
@@ -159,6 +164,7 @@ _HALVES = (
     SECURITY_GATE_HALF,
     PROOF_GATE_HALF,
     POLICY_GATE_HALF,
+    CHARTER_GATE_HALF,
 )
 _NON_CONTAINED_HALVES = frozenset(
     {
@@ -167,6 +173,7 @@ _NON_CONTAINED_HALVES = frozenset(
         SECURITY_GATE_HALF,
         PROOF_GATE_HALF,
         POLICY_GATE_HALF,
+        CHARTER_GATE_HALF,
     }
 )
 
@@ -266,13 +273,33 @@ class _Prepared:
     conflict: no half that needs the candidate can run on this try."""
 
 
+def _has_charter_gate(store: RunStore | None, item_id: str | None) -> bool:
+    """Whether *item_id* has a recorded charter or an unreadable recorded plan."""
+    if store is None or not item_id:
+        return False
+    try:
+        return recorded_item_charter(store, item_id) is not None
+    except CharterParseError as exc:
+        _logger.warning(
+            "pre-review charter gate failing closed on unreadable plan for %s: %s",
+            item_id,
+            exc,
+        )
+        return True
+
+
 def gate_configured(config: DispatchConfig) -> bool:
     """Whether the operator configured any gate this step runs."""
     return bool(configured_halves(config))
 
 
-def configured_halves(config: DispatchConfig) -> frozenset[str]:
-    """The halves the operator configured a command or policy for."""
+def configured_halves(
+    config: DispatchConfig,
+    *,
+    store: RunStore | None = None,
+    item_id: str | None = None,
+) -> frozenset[str]:
+    """The halves configured by operator settings or a recorded item charter."""
     flags = (
         (bool(config.commands.static.strip()), STATIC_HALF),
         (bool(config.commands.ui_check.strip()), UI_HALF),
@@ -281,6 +308,7 @@ def configured_halves(config: DispatchConfig) -> frozenset[str]:
         (config.verify.security_gate is not None, SECURITY_GATE_HALF),
         (config.verify.proof_gate is not None, PROOF_GATE_HALF),
         (config.policy.enforce or config.shadow.policy.enabled, POLICY_GATE_HALF),
+        (_has_charter_gate(store, item_id), CHARTER_GATE_HALF),
     )
     return frozenset(half for enabled, half in flags if enabled)
 
@@ -445,24 +473,33 @@ def run_pre_review_gate(
     read, so a test red on main is never the head's.
     """
     results: list[_Half] = []
-    halves = _runnable_halves(config, repo_root, settled, results)
-    non_contained = halves & _NON_CONTAINED_HALVES
-    contained = halves - _NON_CONTAINED_HALVES
-    admission = _admission(config, contained, results)
-    if admission is None:
-        contained = frozenset()
-    if not contained and not non_contained:
+    try:
+        charter = _pending_charter(store, item_id, settled)
+    except CharterParseError as exc:
+        return _charter_failure(str(exc))
+    halves, admission = _admitted_halves(config, repo_root, settled, results, charter)
+    if not halves:
         return _combine(results)
     with ExitStack() as stack:
         dirs = _Dirs(stack)
-        prepared = _prepare(
-            dirs.new(),
-            repo_root=repo_root,
-            base=base,
-            head=head,
-            with_ui=UI_HALF in contained,
-            with_merge=HELD_OUT_HALF in halves,
-        )
+        try:
+            prepared = _prepare(
+                dirs.new(),
+                repo_root=repo_root,
+                base=base,
+                head=head,
+                with_ui=UI_HALF in halves,
+                with_merge=HELD_OUT_HALF in halves,
+            )
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            if charter is None:
+                raise
+            return _charter_failure(str(exc))
+        if charter is not None:
+            result = _charter_gate_half(config, prepared, charter, item_id, pr_url)
+            results.append(result)
+            if result.kind == "failed":
+                return _combine(results)
         results += _receipt_gate_halves(config, halves, prepared, now_utc=now_utc)
         if POLICY_GATE_HALF in halves:
             results.append(
@@ -478,11 +515,95 @@ def run_pre_review_gate(
         if admission is not None:
             stale = partial(_check_image_inputs_changed, config, prepared)
             runner = _Runner(prepared, dirs, admission, stale_image_inputs=stale)
-            results += _contained_halves(config, runner, contained, base)
+            results += _contained_halves(config, runner, halves, base)
         if HELD_OUT_HALF in halves:
             main_red = partial(red_on_main, store, repo_root, base)
             results.append(_HeldOutRun(config, prepared, base, pr_body).half(main_red))
     return _combine(results)
+
+
+def _pending_charter(
+    store: RunStore | None, item_id: str | None, settled: Collection[str]
+) -> WorkCharter | None:
+    if store is None or item_id is None or CHARTER_GATE_HALF in settled:
+        return None
+    return recorded_item_charter(store, item_id)
+
+
+def _admitted_halves(
+    config: DispatchConfig,
+    repo_root: Path,
+    settled: Collection[str],
+    results: list[_Half],
+    charter: WorkCharter | None,
+) -> tuple[frozenset[str], HostVerificationAdmission | None]:
+    """Keep host checks runnable even when the container is unavailable."""
+    halves = _runnable_halves(config, repo_root, settled, results)
+    if charter is not None:
+        halves = halves | {CHARTER_GATE_HALF}
+    admission = _admission(config, halves - _NON_CONTAINED_HALVES, results)
+    if admission is None:
+        halves = halves & _NON_CONTAINED_HALVES
+    return halves, admission
+
+
+def _charter_finding(detail: str, path: str | None = None) -> GateFinding:
+    return GateFinding(
+        location=f"{path}:1"
+        if path
+        else f"{PRE_REVIEW_GATE_LOCATION}:{CHARTER_GATE_GATE}",
+        summary=f"charter: {detail}",
+        command=CHARTER_GATE_GATE,
+        output=detail,
+        check=CHARTER_GATE_GATE,
+    )
+
+
+def _charter_failure(detail: str) -> GateOutcome:
+    finding = _charter_finding(f"could not evaluate the charter: {detail}")
+    return _combine(
+        [_Half(CHARTER_GATE_HALF, "failed", (finding,), ran=(CHARTER_GATE_GATE,))]
+    )
+
+
+def _charter_gate_half(
+    config: DispatchConfig,
+    prepared: _Prepared,
+    charter: WorkCharter,
+    item_id: str | None,
+    pr_url: str | None,
+) -> _Half:
+    """Check the recorded scope and risk ceiling before proof collection."""
+    request = ReviewRequest(
+        repo_dir=prepared.clone,
+        config=config,
+        base=prepared.base_sha,
+        head=prepared.head,
+        item_id=item_id,
+        pr_url=pr_url,
+        charter=charter,
+        shadow=False,
+    )
+    try:
+        report = review_range(request)
+    except CouldNotReview as exc:
+        return _Half(
+            CHARTER_GATE_HALF,
+            "failed",
+            (_charter_finding(f"could not review the change: {exc}"),),
+            ran=(CHARTER_GATE_GATE,),
+        )
+    findings = tuple(
+        _charter_finding(f"{finding.code}: {finding.describe()}", finding.path)
+        for finding in report.findings
+        if finding.code in {"charter_path_violation", "charter_tier_exceeded"}
+    )
+    return _Half(
+        CHARTER_GATE_HALF,
+        "failed" if findings else "passed",
+        findings,
+        ran=(CHARTER_GATE_GATE,),
+    )
 
 
 def _runnable_halves(

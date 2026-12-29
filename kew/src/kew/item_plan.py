@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, Field
 
 from kew import audit
+from kew.charter import CharterParseError, WorkCharter, extract_charter
 
 if TYPE_CHECKING:
     from kew.run_store import ItemPlanRow, ItemPlanWrite, RunStore
@@ -50,6 +51,7 @@ class ItemPlan(BaseModel):
     risks: list[str] = Field(default_factory=list)
     out_of_scope: list[str] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
+    charter: WorkCharter | None = None
 
 
 _ACCEPTANCE_HEADING = re.compile(r"^(#{2,4})\s*acceptance( criteria)?\b", re.IGNORECASE)
@@ -159,15 +161,18 @@ def extract_criteria(body: str | None) -> list[AcceptanceCriterion]:
 
 
 def extract_plan(body: str | None) -> ItemPlan:
-    """Build an extracted :class:`ItemPlan` containing only the body's criteria."""
-    return ItemPlan(acceptance_criteria=extract_criteria(body))
+    """Extract the acceptance criteria and any work charter from the issue body."""
+    return ItemPlan(
+        acceptance_criteria=extract_criteria(body), charter=extract_charter(body)
+    )
 
 
 def canonical_plan_json(plan: ItemPlan) -> str:
     """Return canonical sorted-key JSON digested by :func:`plan_sha`."""
-    return json.dumps(
-        plan.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
-    )
+    data = plan.model_dump(mode="json")
+    if plan.charter is None:
+        del data["charter"]
+    return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
 def plan_sha(plan: ItemPlan) -> str:
@@ -180,6 +185,34 @@ def body_digest(body: str | None) -> str:
     return hashlib.sha256((body or "").encode("utf-8")).hexdigest()
 
 
+def _recorded_plans(store: RunStore, item_id: str) -> list[ItemPlanRow]:
+    """Read oldest first or use the current plan if history is unavailable."""
+    list_plans = getattr(store, "list_item_plans", None)
+    rows = list_plans(item_id) if callable(list_plans) else []
+    if rows:
+        return list(rows)
+    current_plan = getattr(store, "current_item_plan", None)
+    current = current_plan(item_id) if callable(current_plan) else None
+    return [current] if current is not None else []
+
+
+def recorded_item_charter(
+    store: RunStore | None, item_id: str | None
+) -> WorkCharter | None:
+    """Return the first charter recorded for this item. Reject unreadable plans."""
+    if store is None or not item_id:
+        return None
+    bound = None
+    for row in _recorded_plans(store, item_id):
+        try:
+            plan = ItemPlan.model_validate_json(row.plan_json)
+        except ValueError as exc:
+            raise CharterParseError(f"Invalid recorded plan for {item_id}") from exc
+        if bound is None:
+            bound = plan.charter
+    return bound
+
+
 def record_extracted_plan(
     store: RunStore | None,
     *,
@@ -190,9 +223,12 @@ def record_extracted_plan(
     repo: str | None = None,
 ) -> ItemPlanWrite | None:
     """Record the criteria *body* states for *item_id*, and attest the write."""
+    plan = extract_plan(body)
     if store is None:
         return None
-    plan = extract_plan(body)
+    bound = recorded_item_charter(store, item_id)
+    if bound is not None:
+        plan = plan.model_copy(update={"charter": bound})
     try:
         write = store.record_item_plan(
             item_id,
