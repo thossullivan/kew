@@ -269,7 +269,7 @@ def test_diff_reports_drift(tmp_path: Path):
 
 REPO_ROOT = Path(__file__).parent.parent.parent
 
-INTERNAL_DOCS_SKILLS = ("handoff", "plan-to-issues")
+INTERNAL_DOCS_SKILLS = ("handoff", "plan-to-issues", "factory-spec")
 
 PUBLIC_DOCS_POINTER = re.compile(
     r"(?<!\.kew/)docs/(plans|handoff|audit|spikes|superpowers|receipts)/"
@@ -299,7 +299,7 @@ def test_shipped_skill_never_writes_into_the_public_docs_tree(name: str):
     assert not hits, f"{name}: still points into the published docs tree: {hits}"
 
 
-DEPLOYED_INTERNAL_DOCS_SKILLS = ("audit", "handoff", "plan-to-issues")
+DEPLOYED_INTERNAL_DOCS_SKILLS = ("audit", "handoff", "plan-to-issues", "factory-spec")
 
 
 @pytest.mark.parametrize("name", DEPLOYED_INTERNAL_DOCS_SKILLS)
@@ -438,6 +438,13 @@ def test_skills_install_operate_kew_matches_manifest_hash(
     assert installed == tmp_path / ".claude/skills/operate-kew/SKILL.md"
     assert compute_sha256(installed) == a.sha256
     assert artifact_state(a, tmp_path, _cfg()) == "current"
+
+
+def test_factory_spec_and_catalog_commands_exist():
+    pages = ["skills.md", "cli/setup.md"]
+    texts = [(REPO_ROOT / "docs" / page).read_text() for page in pages]
+    texts.append(_shipped_skill_text("factory-spec"))
+    assert unknown_invocations("\n\n".join(texts)) == []
 
 
 def test_operate_kew_skill_commands_exist():

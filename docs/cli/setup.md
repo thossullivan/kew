@@ -74,7 +74,14 @@ a session that authority.
 
 ## `--with-skills`
 
-Also installs every artifact in kew's [skills catalog](../skills.md) (the `plan-to-issues`, `playbook-skill`, `verify-parity`, `handoff` and `operate-kew` skills and the `adversarial-reviewer` prompt). The `security-guard` hook is installed only with `--guard-hook` as well; with both flags this is equivalent to running `kew skills install --all` right after setup. If an artifact is already installed and locally modified, it's skipped with a warning rather than overwritten; use `kew skills update --force` to overwrite deliberately.
+Installs six skills from the [skills catalog](../skills.md).
+These include `plan-to-issues`, `factory-spec`, `playbook-skill`, `verify-parity`, `handoff` and `operate-kew`.
+Setup also installs the `adversarial-reviewer` prompt.
+
+Add `--guard-hook` to install the `security-guard` hook.
+Together, these flags install the same artifacts as `kew skills install --all`.
+Setup warns about locally modified artifacts and skips them.
+Use `kew skills update --force` to overwrite local changes deliberately.
 
 Without `--with-skills`, `kew setup` prints a one-line tip pointing at `kew skills install --all` instead of installing anything.
 
