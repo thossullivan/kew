@@ -209,6 +209,8 @@ retriable_exit_codes = [1]
 
 [parallel]
 max_workers = 1               # Concurrent dispatch workers; the default for [fleet] max_concurrent
+# machine_delivery_slots = 2  # Delivery slots shared across projects with the same work root
+# machine_review_slots = 1    # Slots reserved for review and repair
 shutdown_grace_seconds = 30   # Wait time for workers on shutdown
 
 [fleet]
@@ -572,6 +574,17 @@ retention_days = 0            # cutoff (days) for `kew export --purge`; 0 = keep
 The legacy `[dispatch]` section is removed.
 Use `[agent]`, `[parallel]`, and `[commands]` for execution settings.
 Unknown legacy keys fail configuration validation.
+
+### Machine slots (`[parallel]`)
+
+Projects that share a work root share the same machine slots.
+Leave both settings unset to disable this limit.
+If you set only one count, Kew provides no slots of the other type.
+Each count must be a nonnegative integer.
+
+Delivery workers can only use delivery slots.
+Review and repair workers use reserved review slots first.
+They can also use idle delivery slots.
 
 ### Human review (`[human_review]`)
 
@@ -1105,6 +1118,8 @@ base_url = "http://127.0.0.1:8080/v1"
 | `KEW_MAX_BUDGET` | `agent.max_budget_usd` |
 | `KEW_LOG_DIR` | `logging.dir` |
 | `KEW_MAX_WORKERS` | `parallel.max_workers` (and `fleet.max_concurrent`, unless `KEW_FLEET_MAX_CONCURRENT` is set - see [`[fleet]`](#fleet)) |
+| `KEW_MACHINE_DELIVERY_SLOTS` | `parallel.machine_delivery_slots` |
+| `KEW_MACHINE_REVIEW_SLOTS` | `parallel.machine_review_slots` |
 | `KEW_FLEET_MAX_CONCURRENT` | `fleet.max_concurrent` |
 | `KEW_WORKTREE_BASE` | `branches.worktree_base` |
 | `KEW_WORK_ROOT` | `paths.work_root` - see [`[paths]`](#paths) |
