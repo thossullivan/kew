@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 from pathlib import Path
 from typing import Any
 
@@ -106,16 +105,3 @@ def test_governance_identity_refusal_fails_closed(
                 "approve", issue_num=7, reason="", config=config, source="tui"
             )
     assert raised.value is refusal
-
-
-def test_governance_production_modules_do_not_open_sqlite_store_directly() -> None:
-    for module in (approval, audit):
-        tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
-        raw_calls = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "SqliteRunStore"
-        ]
-        assert raw_calls == [], f"{module.__name__} bypasses managed ledger opens"

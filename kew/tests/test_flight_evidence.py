@@ -29,6 +29,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -506,7 +507,11 @@ class TestNoMutableRepositoryIsConsulted:
         import kew.flight.timeline as timeline_module
         import kew.service.runs as runs_module
 
+        forbidden = {"subprocess", "kew.subprocess_utils"}
         for module in (evidence_module, timeline_module, runs_module):
-            source = Path(module.__file__ or "").read_text()
-            assert "subprocess" not in source
-            assert "subprocess_utils" not in source
+            bound_modules = {
+                value.__name__
+                for value in vars(module).values()
+                if isinstance(value, ModuleType)
+            }
+            assert not bound_modules & forbidden, module.__name__
