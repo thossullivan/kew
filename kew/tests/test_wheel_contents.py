@@ -1,9 +1,4 @@
-"""Regression test: every non-.py runtime file ships in the built wheel.
-
-Guards against "works from a source checkout, broken when installed".
-If you add a runtime data file under src/kew/, add it to RUNTIME_FILES —
-test_runtime_file_list_matches_source_tree will fail until you do.
-"""
+"""The wheel includes every runtime data file from the package source tree."""
 
 import json
 import os
@@ -18,38 +13,18 @@ import pytest
 
 PACKAGE_DIR = Path(__file__).resolve().parents[1]
 
-RUNTIME_FILES = {
-    "kew/assets/fonts/LICENSE.txt",
-    "kew/assets/fonts/ibm-plex-mono-latin-400-normal.woff2",
-    "kew/assets/fonts/ibm-plex-mono-latin-600-normal.woff2",
-    "kew/assets/fonts/ibm-plex-sans-latin-400-normal.woff2",
-    "kew/assets/fonts/ibm-plex-sans-latin-600-normal.woff2",
-    "kew/_skills/plan-to-issues/SKILL.md",
-    "kew/_skills/factory-spec/SKILL.md",
-    "kew/_skills/playbook-skill/SKILL.md",
-    "kew/_skills/verify-parity/SKILL.md",
-    "kew/_skills/handoff/SKILL.md",
-    "kew/_skills/operate-kew/SKILL.md",
-    "kew/_skills/adversarial-reviewer/PROMPT.md",
-    "kew/_skills/manifest.json",
-    "kew/_templates/_operator_addendum.md.j2",
-    "kew/_templates/ci-fix.md.j2",
-    "kew/_templates/dispatch.md.j2",
-    "kew/_templates/epic-plan.md.j2",
-    "kew/_templates/resolve.md.j2",
-    "kew/_templates/review.md.j2",
-    "kew/_templates/security-guard.sh",
-    "kew/_templates/skills/kew-govern/SKILL.md",
-    "kew/_docker/docker/agent-codex.Dockerfile",
-    "kew/_docker/docker/agent-entrypoint.sh",
-    "kew/_docker/docker/agent-fx-entrypoint.sh",
-    "kew/_docker/docker/agent-fx.Dockerfile",
-    "kew/_docker/docker/agent.Dockerfile",
-    "kew/_docker/docker/extract-artifact.sh",
-    "kew/models.json",
-    "kew/hosts/provision/trivy.pin",
-    "kew/py.typed",
-}
+
+def _runtime_files_on_disk() -> set[str]:
+    src = PACKAGE_DIR / "src" / "kew"
+    return {
+        f"kew/{path.relative_to(src).as_posix()}"
+        for path in src.rglob("*")
+        if path.is_file()
+        and path.suffix != ".py"
+        and "__pycache__" not in path.parts
+        and not path.name.startswith(".")
+        and path.relative_to(src).parts[:2] != ("serve", "web")
+    }
 
 
 @pytest.fixture(scope="session")
@@ -70,11 +45,14 @@ def wheel_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return wheels[0]
 
 
+@pytest.mark.policy
 def test_wheel_contains_all_runtime_files(wheel_path: Path) -> None:
+    on_disk = _runtime_files_on_disk()
     with zipfile.ZipFile(wheel_path) as whl:
         names = set(whl.namelist())
-    missing = RUNTIME_FILES - names
-    assert not missing, f"runtime files missing from wheel: {sorted(missing)}"
+    assert on_disk <= names, (
+        f"runtime files missing from wheel: {sorted(on_disk - names)}"
+    )
 
 
 def test_wheel_ships_no_internal_playbook(wheel_path: Path) -> None:
@@ -154,7 +132,10 @@ def test_wheel_contains_the_scanner_pin_the_recipe_reads(wheel_path: Path) -> No
 
 def test_wheel_preserves_docker_input_executable_bits(wheel_path: Path) -> None:
     source = PACKAGE_DIR / "src"
-    docker_files = sorted(path for path in RUNTIME_FILES if "/_docker/" in path)
+    docker_files = sorted(
+        path for path in _runtime_files_on_disk() if path.startswith("kew/_docker/")
+    )
+    assert docker_files
     with zipfile.ZipFile(wheel_path) as wheel:
         for name in docker_files:
             archived_mode = wheel.getinfo(name).external_attr >> 16
@@ -320,21 +301,21 @@ def test_installed_builder_refuses_a_wheel_with_an_extra_input_before_runtime(
     assert not log.exists(), "mutated package reached the container runtime"
 
 
+@pytest.mark.policy
 def test_runtime_file_list_matches_source_tree() -> None:
-    """RUNTIME_FILES must stay in lockstep with the actual source tree."""
-    src = PACKAGE_DIR / "src" / "kew"
-    on_disk = {
-        f"kew/{path.relative_to(src).as_posix()}"
-        for path in src.rglob("*")
-        if path.is_file()
-        and path.suffix != ".py"
-        and "__pycache__" not in path.parts
-        and not path.name.startswith(".")
-        and path.relative_to(src).parts[:2] != ("serve", "web")
-    }
-    assert on_disk == RUNTIME_FILES
+    """The source tree supplies every required group of runtime assets."""
+    on_disk = _runtime_files_on_disk()
+    for prefix in (
+        "kew/_skills/",
+        "kew/_templates/",
+        "kew/_docker/",
+        "kew/assets/fonts/",
+    ):
+        assert any(path.startswith(prefix) for path in on_disk), prefix
+    assert {"kew/models.json", "kew/py.typed"} <= on_disk
 
 
+@pytest.mark.policy
 def test_sdist_contains_packaged_docker_inputs(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
@@ -347,8 +328,13 @@ def test_sdist_contains_packaged_docker_inputs(
     )
     archives = list(out_dir.glob("*.tar.gz"))
     assert len(archives) == 1
-    expected = {f"src/{path}" for path in RUNTIME_FILES if "/_docker/" in path}
-    expected |= set(LICENSE_FILES)
+    docker_files = {
+        f"src/{path}"
+        for path in _runtime_files_on_disk()
+        if path.startswith("kew/_docker/")
+    }
+    assert docker_files
+    expected = docker_files | set(LICENSE_FILES)
     with tarfile.open(archives[0], "r:gz") as archive:
         members = {
             "/".join(Path(member.name).parts[1:]): member

@@ -52,20 +52,6 @@ REMOVED_SYMBOLS = (
     "_feed_models",
 )
 
-BANNED_TOKENS = (
-    "urllib",
-    "urlopen",
-    "httpx",
-    "requests",
-    "socket",
-    "hashlib",
-    "import warnings",
-    "warnings.warn",
-    "write_text",
-    "write_bytes",
-    "mkdir",
-)
-
 
 def _registry_payload(**overrides: Any) -> dict[str, Any]:
     """A minimal, valid curated-registry document."""
@@ -135,10 +121,6 @@ def test_deleted_lifecycle_config_fields_are_rejected(field: str) -> None:
 
 def test_registry_loading_has_no_network_or_write_path(tmp_path: Path) -> None:
     """Loading and hydrating the registry opens no socket and writes no file."""
-    source = Path(model_eol_snapshot.__file__).read_text(encoding="utf-8")
-    for token in BANNED_TOKENS:
-        assert token not in source, f"{token!r} is back on the lifecycle path"
-
     config_path = tmp_path / "kew.toml"
     config_path.write_text(f'[agent]\nmodel = "{MODEL}"\n', encoding="utf-8")
     before = sorted(path.name for path in tmp_path.iterdir())

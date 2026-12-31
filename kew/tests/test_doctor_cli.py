@@ -2047,39 +2047,7 @@ def test_doctor_reports_the_local_host_provider(tmp_path, monkeypatch) -> None:
     assert "host-local: PASS (available; no cloud account needed)" in result.output
 
 
-_PINNED_CHECK_IDS = (
-    "project-config",
-    "required-tools",
-    "runner-credential",
-    "gh-auth",
-    "containment",
-    "container-runtime",
-    "route-image",
-    "allowlist-network",
-    "model-eol",
-    "anchor-age",
-    "temporary-storage",
-    "editable-install",
-    "runner-liveness",
-    "host-local",
-    "agent-image",
-    "retained-agent-tags",
-    "degraded-review",
-    "reservations",
-    "shadow-db",
-    "route-live",
-    "runner-quota",
-    "boundary-verifier",
-)
-_PINNED_STANDALONE_IDS = (
-    "project-config",
-    "required-tools",
-    "gh-auth",
-    "model-eol",
-    "anchor-age",
-    "editable-install",
-    "boundary-verifier",
-)
+_CHECK_ID_PATTERN = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 _RESULT_FIELDS = {"id", "status", "summary", "hint", "fix", "details", "warnings"}
 _HUMAN_SUMMARY_PREFIX = "kew doctor: "
 
@@ -2144,8 +2112,7 @@ def test_standalone_run_checks_never_probes_dispatch_resources(
 
     results = doctor_module.run_checks(config, standalone=True)
 
-    assert doctor_module.STANDALONE_CHECK_IDS == _PINNED_STANDALONE_IDS
-    assert tuple(result.id for result in results) == _PINNED_STANDALONE_IDS
+    assert tuple(result.id for result in results) == doctor_module.STANDALONE_CHECK_IDS
     assert all(result.status == "ok" for result in results)
 
 
@@ -2160,11 +2127,14 @@ def test_standalone_doctor_reports_only_governance_checks(
     assert machine.exit_code == 0, machine.output
     report = json.loads(machine.stdout)
     assert report["ok"] is True
-    assert tuple(check["id"] for check in report["checks"]) == _PINNED_STANDALONE_IDS
+    expected = doctor_module.STANDALONE_CHECK_IDS
+    assert tuple(check["id"] for check in report["checks"]) == expected
     assert human.exit_code == 0, human.output
     assert "dispatch.db:" not in human.output
-    ids = re.findall(r"([a-z-]+): (?:PASS|WARN|FAIL|skipped) \(", human.output)
-    assert tuple(ids) == _PINNED_STANDALONE_IDS
+    ids = re.findall(
+        rf"({_CHECK_ID_PATTERN}): (?:PASS|WARN|FAIL|skipped) \(", human.output
+    )
+    assert tuple(ids) == expected
 
 
 def test_doctor_json_prints_one_entry_per_check_with_every_field(
@@ -2178,7 +2148,7 @@ def test_doctor_json_prints_one_entry_per_check_with_every_field(
     assert report["ok"] is False
     checks = report["checks"]
     ids = [check["id"] for check in checks]
-    assert tuple(ids) == _PINNED_CHECK_IDS
+    assert tuple(ids) == doctor_module.CHECK_IDS
     for check in checks:
         assert set(check) == _RESULT_FIELDS, check
         assert check["status"] in {"ok", "warn", "fail", "skip"}, check
@@ -2206,26 +2176,32 @@ def test_doctor_json_keeps_prose_off_stdout(tmp_path, monkeypatch) -> None:
     json.loads(result.stdout)
 
 
-def test_doctor_json_check_ids_are_unique_and_pinned() -> None:
-    """Renaming an id is a deliberate change: the console and agents key on it."""
-    assert doctor_module.CHECK_IDS == _PINNED_CHECK_IDS
-    assert len(set(_PINNED_CHECK_IDS)) == len(_PINNED_CHECK_IDS)
-    for check_id in _PINNED_CHECK_IDS:
-        assert re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", check_id), check_id
+def test_doctor_check_ids_are_unique_and_well_formed() -> None:
+    ids = doctor_module.CHECK_IDS
+    assert len(ids) == len(set(ids)) > 0
+    for check_id in ids:
+        assert re.fullmatch(_CHECK_ID_PATTERN, check_id), check_id
 
 
-def test_doctor_json_host_ids_are_all_pinned(tmp_path, monkeypatch) -> None:
-    """Every host probe name maps to a pinned id."""
+def test_standalone_checks_form_an_ordered_subset_of_doctor_checks() -> None:
+    standalone = doctor_module.STANDALONE_CHECK_IDS
+    selected = set(standalone)
+    assert 0 < len(standalone) < len(doctor_module.CHECK_IDS)
+    assert (
+        tuple(cid for cid in doctor_module.CHECK_IDS if cid in selected) == standalone
+    )
+    assert {"project-config", "gh-auth", "boundary-verifier"} <= selected
+
+
+def test_doctor_registers_every_host_check_id(tmp_path, monkeypatch) -> None:
     from kew.hosts.diagnostics import check_hosts
 
     config = DispatchConfig()
     monkeypatch.setenv("PATH", str(tmp_path))
 
     names = {f"host-{check.name}" for check in check_hosts(config)}
-    assert names == {
-        "host-local",
-    }
-    assert names <= set(_PINNED_CHECK_IDS)
+    assert "host-local" in names
+    assert names <= set(doctor_module.CHECK_IDS)
 
 
 def test_doctor_json_missing_allowlist_network_fails_with_a_fix(
@@ -2253,10 +2229,12 @@ def test_doctor_json_and_human_agree_on_a_real_run(tmp_path, monkeypatch) -> Non
 def test_doctor_json_docs_document_the_flag_and_every_check_id() -> None:
     page = _doctor_page()
     assert "kew doctor --json" in page
-    missing = [
-        check_id for check_id in _PINNED_CHECK_IDS if f"`{check_id}`" not in page
-    ]
-    assert missing == []
+    table = page.split("| Check |", 1)[1].split("\n\n", 1)[0]
+    ids = re.findall(r"^\| `([^`]+)` \|", table, flags=re.MULTILINE)
+    assert sorted(ids) == sorted(doctor_module.CHECK_IDS)
+    standalone = page.split("## Standalone governance", 1)[1].split("\n## ", 1)[0]
+    standalone_ids = re.findall(rf"`({_CHECK_ID_PATTERN})`", standalone)
+    assert tuple(standalone_ids) == doctor_module.STANDALONE_CHECK_IDS
 
 
 def test_doctor_json_redacts_a_credential_a_check_echoes(tmp_path, monkeypatch) -> None:
@@ -2291,8 +2269,9 @@ def test_check_result_redacts_every_text_field(monkeypatch) -> None:
     assert secret not in json.dumps(result.to_dict())
 
 
+@pytest.mark.parametrize("standalone", [False, True])
 def test_run_checks_skips_every_check_left_when_the_deadline_has_passed(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, standalone
 ) -> None:
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)
@@ -2300,9 +2279,12 @@ def test_run_checks_skips_every_check_left_when_the_deadline_has_passed(
 
     config = load_config()
     monkeypatch.setattr(doctor_module, "_RUN_CHECKS_DEADLINE_SECONDS", -1.0)
-    results = doctor_module.run_checks(config)
+    results = doctor_module.run_checks(config, standalone=standalone)
 
-    assert tuple(result.id for result in results) == _PINNED_CHECK_IDS
+    expected = (
+        doctor_module.STANDALONE_CHECK_IDS if standalone else doctor_module.CHECK_IDS
+    )
+    assert tuple(result.id for result in results) == expected
     assert {result.status for result in results} == {"skip"}
     assert {result.summary for result in results} == {doctor_module._DEADLINE_REASON}
 

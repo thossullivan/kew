@@ -1,6 +1,5 @@
 """Managed-ledger architecture and argument wiring for scheduler opens."""
 
-import ast
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -43,22 +42,3 @@ def test_scheduler_opener_fails_closed(
 
     with pytest.raises(LedgerIdentityError, match="WRONG-LEDGER"):
         scheduler._open_scheduler_store(config)
-
-
-def test_scheduler_has_no_raw_production_store_opens() -> None:
-    tree = ast.parse(Path(scheduler.__file__).read_text(encoding="utf-8"))
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-
-    raw_opens = [
-        node
-        for node in calls
-        if isinstance(node.func, ast.Name) and node.func.id == "SqliteRunStore"
-    ]
-    managed_calls = [
-        node
-        for node in calls
-        if isinstance(node.func, ast.Name) and node.func.id == "_open_scheduler_store"
-    ]
-
-    assert raw_opens == []
-    assert len(managed_calls) == 7

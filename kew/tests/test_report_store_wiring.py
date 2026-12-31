@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -96,17 +95,3 @@ def test_report_export_uses_report_managed_open_boundary(
 
     assert raised.value is refusal
     assert seen == [db_path.resolve()]
-
-
-@pytest.mark.parametrize("module", [report, report_export])
-def test_report_modules_have_no_raw_production_store_opens(module: object) -> None:
-    """Reports have no legitimate raw opens; fixtures seed stores in tests."""
-    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
-    raw_calls = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "SqliteRunStore"
-    ]
-    assert raw_calls == []

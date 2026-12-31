@@ -268,8 +268,7 @@ def test_diff_reports_drift(tmp_path: Path):
 
 
 REPO_ROOT = Path(__file__).parent.parent.parent
-
-INTERNAL_DOCS_SKILLS = ("handoff", "plan-to-issues", "factory-spec")
+DEPLOYED_SKILLS = REPO_ROOT / ".claude" / "skills"
 
 PUBLIC_DOCS_POINTER = re.compile(
     r"(?<!\.kew/)docs/(plans|handoff|audit|spikes|superpowers|receipts)/"
@@ -281,45 +280,44 @@ def _shipped_skill_text(name: str) -> str:
     return (PKG_ROOT / a.source).read_text()
 
 
-@pytest.mark.parametrize("name", INTERNAL_DOCS_SKILLS)
-def test_shipped_skill_resolves_an_internal_docs_directory(name: str):
-    text = _shipped_skill_text(name)
-    assert "internal docs directory" in text, (
-        f"{name}: no internal-docs-directory block"
-    )
-    assert "`.kew/docs/`" in text, f"{name}: does not name the default `.kew/docs/`"
-    assert "`CLAUDE.md`" in text and "`AGENTS.md`" in text, (
-        f"{name}: does not say where a project declares its own directory"
-    )
+@pytest.mark.policy
+def test_shipped_artifacts_keep_internal_docs_out_of_the_public_docs_tree() -> None:
+    artifacts = load_manifest()
+    assert artifacts
+    internal_skills = []
+    for artifact in artifacts:
+        text = (PKG_ROOT / artifact.source).read_text(encoding="utf-8")
+        assert not PUBLIC_DOCS_POINTER.findall(text), artifact.source
+        if artifact.kind == "skill" and ".kew/docs/" in text:
+            internal_skills.append(artifact.name)
+            assert "internal docs directory" in text, artifact.source
+            assert "`.kew/docs/`" in text, artifact.source
+            assert "`CLAUDE.md`" in text and "`AGENTS.md`" in text, artifact.source
+    assert internal_skills
 
 
-@pytest.mark.parametrize("name", INTERNAL_DOCS_SKILLS)
-def test_shipped_skill_never_writes_into_the_public_docs_tree(name: str):
-    hits = PUBLIC_DOCS_POINTER.findall(_shipped_skill_text(name))
-    assert not hits, f"{name}: still points into the published docs tree: {hits}"
+@pytest.mark.policy
+def test_deployed_skills_keep_internal_docs_out_of_the_public_docs_tree() -> None:
+    skills = sorted(DEPLOYED_SKILLS.glob("*/SKILL.md"))
+    assert skills
+    internal_skills = []
+    for path in skills:
+        text = path.read_text(encoding="utf-8")
+        assert not PUBLIC_DOCS_POINTER.findall(text), path
+        if ".kew/docs/" in text:
+            internal_skills.append(path)
+            assert "internal docs directory" in text, path
+    assert internal_skills
 
 
-DEPLOYED_INTERNAL_DOCS_SKILLS = ("audit", "handoff", "plan-to-issues", "factory-spec")
-
-
-@pytest.mark.parametrize("name", DEPLOYED_INTERNAL_DOCS_SKILLS)
-def test_deployed_skill_never_writes_into_the_public_docs_tree(name: str):
-    text = (REPO_ROOT / ".claude" / "skills" / name / "SKILL.md").read_text()
-    hits = PUBLIC_DOCS_POINTER.findall(text)
-    assert not hits, (
-        f".claude/skills/{name}: still points into the published docs tree: {hits}"
-    )
-    assert "internal docs directory" in text
-
-
-@pytest.mark.parametrize("name", INTERNAL_DOCS_SKILLS)
-def test_deployed_copy_matches_the_shipped_skill(name: str):
-    deployed = (REPO_ROOT / ".claude" / "skills" / name / "SKILL.md").read_text()
-    assert deployed == _shipped_skill_text(name), (
-        f".claude/skills/{name} differs from the shipped source: regenerate the "
-        f"manifest pin for {name}, then run `kew skills update {name}` from the "
-        "repo root (with a matching pin `update` reports `unchanged`)"
-    )
+@pytest.mark.policy
+def test_deployed_copies_match_the_shipped_skills() -> None:
+    shipped = {p.parent.name: p for p in (PKG_ROOT / "_skills").glob("*/SKILL.md")}
+    deployed = {p.parent.name: p for p in DEPLOYED_SKILLS.glob("*/SKILL.md")}
+    shared = shipped.keys() & deployed.keys()
+    assert shared
+    for name in sorted(shared):
+        assert shipped[name].read_bytes() == deployed[name].read_bytes(), name
 
 
 def test_skills_doc_documents_the_internal_docs_directory():

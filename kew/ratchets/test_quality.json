@@ -184,9 +184,6 @@
     "tests/test_fleet.py": {
       "skip_xfail": 2
     },
-    "tests/test_flight_evidence.py": {
-      "source_text": 1
-    },
     "tests/test_github_dryrun_smoke.py": {
       "self_patch": 1
     },
@@ -194,8 +191,7 @@
       "skip_xfail": 1
     },
     "tests/test_governance_store_wiring.py": {
-      "self_patch": 2,
-      "source_text": 1
+      "self_patch": 2
     },
     "tests/test_graph_plan.py": {
       "self_patch": 1
@@ -244,9 +240,6 @@
       "self_patch": 5
     },
     "tests/test_model_catalog_docs.py": {
-      "source_text": 1
-    },
-    "tests/test_model_eol_snapshot.py": {
       "source_text": 1
     },
     "tests/test_model_refresh.py": {
@@ -364,7 +357,7 @@
       "skip_xfail": 1
     },
     "tests/test_publication_worker.py": {
-      "source_text": 5,
+      "source_text": 2,
       "skip_xfail": 1
     },
     "tests/test_readiness_probe.py": {
@@ -389,9 +382,6 @@
     },
     "tests/test_report_export.py": {
       "test_imports": 1
-    },
-    "tests/test_report_store_wiring.py": {
-      "source_text": 1
     },
     "tests/test_reservation_pinned_sandbox.py": {
       "interaction_only": 1,
@@ -488,9 +478,6 @@
     },
     "tests/test_sandbox_stream_parity.py": {
       "self_patch": 2,
-      "source_text": 1
-    },
-    "tests/test_scheduler_store_wiring.py": {
       "source_text": 1
     },
     "tests/test_schema_version_literal_gate.py": {

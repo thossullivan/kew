@@ -37,6 +37,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Never, get_protocol_members
 
 import pytest
 from support.checkout_generations import (
@@ -44,7 +45,7 @@ from support.checkout_generations import (
     fixture_claim_evidence,
 )
 
-from kew import subprocess_utils
+from kew import publication_worker, subprocess_utils
 from kew.artifact_receipt import ReceiptAttestation
 from kew.publication_apply import apply_to_tree
 from kew.publication_credentials import (
@@ -90,6 +91,7 @@ from kew.publication_worker import (
     PULL_REQUEST_ATTESTATION,
     PUSH_ATTESTATION,
     RECONCILE_ATTESTATION,
+    PublicationRemote,
     PublicationWorkerError,
     finalize_publication,
     materialize_commit,
@@ -608,13 +610,12 @@ class TestAgentGitMetadataNeverReachesTheCommit:
         assert again.head_sha == clean.head_sha
 
     def test_the_worker_runs_no_git_of_its_own(self) -> None:
-        """Source inspection: every git call goes through the canonical
-        repository, so there is no second place an agent path could be passed."""
-        source = (_WORKER_SOURCE / "publication_worker.py").read_text(encoding="utf-8")
-
-        assert "subprocess" not in source
-        assert '"git"' not in source
-        assert "from kew.publication_repository import" in source
+        assert publication_worker.CanonicalRepository is CanonicalRepository
+        assert publication_worker.commit_tree is commit_tree
+        assert publication_worker.read_commit is read_commit
+        assert {"subprocess", "subprocess_utils", "TOOL_PATHS"}.isdisjoint(
+            vars(publication_worker)
+        )
 
     def test_the_worker_is_handed_a_repository_and_never_a_path(self) -> None:
         """Task 39: the type IS the guard. A caller who meant to hand over the
@@ -646,19 +647,29 @@ class TestNothingCanPublishYet:
         transaction that makes starting a publication safe."""
         assert publication_jobs_active() is False
 
-    def test_the_selector_is_the_only_door_the_worker_opens(self) -> None:
-        """Source inspection: nothing here reaches around the gated selector to
-        a list, a scan or a lineage lookup that would hand out work anyway."""
-        source = (_WORKER_SOURCE / "publication_worker.py").read_text(encoding="utf-8")
+    def test_the_selector_is_the_only_door_the_worker_opens(
+        self, scene: _Scene
+    ) -> None:
+        class EmptyStore:
+            selector_calls = 0
 
-        assert "next_publication_job" in source
-        for around in (
-            "list_publication_jobs",
-            "active_publication_job",
-            "publication_job_for_attempt",
-            "legacy_publication_backlog",
-        ):
-            assert around not in source
+            def next_publication_job(self) -> None:
+                self.selector_calls += 1
+                return None
+
+            def __getattr__(self, name: str) -> Never:
+                raise AssertionError(f"Worker bypassed the selector via {name}")
+
+        stub = EmptyStore()
+        assert materialize_next(stub, scene.repo, now=_LATER) is None
+        assert stub.selector_calls == 1
+        assert (
+            reconcile_next(
+                stub, scene.repo, _Forge(), base_branch=_BASE_BRANCH, now=_LATER
+            )
+            is None
+        )
+        assert stub.selector_calls == 2
 
     def test_the_intent_a_job_names_is_the_intent_that_was_committed(
         self, scene: _Scene
@@ -2202,14 +2213,25 @@ class TestNothingCanReconcileYetEither:
             assert second.annotation == "CanonicalRepository"
 
     def test_the_worker_ships_no_forge_of_its_own(self) -> None:
-        """Source inspection: the remote is a structural type with four verbs
-        and no implementation, so there is nothing here that could authenticate
-        to a forge before E7 says a publication may start."""
-        source = (_WORKER_SOURCE / "publication_worker.py").read_text(encoding="utf-8")
-
-        assert "class PublicationRemote(Protocol)" in source
-        for reaching_out in ("http", "requests", "urllib", "TOOL_PATHS"):
-            assert reaching_out not in source
+        assert getattr(PublicationRemote, "_is_protocol", False) is True
+        assert get_protocol_members(PublicationRemote) == frozenset(
+            {
+                "observe_branch",
+                "push_branch",
+                "observe_pull_request",
+                "create_pull_request",
+            }
+        )
+        with pytest.raises(TypeError):
+            PublicationRemote()
+        assert {
+            "http",
+            "urllib",
+            "httpx",
+            "requests",
+            "socket",
+            "TOOL_PATHS",
+        }.isdisjoint(vars(publication_worker))
 
     @pytest.mark.policy
     def test_no_dispatch_or_product_verb_reconciles(self) -> None:

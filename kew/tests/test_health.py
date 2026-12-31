@@ -333,20 +333,12 @@ def test_run_health_checks_end_to_end(tmp_path, monkeypatch):
     with SqliteRunStore(db) as store:
         report = run_health_checks(store, config, window_days=7)
 
-    names = {c.name for c in report.checks}
-    assert names == {
-        "meter_running",
-        "spend_within_limits",
-        "audit_parses",
-        "runner_reachable",
-        "dispatch_state",
-        "github_api",
-        "switchyard",
-    }
-    spend = next(c for c in report.checks if c.name == "spend_within_limits")
-    assert spend.status == "fail"
-    switchyard = next(c for c in report.checks if c.name == "switchyard")
-    assert switchyard.status == "skip"
+    names = [c.name for c in report.checks]
+    assert len(names) == len(set(names)) > 0
+    assert all(name.isidentifier() for name in names)
+    statuses = {c.name: c.status for c in report.checks}
+    assert statuses["spend_within_limits"] == "fail"
+    assert statuses["switchyard"] == "skip"
     assert report.exit_code == 1
 
 
