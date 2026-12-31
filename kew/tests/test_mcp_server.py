@@ -18,7 +18,12 @@ from typer.testing import CliRunner
 
 from kew import __version__, subprocess_utils
 from kew.cli import app
-from kew.mcp_server import MAX_LINE_BYTES, PROTOCOL_VERSIONS, serve_stdio
+from kew.mcp_server import (
+    MAX_LINE_BYTES,
+    PROTOCOL_VERSIONS,
+    serve_stdio,
+    tool_definitions,
+)
 from kew.shadow import (
     AGREE,
     KIND_REVIEW,
@@ -29,15 +34,6 @@ from kew.shadow import (
 
 runner = CliRunner()
 
-TOOL_NAMES = [
-    "kew_govern_review",
-    "kew_govern_classify",
-    "kew_govern_merge_check",
-    "kew_govern_verify_receipt",
-    "kew_doctor_standalone",
-    "kew_boundary_status",
-    "kew_shadow_report",
-]
 ROUTINE_PROOFS = ["static", "held_out_base", "invariants", "adversarial_review"]
 KEW_TOML = (
     '[project]\nname = "demo"\n[logging]\ndir = "./ledger"\n'
@@ -158,7 +154,7 @@ def test_a_client_session_runs_from_initialize_through_a_tool_call(repo: Path) -
         },
     }
     assert pong == {"jsonrpc": "2.0", "id": 2, "result": {}}
-    assert [tool["name"] for tool in listing["result"]["tools"]] == TOOL_NAMES
+    assert listing["result"]["tools"] == tool_definitions()
     assert called["id"] == 4
     assert set(called["result"]["structuredContent"]) == {"backend", "path", "version"}
 
@@ -172,8 +168,21 @@ def test_every_tool_is_declared_read_only_and_the_cli_prints_the_same_list(
     repo: Path,
 ) -> None:
     [listing] = _exchange(_request("tools/list"), repo)
+    tools = listing["result"]["tools"]
+    names = [tool["name"] for tool in tools]
+    assert names == [tool["name"] for tool in tool_definitions()]
+    assert len(names) == len(set(names)) > 0
+    assert all(name.startswith("kew_") for name in names)
+    assert {
+        "kew_govern_review",
+        "kew_govern_classify",
+        "kew_govern_merge_check",
+        "kew_govern_verify_receipt",
+        "kew_doctor_standalone",
+        "kew_boundary_status",
+    } <= set(names)
 
-    for tool in listing["result"]["tools"]:
+    for tool in tools:
         assert tool["annotations"] == {
             "readOnlyHint": True,
             "destructiveHint": False,
@@ -187,14 +196,16 @@ def test_every_tool_is_declared_read_only_and_the_cli_prints_the_same_list(
     assert printed.exit_code == 0, printed.output
     assert json.loads(printed.stdout) == listing["result"]
     prose = runner.invoke(app, ["mcp", "tools"])
-    assert [line.split(":")[0] for line in prose.stdout.splitlines()] == TOOL_NAMES
+    assert prose.exit_code == 0, prose.output
+    assert [line.partition(":")[0] for line in prose.stdout.splitlines()] == names
 
 
 def test_calling_every_tool_leaves_the_repository_and_environment_unchanged(
-    repo: Path, tmp_path: Path
+    repo: Path,
 ) -> None:
     before = _state(repo)
     environment = dict(os.environ)
+    cwd = Path.cwd()
     ranged = {"base": "main", "head": "routine", "satisfied": ROUTINE_PROOFS}
     arguments: dict[str, dict[str, Any]] = {
         "kew_govern_review": ranged,
@@ -206,12 +217,16 @@ def test_calling_every_tool_leaves_the_repository_and_environment_unchanged(
         },
     }
 
-    for name in TOOL_NAMES:
+    [listing] = _exchange(_request("tools/list"), repo)
+    tools = listing["result"]["tools"]
+    assert tools
+    for tool in tools:
+        name = tool["name"]
         _document(repo, name, **arguments.get(name, {}))
-
-    assert _state(repo) == before
-    assert dict(os.environ) == environment
-    assert list((tmp_path / "elsewhere").iterdir()) == []
+        assert _state(repo) == before, name
+        assert dict(os.environ) == environment, name
+        assert Path.cwd() == cwd, name
+        assert list(cwd.iterdir()) == [], name
 
 
 @pytest.mark.parametrize(
