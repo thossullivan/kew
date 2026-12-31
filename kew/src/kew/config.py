@@ -1500,6 +1500,8 @@ class ParallelConfig(BaseModel):
     model_config = {"extra": "forbid"}
 
     max_workers: int = 1
+    machine_delivery_slots: int | None = Field(default=None, ge=0, strict=True)
+    machine_review_slots: int | None = Field(default=None, ge=0, strict=True)
     shutdown_grace_seconds: int = 30
 
     @field_validator("max_workers")
@@ -2827,6 +2829,8 @@ _ENV_OVERRIDES: dict[str, tuple[str, str, type]] = {
     "KEW_LOG_DIR": ("logging", "dir", str),
     "KEW_MAX_BUDGET": ("agent", "max_budget_usd", float),
     "KEW_MAX_WORKERS": ("parallel", "max_workers", int),
+    "KEW_MACHINE_DELIVERY_SLOTS": ("parallel", "machine_delivery_slots", int),
+    "KEW_MACHINE_REVIEW_SLOTS": ("parallel", "machine_review_slots", int),
     "KEW_FLEET_MAX_CONCURRENT": ("fleet", "max_concurrent", int),
     "KEW_AUDIT_STALENESS_WINDOW": ("audit", "staleness_window", int),
     "KEW_AUDIT_ANCHOR_MAX_AGE_DAYS": ("audit", "anchor_max_age_days", int),

@@ -14,15 +14,25 @@ field that serialises a value would pass a shape check and fail this one.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import tempfile
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
-from kew.config import _ENV_OVERRIDES, DispatchConfig, SandboxConfig
+from kew.config import _ENV_OVERRIDES, _REMOVED_ENV, DispatchConfig, SandboxConfig
+from kew.publication_scan import PUBLICATION_CREDENTIAL_NAMES, output_scan_names
+from kew.runners.codex import CODEX_CREDENTIAL_ENV_NAMES
+from kew.runners.registry import KNOWN_RUNNER_NAMES, runner_required_credentials
 from kew.serve.app import create_app
 from kew.service.health import ENV_SURFACE, HealthProbes, HealthReader
 
@@ -166,22 +176,123 @@ def test_the_health_reads_carry_no_env_value_at_all(
     assert SENTINEL not in response.text
 
 
-def test_the_only_env_values_config_effective_can_echo_are_the_selectors(
-    tmp_path: Path, inbox_client
-):
-    """``/api/config/effective`` reports effective CONFIG, which is the point.
+def _credential_env_names() -> set[str]:
+    names = {
+        *CREDENTIAL_ENVS,
+        *CODEX_CREDENTIAL_ENV_NAMES,
+        *PUBLICATION_CREDENTIAL_NAMES,
+        *output_scan_names(),
+    }
+    for runner in KNOWN_RUNNER_NAMES:
+        names.update(runner_required_credentials(runner))
+    names.update(
+        name
+        for name, _, required_by in ENV_SURFACE
+        if required_by != "an operator override" and name != "KEW_PROJECT"
+    )
+    return names
 
-    Several of its values legitimately come from the environment — the repo, the
-    log directory, the worker count, the fleet cap — so it cannot promise "no env
-    value ever". What it can promise is that the env layer is the closed
-    ``_ENV_OVERRIDES`` allowlist and that no entry in it is a credential, which
-    is what the two tests above then enforce for the surfaces that make the
-    stronger claim. The count is pinned so a new selector is a deliberate edit
-    here rather than a quiet widening of what the surface may echo.
-    """
-    names = {name for name in _ENV_OVERRIDES}
-    assert len(names) == 10, sorted(names)
-    assert not names & set(CREDENTIAL_ENVS)
+
+def test_the_only_env_values_config_effective_can_echo_are_the_selectors() -> None:
+    """Each selector maps a noncredential variable to a public config field."""
+    secret_markers = (
+        "TOKEN",
+        "KEY",
+        "SECRET",
+        "PASSWORD",
+        "PASS",
+        "CREDENTIAL",
+        "CREDENTIALS",
+        "AUTH",
+        "OAUTH",
+        "WEBHOOK",
+        "PEM",
+        "CERT",
+    )
+    config = DispatchConfig()
+    assert "KEW_PROJECT" not in _ENV_OVERRIDES
+    assert not _ENV_OVERRIDES.keys() & _credential_env_names()
+    for name, (section, field, converter) in _ENV_OVERRIDES.items():
+        assert name.startswith("KEW_")
+        assert section in DispatchConfig.model_fields
+        assert field in type(getattr(config, section)).model_fields
+        assert converter in (int, float, bool, str)
+        for identifier in (name, section, field):
+            for token in identifier.upper().split("_"):
+                assert not any(marker in token for marker in secret_markers), identifier
+
+
+def _get_effective_config(
+    env: dict[str, str], *, raise_server_exceptions: bool = True
+) -> Response:
+    with (
+        tempfile.TemporaryDirectory() as tmp_dir,
+        patch.dict(os.environ, {"KEW_PROJECT": tmp_dir, **env}, clear=True),
+        TestClient(
+            _mk_app(Path(tmp_dir)),
+            base_url="http://127.0.0.1:8765",
+            client=("127.0.0.1", 50000),
+            raise_server_exceptions=raise_server_exceptions,
+        ) as client,
+    ):
+        return client.get(EFFECTIVE_PATH)
+
+
+def _is_unrelated_env(name: str) -> bool:
+    return (
+        name not in _ENV_OVERRIDES
+        and name != "KEW_PROJECT"
+        and name not in _REMOVED_ENV
+    )
+
+
+@settings(max_examples=25, deadline=None)
+@given(
+    unrelated=st.from_regex(r"KEW_[A-Z0-9_]+", fullmatch=True).filter(
+        _is_unrelated_env
+    ),
+    credential=st.from_regex(
+        r"(KEW_)?[A-Z][A-Z0-9_]*_(KEY|TOKEN|SECRET|PASSWORD|AUTH|WEBHOOK|CREDENTIAL)",
+        fullmatch=True,
+    ).filter(_is_unrelated_env),
+)
+def test_effective_config_omits_unrelated_env_and_credentials(
+    unrelated: str, credential: str
+) -> None:
+    env = dict.fromkeys(_credential_env_names() | {unrelated, credential}, SENTINEL)
+    env.update(KEW_MACHINE_DELIVERY_SLOTS="2", KEW_MACHINE_REVIEW_SLOTS="1")
+    response = _get_effective_config(env)
+    assert response.status_code == 200, response.text
+    assert SENTINEL not in response.text
+    fields = response.json()["fields"]
+    assert fields["parallel.machine_delivery_slots"] == {
+        "value": 2,
+        "source": "env (KEW_MACHINE_DELIVERY_SLOTS)",
+    }
+    assert fields["parallel.machine_review_slots"] == {
+        "value": 1,
+        "source": "env (KEW_MACHINE_REVIEW_SLOTS)",
+    }
+    allowed_sources = {f"env ({name})" for name in _ENV_OVERRIDES}
+    for entry in fields.values():
+        if entry["source"].startswith("env ("):
+            assert entry["source"] in allowed_sources
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        name
+        for name, (_, _, converter) in _ENV_OVERRIDES.items()
+        if converter in (int, float)
+    ],
+)
+def test_effective_config_rejects_invalid_numbers_without_echoing_them(
+    name: str,
+) -> None:
+    response = _get_effective_config({name: SENTINEL}, raise_server_exceptions=False)
+    assert 400 <= response.status_code < 600
+    assert SENTINEL not in response.text
 
 
 def test_env_report_lists_names_with_a_purpose_and_whether_they_are_set(

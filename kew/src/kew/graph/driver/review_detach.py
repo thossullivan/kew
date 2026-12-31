@@ -7,7 +7,7 @@ dispatch path does for a ready one, and returns:
 2. write the ``review_stage`` run row keyed to that reservation;
 3. spawn ``kew epic _review-node`` in its own session.
 
-A running local merge verify defers a due node before step 1.
+A running local merge verify or a full machine pool can defer a node before step 1.
 
 The child (:func:`run_detached_review`) takes the node's ONE action through the
 very code the synchronous path runs (``review_stage._drive_one_node``). It runs
@@ -32,7 +32,7 @@ import os
 import subprocess
 import uuid
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING
 
 from kew.graph.domain import NodeStatus
 from kew.graph.driver.facts import NodeFacts
+from kew.machine_pool import MachineSlotBusy, hold_machine_slot, machine_slot_deferral
 from kew.pseudo_epics import REVIEW_EPIC_REF
 from kew.run_store import REVIEW_STAGE_RUN_KIND, RunRecord
 from kew.verify_lease import verify_deferral
@@ -55,6 +56,7 @@ _logger = logging.getLogger(__name__)
 DETACHED_WAITING_REASON = "review stage running detached — collected next tick"
 
 SPAWN_FAILED = "review_stage_spawn_failed"
+STAGE_DEFERRED = "requeued_over_cap"
 STAGE_FINISHED = "review_stage_finished"
 STAGE_RAISED = "review_stage_raised"
 
@@ -164,7 +166,7 @@ def launch_detached(
     for node in due:
         if launched >= max_concurrent:
             return
-        if _defers_for_verify(node, outcome=outcome, config=config, store=store):
+        if _stage_deferred(node, outcome=outcome, config=config, store=store):
             continue
         run_id = new_run_id()
         reserved = store.reserve_epic_node_item_under_cap(
@@ -199,18 +201,17 @@ def launch_detached(
         outcome.detached[node.node_id] = DETACHED_WAITING_REASON
 
 
-def _defers_for_verify(
+def _stage_deferred(
     node: _DueNode,
     *,
     outcome: ReviewStageOutcome,
     config: DispatchConfig,
     store: RunStore,
 ) -> bool:
-    """Does a running local merge verify defer this node's detached stage?
-
-    Read before the slot is reserved.
-    """
+    """Record a verify or machine deferral before reserving the node."""
     reason = verify_deferral(store, config, item_id=node.item_id, kind="review")
+    if reason is None:
+        reason = machine_slot_deferral(REVIEW_STAGE_RUN_KIND, config=config)
     if reason is None:
         return False
     outcome.refused[node.node_id] = reason
@@ -243,12 +244,18 @@ def report_in_flight(
     return count
 
 
-def _abandon(store: RunStore, item_id: str, run_id: str) -> None:
+def _release_stage(
+    store: RunStore, item_id: str, run_id: str, *, status: RunStatus, category: str
+) -> None:
     """Give back the slot first, then close the row (state before evidence)."""
     try:
         store.release_epic_node_item(item_id, run_id=run_id)
     finally:
-        _finish(store, run_id, status="failure", category=SPAWN_FAILED)
+        _finish(store, run_id, status=status, category=category)
+
+
+def _abandon(store: RunStore, item_id: str, run_id: str) -> None:
+    _release_stage(store, item_id, run_id, status="failure", category=SPAWN_FAILED)
 
 
 def _owns(store: RunStore, item_id: str, run_id: str) -> bool:
@@ -282,29 +289,30 @@ def _claim_ownership(store: RunStore, run_id: str) -> bool:
     return True
 
 
+def _claim_stage(store: RunStore, review: DetachedReview) -> bool:
+    """Claim a pending stage only while the child owns its reservation."""
+    if not _owns(store, review.item_id, review.run_id):
+        return False
+    try:
+        return _claim_ownership(store, review.run_id)
+    except Exception:
+        _abandon(store, review.item_id, review.run_id)
+        raise
+
+
 def run_detached_review(
     review: DetachedReview,
     *,
     drive: Callable[..., None],
     store: RunStore,
+    config: DispatchConfig | None = None,
 ) -> bool:
-    """The child's side: take the node's one action under the tick's reservation.
+    """Run one action under the tick's reservation and a machine slot.
 
-    *drive* is ``review_stage._drive_one_node`` with everything but the node
-    bound. Returns False when this generation was no longer the child's to run
-    (reaped, released or re-reserved since the tick spawned it) — then nothing
-    is done and nothing is released. Otherwise the run row is finalized and the
-    reservation released on every path out, a raise included.
+    Return False if the child lost its reservation or the machine has no slot.
+    Only the owner releases the reservation and closes the stage row.
     """
-    if not _owns(store, review.item_id, review.run_id):
-        claimed = False
-    else:
-        try:
-            claimed = _claim_ownership(store, review.run_id)
-        except Exception:
-            _abandon(store, review.item_id, review.run_id)
-            raise
-    if not claimed:
+    if not _claim_stage(store, review):
         _logger.warning(
             "review: detached stage %s for %s no longer owns its reservation — "
             "nothing run",
@@ -313,7 +321,35 @@ def run_detached_review(
         )
         return False
     row = store.get(review.run_id)
-    with _stage_log(row.log_file if row is not None else None):
+    if config is None:
+        config = (getattr(drive, "keywords", None) or {}).get("config")
+    slot = hold_machine_slot(
+        REVIEW_STAGE_RUN_KIND,
+        config=config,
+        repo=row.repo if row is not None else None,
+        run_id=review.run_id,
+    )
+    with _stage_log(row.log_file if row is not None else None), ExitStack() as stack:
+        try:
+            stack.enter_context(slot)
+        except MachineSlotBusy as exc:
+            _release_stage(
+                store,
+                review.item_id,
+                review.run_id,
+                status="refused",
+                category=STAGE_DEFERRED,
+            )
+            _logger.warning(
+                "review: detached stage %s for %s %s",
+                review.run_id,
+                review.item_id,
+                exc,
+            )
+            return False
+        except Exception:
+            _abandon(store, review.item_id, review.run_id)
+            raise
         _run_action(review, drive=drive, store=store)
     return True
 
@@ -353,15 +389,13 @@ def _run_action(
         category = _raised_category(exc)
         raise
     finally:
-        try:
-            store.release_epic_node_item(review.item_id, run_id=review.run_id)
-        finally:
-            _finish(
-                store,
-                review.run_id,
-                status="success" if category == STAGE_FINISHED else "failure",
-                category=category,
-            )
+        _release_stage(
+            store,
+            review.item_id,
+            review.run_id,
+            status="success" if category == STAGE_FINISHED else "failure",
+            category=category,
+        )
     _logger.info(
         "review: detached stage %s for %s finished", review.run_id, review.item_id
     )
@@ -430,7 +464,7 @@ def _finish(store: RunStore, run_id: str, *, status: RunStatus, category: str) -
             row,
             status=status,
             error_category=category,
-            exit_code=0 if status == "success" else 1,
+            exit_code={"success": 0, "refused": 2}.get(status, 1),
             finished_at=now,
             duration_seconds=(now - row.started_at).total_seconds(),
         )

@@ -18,12 +18,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from kew.charter import WorkCharter, evaluate_charter
 from kew.config import DispatchConfig
 from kew.publication_apply import trusted_git_env
 from kew.risk_tier import (
     MERGE_MODE_HUMAN,
     TIER_CRITICAL,
     ProofBundleVerdict,
+    RiskClassification,
     classify_change,
     evaluate_proof_bundle,
 )
@@ -93,6 +95,7 @@ class ReviewRequest:
     candidate_id: str = DEFAULT_CANDIDATE_ID
     satisfied: tuple[str, ...] = ()
     shadow: bool = True
+    charter: WorkCharter | None = None
 
 
 @dataclass(frozen=True)
@@ -237,8 +240,45 @@ def _policy_findings(
     return findings
 
 
-def _verdict(integrity: TestIntegrityReport, bundle: ProofBundleVerdict) -> Verdict:
-    if integrity.flags:
+def _charter_findings(
+    charter: WorkCharter | None, classification: RiskClassification
+) -> list[ReviewFinding]:
+    """Report scope and tier violations. Merge verification checks the proofs."""
+    if charter is None:
+        return []
+    verdict = evaluate_charter(
+        charter,
+        classification.touched_paths,
+        classification.tier,
+        satisfied_proofs=None,
+    )
+    findings = [
+        ReviewFinding(
+            "high",
+            "charter_path_violation",
+            "outside the charter's allowed paths",
+            path=path,
+        )
+        for path in verdict.out_of_scope_paths
+    ]
+    if verdict.tier_exceeded:
+        findings.append(
+            ReviewFinding(
+                "high",
+                "charter_tier_exceeded",
+                f"risk tier {classification.tier} exceeds the charter limit "
+                f"of {charter.max_risk_tier}",
+            )
+        )
+    return findings
+
+
+def _verdict(
+    integrity: TestIntegrityReport,
+    bundle: ProofBundleVerdict,
+    charter_findings: Sequence[ReviewFinding],
+) -> Verdict:
+    if integrity.flags or charter_findings:
         return NEEDS_CHANGES
     return READY if bundle.eligible_for_auto_merge else NEEDS_HUMAN_REVIEW
 
@@ -271,8 +311,9 @@ def review_range(request: ReviewRequest) -> ReviewReport:
     bundle = evaluate_proof_bundle(
         classification, satisfied_proofs=request.satisfied, policy_tiers=tiers
     )
+    charter_findings = _charter_findings(request.charter, classification)
     return ReviewReport(
-        verdict=_verdict(integrity, bundle),
+        verdict=_verdict(integrity, bundle, charter_findings),
         shadow=request.shadow,
         base=request.base,
         base_sha=base_sha,
@@ -288,6 +329,7 @@ def review_range(request: ReviewRequest) -> ReviewReport:
                 for evidence in integrity.evidence_for(flag)
             ),
             *_policy_findings(bundle, classification.touched_paths),
+            *charter_findings,
         ),
         touched_paths=classification.touched_paths,
         integrity_flags=integrity.flags,
@@ -297,7 +339,7 @@ def review_range(request: ReviewRequest) -> ReviewReport:
         satisfied_proofs=bundle.satisfied_proofs,
         missing_proofs=bundle.missing_proofs,
         escalation_reasons=bundle.escalation_reasons,
-        eligible_for_auto_merge=bundle.eligible_for_auto_merge,
+        eligible_for_auto_merge=bundle.eligible_for_auto_merge and not charter_findings,
     )
 
 

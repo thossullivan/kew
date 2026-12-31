@@ -25,6 +25,7 @@ RUNTIME_FILES = {
     "kew/assets/fonts/ibm-plex-sans-latin-400-normal.woff2",
     "kew/assets/fonts/ibm-plex-sans-latin-600-normal.woff2",
     "kew/_skills/plan-to-issues/SKILL.md",
+    "kew/_skills/factory-spec/SKILL.md",
     "kew/_skills/playbook-skill/SKILL.md",
     "kew/_skills/verify-parity/SKILL.md",
     "kew/_skills/handoff/SKILL.md",

@@ -41,14 +41,18 @@ import sqlite3
 import subprocess
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from kew.audit import Actor, emit
-from kew.config import DispatchConfig, DriveMergeConfig, EpicConfig
+from kew.charter import CharterParseError, evaluate_charter
+from kew.config import DispatchConfig, DriveMergeConfig, EpicConfig, ProofGateConfig
+from kew.govern_review import CouldNotReview, ReviewRequest, review_range
+from kew.graph.driver import pre_review_gate
 from kew.graph.driver.base_integration import DIRTY_MERGE_STATE
 from kew.graph.driver.excluded_conflict import (
     excluded_by_rule,
@@ -78,8 +82,10 @@ from kew.graph.driver.merge_queue import (
 from kew.graph.driver.operator_merge import OperatorMergeRefused, operator_merge
 from kew.hosts import HostError, provider_named
 from kew.ids import GITHUB_ID_RE
+from kew.item_plan import recorded_item_charter
 from kew.merge_verify import (
     MUTATION_EVENT,
+    VERIFY_EVENT,
     VerifyLeaseRefused,
     VerifyRefused,
     mutation_comment,
@@ -89,10 +95,21 @@ from kew.merge_verify import (
 )
 from kew.notifier import NotificationEvent, build_notifier
 from kew.outcomes import ForgeIdentity, observe_forge_identity
+from kew.proof_gate import evaluate_proof_gate_bytes
 from kew.publication_filter import protected_path_reason
 from kew.run_store import RunStore
 from kew.run_store_acceptance import AcceptanceContractRow
+from kew.security_gate import compute_git_tree_sha256
+from kew.standing_merge import (
+    PROOFS_MISSING,
+    VERDICT_NOT_READY,
+    StandingMergeDecision,
+    evaluate_standing_merge,
+    proof_names_for_verdict,
+    record_standing_merge_decision,
+)
 from kew.subprocess_utils import run as _default_run
+from kew.worktree import checkout_object_env
 
 _logger = logging.getLogger(__name__)
 
@@ -388,6 +405,153 @@ class _GitError(RuntimeError):
     pass
 
 
+def _static_settled(store: RunStore, item_id: str, head: str) -> bool:
+    """A settled static check counts only when the skip record rules out a skip."""
+    if pre_review_gate.STATIC_HALF not in pre_review_gate.settled_halves(
+        store, item_id, head
+    ):
+        return False
+    raw = store.get_meta("pre_review_gate_skipped:" + item_id)
+    if not raw:
+        return True
+    try:
+        record = json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        _logger.warning(
+            "kew drive: unreadable pre-review gate skip record for %s: %s",
+            item_id,
+            exc,
+        )
+        return False
+    if not isinstance(record, dict) or record.get("head") != head:
+        return False
+    skips = record.get("skips")
+    return isinstance(skips, dict) and {"static", "contained", "gate"}.isdisjoint(skips)
+
+
+def _verified_head(payload: dict[str, Any], head: str) -> bool:
+    parents = payload.get("ref_parents")
+    return payload.get("outcome") == "passed" and (
+        payload.get("ref_sha") == head
+        or (isinstance(parents, list) and head in parents)
+    )
+
+
+def _merge_verified_static(payload: dict[str, Any], head: str) -> bool:
+    skipped = payload.get("skipped_gates") or ()
+    return (
+        payload.get("result") == "pass"
+        and payload.get("sha") == head
+        and isinstance(skipped, (list, tuple))
+        and "static" not in skipped
+    )
+
+
+def _static_verified(store: RunStore, head: str) -> bool:
+    return any(
+        _verified_head(event.payload or {}, head)
+        for event in store.list_audit_events(limit=500, event=VERIFY_EVENT)
+    ) or any(
+        _merge_verified_static(event.payload or {}, head)
+        for event in store.list_audit_events(limit=500, event="merge_verify")
+    )
+
+
+def _review_attested(store: RunStore, item_id: str, head: str) -> bool:
+    latest = store.latest_review_round(item_id)
+    if (
+        latest is None
+        or latest.verdict != _VERDICT_READY
+        or latest.head_sha.lower() != head
+    ):
+        return False
+    if not latest.sidecar_path:
+        return True
+    try:
+        raw = Path(latest.sidecar_path).read_bytes()
+        return hashlib.sha256(raw).hexdigest() == latest.sidecar_digest and isinstance(
+            json.loads(raw), dict
+        )
+    except (OSError, ValueError, RecursionError) as exc:
+        _logger.warning(
+            "kew drive: unreadable review sidecar for %s at %s: %s",
+            item_id,
+            head[:12],
+            exc,
+        )
+        return False
+
+
+def _receipt_proofs(
+    tree: Path, head: str, proof_cfg: ProofGateConfig
+) -> tuple[str, ...]:
+    """Use the pre-review gate's bounded Git blob read and isolated artifact index."""
+    _, raw = pre_review_gate._committed_receipt_bytes(
+        tree, head, proof_cfg.receipt_path
+    )
+    if not raw:
+        return ()
+    expected_tree = None
+    if proof_cfg.require_tree_match:
+        expected_tree = compute_git_tree_sha256(
+            tree,
+            commit=head,
+            exclude_paths=(proof_cfg.receipt_path,),
+            env=checkout_object_env(),
+        )
+    with ExitStack() as stack:
+        artifacts_root = None
+        if proof_cfg.require_artifacts_present:
+            artifacts_root = pre_review_gate._proof_artifacts_root(
+                tree, head, pre_review_gate._Dirs(stack)
+            )
+        verdict = evaluate_proof_gate_bytes(
+            raw,
+            proof_cfg,
+            expected_tree_sha256=expected_tree,
+            artifacts_root=artifacts_root,
+        )
+    return proof_names_for_verdict(verdict)
+
+
+def _attested_proofs(
+    config: DispatchConfig,
+    store: RunStore,
+    *,
+    tree: Path,
+    item_id: str,
+    head_oid: str,
+    held_out_verified: bool = False,
+) -> tuple[str, ...]:
+    """Collect host evidence for the reviewed head and the combined verification."""
+    head = head_oid.lower()
+    proofs = []
+    if _static_settled(store, item_id, head) or _static_verified(store, head):
+        proofs.append("static")
+    if _review_attested(store, item_id, head):
+        proofs.append("adversarial_review")
+    if browser_checked(store, head):
+        proofs.append("behavioral_ui")
+    if held_out_verified is True:
+        proofs.append("held_out_base")
+    proof_cfg = config.verify.proof_gate
+    if proof_cfg is not None:
+        try:
+            proofs.extend(_receipt_proofs(tree, head, proof_cfg))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            _logger.warning("Cannot verify proof receipt for %s: %s", head, exc)
+    return tuple(dict.fromkeys(proofs))
+
+
+def _blocking_proofs(
+    missing: tuple[str, ...], *, held_out_verified: bool
+) -> tuple[str, ...]:
+    """Only combined verification can supply the held-out proof."""
+    if held_out_verified:
+        return missing
+    return tuple(proof for proof in missing if proof != "held_out_base")
+
+
 @dataclass
 class _CombinedVerify:
     """The verifier :func:`operator_merge` runs inside: serial, fresh, current.
@@ -409,6 +573,9 @@ class _CombinedVerify:
     verified: tuple[str, str] | None = None
     pr: int | None = None
     force_full: bool = False
+    pr_url: str | None = None
+    standing_decision: StandingMergeDecision | None = None
+    awaiting_browser_proof: bool = False
 
     def _git(self, *args: str, cwd: Path, strip: bool = True) -> str:
         result = self.run(["git", "-C", str(cwd), *args], check=False)
@@ -470,25 +637,170 @@ class _CombinedVerify:
         except _GitError as exc:
             return MergeVerifyResult(False, "held", f"{MERGE_VERIFY_UNRUNNABLE}: {exc}")
         unchecked = review_unchecked_kinds(store, item_id, head_oid)
-        self.declined = decline_reason(
+        self.force_full = UNCHECKED_FULL_SUITE in unchecked
+        check_policy = partial(
+            self._check_policy, config, store, tree, base_sha, head_oid, item_id
+        )
+        refusal = check_policy(held_out_verified=False)
+        if refusal is not None:
+            return refusal
+        legacy_decline = decline_reason(
             self.paths,
             ui_paths=self.rule.ui_paths,
             browser_checked=browser_checked(store, head_oid),
             gate_paths=config.epic.merge_gate_paths,
             unchecked=unchecked,
         )
-        self.force_full = UNCHECKED_FULL_SUITE in unchecked
-        if self.declined is not None:
-            return MergeVerifyResult(False, "held", f"{DECLINED}: {self.declined}")
-        return self._run_verify(
+        if legacy_decline is not None:
+            return self._decline(legacy_decline)
+        result = self._run_verify(
+            config, store, repo_root, base, base_sha, merged, candidate_tree
+        )
+        if not result.ok:
+            return result
+        return check_policy(held_out_verified=True) or result
+
+    def _decline(self, reason: str) -> MergeVerifyResult:
+        self.declined = reason
+        return MergeVerifyResult(False, "held", f"{DECLINED}: {reason}")
+
+    def _check_policy(
+        self,
+        config: DispatchConfig,
+        store: RunStore,
+        tree: Path,
+        base_sha: str,
+        head_oid: str,
+        item_id: str,
+        *,
+        held_out_verified: bool,
+    ) -> MergeVerifyResult | None:
+        """Defer only the combined verification proof until verification succeeds."""
+        try:
+            charter = recorded_item_charter(store, item_id)
+        except CharterParseError as exc:
+            return self._decline(f"cannot read item charter: {exc}")
+        policy = config.policy.enforce or config.policy.standing_rule_auto_merge
+        if charter is None and not policy:
+            return None
+        proofs = _attested_proofs(
             config,
             store,
-            repo_root,
-            base,
-            base_sha,
-            merged,
-            candidate_tree,
+            tree=tree,
+            item_id=item_id,
+            head_oid=head_oid,
+            held_out_verified=held_out_verified,
         )
+        request = ReviewRequest(
+            repo_dir=tree,
+            config=config,
+            base=base_sha,
+            head=head_oid,
+            item_id=item_id,
+            pr_url=self.pr_url,
+            satisfied=proofs,
+            charter=charter,
+            shadow=False,
+        )
+        refusal = self._check_charter(request, held_out_verified=held_out_verified)
+        if not policy or (refusal is not None and not self.awaiting_browser_proof):
+            return refusal
+        return (
+            self._check_standing(
+                store, item_id, request, held_out_verified=held_out_verified
+            )
+            or refusal
+        )
+
+    def _check_charter(
+        self, request: ReviewRequest, *, held_out_verified: bool
+    ) -> MergeVerifyResult | None:
+        """Require the recorded limits and fresh proof attestations on this head."""
+        charter = request.charter
+        if charter is None:
+            return None
+        try:
+            report = review_range(request)
+        except CouldNotReview as exc:
+            return self._decline(f"charter review failed: {exc}")
+        verdict = evaluate_charter(
+            charter,
+            report.touched_paths,
+            report.tier,
+            satisfied_proofs=request.satisfied,
+        )
+        missing = _blocking_proofs(
+            verdict.missing_proofs, held_out_verified=held_out_verified
+        )
+        details = []
+        if verdict.out_of_scope_paths:
+            details.append(f"out of scope: {_named(verdict.out_of_scope_paths)}")
+        if verdict.tier_exceeded:
+            details.append(f"tier {report.tier} exceeds {charter.max_risk_tier}")
+        if missing:
+            self.awaiting_browser_proof = (
+                not held_out_verified and not details and missing == ("behavioral_ui",)
+            )
+            details.append(f"missing proofs: {', '.join(missing)}")
+        if details:
+            return self._decline("charter: " + " — ".join(details))
+        return None
+
+    def _check_standing(
+        self,
+        store: RunStore,
+        item_id: str,
+        request: ReviewRequest,
+        *,
+        held_out_verified: bool,
+    ) -> MergeVerifyResult | None:
+        try:
+            decision = evaluate_standing_merge(
+                request.repo_dir,
+                request.base,
+                request.head,
+                request.config,
+                satisfied_proofs=request.satisfied,
+                ci_passed=True,
+                item_id=item_id,
+                pr_url=self.pr_url,
+            )
+        except CouldNotReview as exc:
+            self.awaiting_browser_proof = False
+            return self._decline(f"policy review failed: {exc}")
+        if decision.eligible:
+            if held_out_verified:
+                self.standing_decision = decision
+            return None
+        return self._policy_refusal(
+            store, item_id, decision, held_out_verified=held_out_verified
+        )
+
+    def _policy_refusal(
+        self,
+        store: RunStore,
+        item_id: str,
+        decision: StandingMergeDecision,
+        *,
+        held_out_verified: bool,
+    ) -> MergeVerifyResult | None:
+        """Allow verification to resolve a refusal only for the held-out proof."""
+        missing = _blocking_proofs(
+            decision.missing_proofs, held_out_verified=held_out_verified
+        )
+        blocking = set(decision.reasons) - {PROOFS_MISSING, VERDICT_NOT_READY}
+        if not (held_out_verified or blocking or missing):
+            return None
+        self.awaiting_browser_proof = not blocking and missing == ("behavioral_ui",)
+        record_standing_merge_decision(
+            store, decision, item_id=item_id, pr_url=self.pr_url, merged=False
+        )
+        details = [f"policy tier {decision.tier}: {', '.join(decision.reasons)}"]
+        if missing:
+            details.append(f"missing proofs: {', '.join(missing)}")
+        if decision.integrity_flags:
+            details.append(f"integrity flags: {', '.join(decision.integrity_flags)}")
+        return self._decline(" — ".join(details))
 
     def _combine(
         self, repo_root: Path, tree: Path, base: str, pr_number: int, head: str
@@ -944,7 +1256,9 @@ class DriveMerger:
         facts_key: Any = (
             int(candidate.item_id) if self.provider == "github" else candidate.item_id
         )
-        pr_number = reader.issue_facts(facts_key).pr_number
+        facts = reader.issue_facts(facts_key)
+        verifier.pr_url = facts.pr_url
+        pr_number = facts.pr_number
         if pr_number is None:
             return
         message = self._message(pr_number)
@@ -979,21 +1293,41 @@ class DriveMerger:
                 checks=self.config.drive.merge.gate == "github",
             )
         except OperatorMergeRefused as exc:
-            if verifier.declined is not None:
-                self._declined[key] = verifier.declined
-                self._record_decline(
-                    signed, candidate, pr_number, verifier.declined, verifier.paths
-                )
-            if verifier.failed_on is not None:
-                self._failed[key] = verifier.failed_on
+            self._remember_refusal(key, signed, candidate, pr_number, verifier)
             self._report_once(key, f"kew drive: not merging {candidate.item_id}: {exc}")
             return
+        if verifier.standing_decision is not None:
+            record_standing_merge_decision(
+                self.store,
+                verifier.standing_decision,
+                item_id=candidate.item_id,
+                pr_url=verifier.pr_url,
+                merged=True,
+            )
         self.merged.append(candidate)
         self._queue_report(candidate, pr_number, verifier)
         self.say(
             f"kew drive: merged PR #{outcome.pr_number} for {candidate.item_id} "
             f"at {outcome.head[:12]} under {signed.signer}'s standing rule."
         )
+
+    def _remember_refusal(
+        self,
+        key: str,
+        signed: SignedRule,
+        candidate: Candidate,
+        pr_number: int,
+        verifier: _CombinedVerify,
+    ) -> None:
+        if verifier.declined is not None:
+            self._declined[key] = (
+                _UI_DECLINE if verifier.awaiting_browser_proof else verifier.declined
+            )
+            self._record_decline(
+                signed, candidate, pr_number, verifier.declined, verifier.paths
+            )
+        if verifier.failed_on is not None:
+            self._failed[key] = verifier.failed_on
 
     def _record_decline(
         self,

@@ -1,9 +1,8 @@
 # Skills catalog
 
-kew ships a set of governance artifacts, Claude Code skills plus the
-security-guard hook, as package data. [`kew skills`](cli/skills.md) installs them
-into your project's `.claude/` and tracks drift, so an update does not overwrite
-your local changes. This page lists each one and what it is for.
+kew ships Claude Code skills, a reviewer prompt and the security guard hook.
+Use [`kew skills install`](cli/skills.md) to copy them into your project's `.claude/` directory.
+Use `kew skills list` to check for local changes before updating.
 
 ```bash
 kew skills list           # see what's installed and its state
@@ -17,22 +16,24 @@ kew skills install --all  # install everything
 - **Diff:** `kew skills diff` shows what changed, artifact by artifact, before you decide to update.
 - **`locally-modified`** means the installed copy doesn't match the shipped content or any prior shipped version - you (or an agent) edited it by hand. `install`/`update` refuse to touch it (exit 1) unless you pass `--force`, which overwrites it with the shipped version.
 
-See [`kew skills`](cli/skills.md) for the full command reference and the state machine (`not-installed` / `current` / `outdated` / `locally-modified`).
+The [skills command reference](cli/skills.md) explains each command and installation state.
 
 ## Where the skills write: the internal docs directory
 
-`/plan-to-issues`, `/handoff` and the repo-local `/audit` skill all produce **internal working material** - plans, handoff notes, audit reports. That material must never land in a project's published `docs/` tree, which is what MkDocs builds and deploys; kew unpublished its own gh-pages mirror on 2026-08-06 after ~214 internal pages reached the public site that way.
+`/plan-to-issues`, `/factory-spec`, `/handoff` and the repo-local `/audit` skill produce **internal working material**.
+Keep plans, charter manifests, handoff notes and audit reports outside the published `docs/` tree.
 
-So the skills write under an *internal docs directory*, which each skill resolves itself before writing anything:
+Each skill resolves the *internal docs directory* before writing any files.
 
 1. The internal docs directory the project declares in its `CLAUDE.md` or `AGENTS.md` - search for the phrase "internal docs directory".
 2. Otherwise the default, **`.kew/docs/`**, created on demand.
 
-Each skill owns a subdirectory of it:
+The table lists the output paths relative to that directory.
 
 | Skill | Writes to |
 |---|---|
 | `/plan-to-issues` | `<internal-docs>/plans/` (reads plans from there too) |
+| `/factory-spec` | `<internal-docs>/plans/` (plans and charter manifests) |
 | `/handoff` | `<internal-docs>/handoff/YYYY-MM-DD-<topic>.md` |
 | `/audit` (repo-local) | `<internal-docs>/audit/YYYY-MM-DD-codebase-audit.md` |
 
@@ -87,11 +88,35 @@ Epic workflow (dependency-driven, no manual `ready` labels):
 Write plan  ->  kew epic plan <name> --from <plan>  ->  Review issues  ->  kew epic run <name>
 ```
 
-The skill works with any implementation plan, however it's written. If you use a brainstorming -> design spec -> implementation plan pipeline (e.g., [Superpowers](https://github.com/anomalyco/superpowers)), run `/plan-to-issues` after your plan is finalized. The full pipeline looks like:
+The skill works with any implementation plan. Run `/plan-to-issues` after you finalize the plan.
 
 ```text
 Brainstorm  ->  Design spec  ->  Implementation plan  ->  /plan-to-issues  ->  Review  ->  Dispatch
 ```
+
+### `/factory-spec`
+
+Use `/factory-spec` to split a plan into an epic with parallel work.
+Install it with `kew skills install factory-spec`.
+
+1. Give the skill a plan and an epic name.
+2. Review the Wave 0 seam issues for shared contracts, migrations and elevated or critical files.
+3. Check each dependent slice's routine charter, tests and acceptance criteria.
+   Concurrent slices must have disjoint paths, including files they will create.
+
+The skill saves the charter manifest beside the plan under `<internal-docs>/plans/`.
+The validator requires a kew source checkout. Run it from `kew/` with the target repository and manifest paths.
+
+```bash
+uv run python scripts/validate_charters.py --repo-dir <repo> <manifest.json>
+```
+
+Use `--json` for the node IDs, dependency levels and violations.
+Exit code 1 blocks issue creation. Fix each reported dependency, overlap or risk violation and rerun the validator.
+After exit code 0, the skill can create authorized issues with the `epic:<name>` label.
+It leaves off both `ready` and `blocked`.
+Check the result with `kew epic validate <name>` and `kew epic graph <name>`.
+After review, start the epic with `kew epic run <name>`.
 
 ### `/playbook-skill`
 
@@ -174,7 +199,10 @@ kew skills install adversarial-reviewer
 
 ### `security-guard` (hook, not a skill)
 
-The `PreToolUse` guard installed by `kew setup --guard-hook` (and manageable via `kew skills` like any other artifact). It catches destructive and exfiltration-prone shell patterns and blocks agent writes to `.claude/` - **defense-in-depth, not a security boundary.** See [Security](security.md) for the full framing, the pattern table, and how it relates to sandboxed dispatch.
+Install the `PreToolUse` guard with `kew setup --guard-hook`.
+It checks for destructive shell commands and possible data leaks.
+It blocks agent writes to `.claude/`. Sandboxed dispatch provides the security boundary.
+See [Security](security.md) for the pattern table and containment details.
 
 ```bash
 kew skills install security-guard    # equivalent to `kew setup --guard-hook`

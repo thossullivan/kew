@@ -15,6 +15,15 @@
       ]
     },
     {
+      "name": "factory-spec",
+      "kind": "skill",
+      "version": 1,
+      "source": "_skills/factory-spec/SKILL.md",
+      "target": ".claude/skills/factory-spec/SKILL.md",
+      "sha256": "101fe30d68f449f0040b56e23365c7e1c50eb3d44b2f5a2e874910740162ae8c",
+      "previous_sha256": []
+    },
+    {
       "name": "security-guard",
       "kind": "hook",
       "version": 25,

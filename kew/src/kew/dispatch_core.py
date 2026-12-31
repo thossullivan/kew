@@ -123,6 +123,7 @@ from kew.labels import (
     unblock_issue,
     update_pr_labels,
 )
+from kew.machine_pool import MachineSlotBusy, hold_machine_slot
 from kew.model_catalog import load_catalog
 from kew.model_eol_snapshot import (
     RetiredModelError,
@@ -3328,6 +3329,7 @@ def run_tracked_agent(
         _attest_tracked_posture(run, worktree_dir, attempt_number=1)
     cred_issue, cred_item = _credential_budget_scope(run_kind, issue_num, item_id)
     with (
+        hold_machine_slot(run_kind, config=config, repo=_repo, run_id=run_id),
         PendingAdmission(store, run_id) as admission,
         execution_cancellation(admission),
         bounded_run_credentials(
@@ -7826,7 +7828,39 @@ def _launch_over_cap(
         f"Worker cap reached at admission — requeueing {item_ref(ctx.item_id)} "
         "instead of dispatching"
     )
-    _finish_refusal(ctx, "worker cap reached during atomic admission")
+    return _requeue_launch(
+        ctx,
+        worktree_dir,
+        run_sandboxed_path,
+        reason="worker cap reached during atomic admission",
+        cleanup_reason="worker_cap_reached",
+    )
+
+
+def _launch_machine_slot_busy(
+    ctx: _DispatchContext, setup: _LaunchSetup, exc: MachineSlotBusy
+) -> _LaunchResult:
+    """Return a dispatch to the queue when another worker takes the last slot."""
+    _warn(f"{item_ref(ctx.item_id)} {exc}")
+    return _requeue_launch(
+        ctx,
+        setup.worktree_dir,
+        setup.run_sandboxed,
+        reason=str(exc),
+        cleanup_reason="worker_cap_reached",
+    )
+
+
+def _requeue_launch(
+    ctx: _DispatchContext,
+    worktree_dir: Path | None,
+    run_sandboxed_path: bool,
+    *,
+    reason: str,
+    cleanup_reason: str,
+) -> _LaunchResult:
+    """Release the claim and unused checkout after a capacity refusal."""
+    _finish_refusal(ctx, reason)
     stranded = _requeue_over_cap(
         ctx.issue_num,
         ctx.epic_ref,
@@ -7839,7 +7873,7 @@ def _launch_over_cap(
         run_id=ctx.run_id,
     )
     _cleanup_refused_checkout(
-        ctx, worktree_dir, run_sandboxed_path, reason="worker_cap_reached"
+        ctx, worktree_dir, run_sandboxed_path, reason=cleanup_reason
     )
     outcome = _with_stranded_claim(
         DispatchOutcome(
@@ -7847,7 +7881,7 @@ def _launch_over_cap(
             exit_code=1,
             changed_files=[],
             category="requeued_over_cap",
-            reason="worker cap reached during atomic admission",
+            reason=reason,
         ),
         stranded,
     )
@@ -8502,8 +8536,35 @@ def _launch_workspace(
     admit_budget_check: Callable[[], None] | None,
     inference_transport: ResolvedInferenceTransport | None = None,
 ) -> DispatchResult:
-    """Resolve sandbox posture and launch the selected workspace."""
+    """Hold one machine slot across checkout, acceptance authoring and execution."""
     ctx.run_id = ctx.run_id or str(uuid.uuid4())
+    with hold_machine_slot(
+        ctx.run_kind, config=config, repo=config.project.repo, run_id=ctx.run_id
+    ):
+        return _launch_in_slot(
+            ctx,
+            setup,
+            config=config,
+            resolved=resolved,
+            runner=runner,
+            early=early,
+            admit_budget_check=admit_budget_check,
+            inference_transport=inference_transport,
+        )
+
+
+def _launch_in_slot(
+    ctx: _DispatchContext,
+    setup: _LaunchSetup,
+    *,
+    config: DispatchConfig,
+    resolved: ResolvedRoute,
+    runner: AgentRunner,
+    early: _EarlyRunInfo,
+    admit_budget_check: Callable[[], None] | None,
+    inference_transport: ResolvedInferenceTransport | None,
+) -> DispatchResult:
+    """Resolve sandbox posture and launch the selected workspace."""
     _record_dispatch_plan(ctx)
     if ctx.worktree_dir is not None:
         return _launch_continuation(
@@ -8692,6 +8753,8 @@ def _classify_prelaunch_refusal(
         return _launch_lost_budget(ctx, setup.worktree_dir, setup.run_sandboxed, exc)
     if isinstance(exc, WorkerCapReached):
         return _launch_over_cap(ctx, setup.worktree_dir, setup.run_sandboxed)
+    if isinstance(exc, MachineSlotBusy):
+        return _launch_machine_slot_busy(ctx, setup, exc)
     if isinstance(exc, SandboxRuntimeUnavailable):
         return _launch_refused_containment(
             ctx, setup.worktree_dir, setup.run_sandboxed, exc, early
