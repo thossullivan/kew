@@ -26,6 +26,9 @@ epic_app.add_typer(acceptance_app, name="acceptance")
 plan_app = typer.Typer(
     help="Read the acceptance criteria kew recorded for a work item."
 )
+portfolio_app = typer.Typer(
+    help="Aggregate human-review inboxes and model scorecards across repositories."
+)
 delegate_app = typer.Typer(help="Watch for assign-to-kew delegation and dispatch it.")
 doctor_app = typer.Typer(
     help="Run local environment diagnostics.", invoke_without_command=True
