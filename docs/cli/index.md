@@ -84,6 +84,7 @@ Options:
 | Command | Description |
 |---------|-------------|
 | [`kew report`](report.md) | Generate an outcome-linked spend report in markdown; `report sync` backfills PR outcomes; `report provenance` writes the build history behind each console feature. |
+| [`kew portfolio`](portfolio.md) | Surface elevated, critical, and HELD items needing human review, and aggregate model scorecards across repositories. |
 | [`kew export`](export.md) | Export run history to JSON/CSV or a model-eol inventory. |
 | [`kew audit`](audit.md) | Inspect the audit trail (audit_events in dispatch.db). |
 | [`kew backup`](backup.md) | Snapshot the dispatch.db record (+ config) into a portable archive. |

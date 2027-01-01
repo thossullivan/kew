@@ -56,6 +56,7 @@ from kew.cli._apps import (
     models_app,
     no_change_app,
     plan_app,
+    portfolio_app,
     prompts_app,
     publication_app,
     quota_app,
@@ -297,6 +298,7 @@ app.add_typer(model_eol_app, name="model-eol")
 app.add_typer(epic_app, name="epic")
 app.add_typer(drive_app, name="drive")
 app.add_typer(plan_app, name="plan")
+app.add_typer(portfolio_app, name="portfolio")
 app.add_typer(delegate_app, name="delegate")
 app.add_typer(doctor_app, name="doctor")
 app.add_typer(publication_app, name="publication")
@@ -4681,6 +4683,7 @@ from kew.cli import model_eol as _model_eol_cmds  # noqa: E402,F401
 from kew.cli import models as _models_cmds  # noqa: E402,F401
 from kew.cli import no_change as _no_change_cmds  # noqa: E402,F401
 from kew.cli import plan as _plan_cmds  # noqa: E402,F401
+from kew.cli import portfolio as _portfolio_cmds  # noqa: E402,F401
 from kew.cli import prompts as _prompts_cmds  # noqa: E402,F401
 from kew.cli import publication as _publication_cmds  # noqa: E402,F401
 from kew.cli import quota as _quota_cmds  # noqa: E402,F401

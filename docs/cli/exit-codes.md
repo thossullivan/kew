@@ -61,6 +61,7 @@ Normal successful writes, exports, and clean shutdowns return `0`.
 | `models` | Refresh written; dry run; nothing to change | — | Source fetch failure; fetched value refused; configuration failure |
 | `no-change` | Decision recorded: outcome confirmed, rejected, or its sync retried | — | Authority refusal for the resolved forge login; no live outcome for the item; outcome state does not admit the command; item id is not canonical; base moved under a confirm; missing reason; missing ledger; configuration failure |
 | `plan` | Plan printed | — | Missing ledger; unreadable ledger; no plan recorded for the item; unreadable stored plan; configuration failure |
+| `portfolio` | Aggregated inbox or multi-repository scorecard printed | — | Missing, unreadable, or invalid portfolio configuration or ledger; configuration failure |
 | `prompts` | Listing or preview printed; decision recorded: profile proposed, approved, declined, or retired | — | Approver refusal; stale generation; version not proposed; role takes no profile; no active profile to retire; empty or overlong addendum; unreadable addendum file; lost ledger (database gone, registry or anchors kept); unknown role; configuration failure |
 | `publication` | Head attested and bound to its producer | — | Sha is not the remote head; parent binds to no producer; head already claimed by another run; unreadable claims on the branch; unreadable remote or commit; malformed arguments; configuration failure |
 | `quota` | Hold cleared; no active hold, nothing cleared | — | Unknown runner; configuration failure |

@@ -132,6 +132,7 @@ nav:
       - serve: cli/serve.md
     - Data:
       - report: cli/report.md
+      - portfolio: cli/portfolio.md
       - export: cli/export.md
       - audit: cli/audit.md
       - backup: cli/backup.md

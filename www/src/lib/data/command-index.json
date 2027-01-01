@@ -2701,6 +2701,86 @@
       ]
     },
     {
+      "command": "kew portfolio inbox",
+      "path": [
+        "portfolio",
+        "inbox"
+      ],
+      "help": "List elevated, critical, and HELD items that need human review.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--repo",
+            "-r"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--portfolio-config"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "command": "kew portfolio scorecard",
+      "path": [
+        "portfolio",
+        "scorecard"
+      ],
+      "help": "Aggregate model outcomes and routing advice across repositories.",
+      "arguments": [],
+      "options": [
+        {
+          "flags": [
+            "--repo",
+            "-r"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--portfolio-config"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--days"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--min-prs"
+          ],
+          "is_flag": false,
+          "required": false
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "is_flag": true,
+          "required": false
+        }
+      ]
+    },
+    {
       "command": "kew prompts approve",
       "path": [
         "prompts",
